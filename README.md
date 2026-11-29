@@ -101,7 +101,7 @@ Geheimnisse gehören nicht in das Dokument; die App gibt nur Namen, Rollen und Z
 
 ## Installieren
 
-Nicht auf npm, sondern als Datei an den Releases `gobd-kern-vX.Y.Z` von Haben (Actions → *GoBD-Kern als Release*):
+Nicht auf npm, sondern als Datei an den Releases `gobd-kern-vX.Y.Z` von Haben (Actions › *GoBD-Kern als Release*):
 
 ```sh
 bun add https://github.com/Speicherstadt/haben/releases/download/gobd-kern-v0.3.0/firsttris-gobd-kern-0.3.0.tgz
