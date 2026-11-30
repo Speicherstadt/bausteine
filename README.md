@@ -1,6 +1,6 @@
 # @firsttris/erechnung
 
-E-Rechnung nach EN 16931, aus [Haben](https://github.com/Speicherstadt/haben) herausgelöst, damit auch andere Apps XRechnung und ZUGFeRD aus ihren eigenen Daten erzeugen. Das Paket kennt keine App und rechnet nichts: Es schreibt ein fertiges Rechnungsmodell als XML und bettet es in ein PDF ein.
+E-Rechnung nach EN 16931, aus [Haben](https://github.com/Speicherstadt/haben) herausgelöst, damit auch andere Apps XRechnung und ZUGFeRD aus ihren eigenen Daten erzeugen und eingehende E-Rechnungen lesen. Das Paket kennt keine App und rechnet nichts: Es schreibt ein fertiges Rechnungsmodell als XML, bettet es in ein PDF ein und liest XML oder PDF zurück in Beträge und Angaben.
 
 | Modul | Aufgabe |
 | --- | --- |
@@ -9,9 +9,11 @@ E-Rechnung nach EN 16931, aus [Haben](https://github.com/Speicherstadt/haben) he
 | `@firsttris/erechnung/ubl` | `ublXml(invoice)`: UBL 2.1 für XRechnung, Rechnung oder Gutschrift (`InvoiceTypeCode` 381 → `CreditNote`) |
 | `@firsttris/erechnung/zugferd` | `embedFacturX(pdf, xml, datum)` bettet das CII als `factur-x.xml` in ein PDF/A-3b ein (ZUGFeRD 2.3 / Factur-X 1.07), `extractFacturXXml(pdf)` liest es wieder aus |
 | `@firsttris/erechnung/codelisten` | Ländercodes (`LAENDERCODES`), Währungen (`WAEHRUNGSCODES`) und Einheiten nach UN/ECE Rec. 20/21 (`EINHEITENCODES`), wie EN 16931 sie zulässt |
+| `@firsttris/erechnung/lesen` | `parseEInvoiceXml(xml)` liest eingehende E-Rechnungen aus XML: XRechnung als CII oder UBL, das CII von ZUGFeRD 1/2 und Factur-X; `tryParseEInvoiceXml(xml)` gibt den Fehler als Wert zurück. Ohne Node-Module, läuft auch im Browser |
+| `@firsttris/erechnung/lesen-pdf` | `readEInvoice(datei)` liest eine hochgeladene Datei, XML oder PDF; `extractEmbeddedXml(pdf)` holt die Rechnungs-XML aus einem PDF, mit Grenzen gegen Deflate-Bomben. Braucht Bun oder Node |
 | `@firsttris/erechnung/xml-baum` | Der kleine XML-Baum, mit dem CII und UBL geschrieben werden (`el`, `txt`, `elIf`, `xmlDocument`) |
 
-Alles gibt es auch über `@firsttris/erechnung`.
+Alles gibt es auch über `@firsttris/erechnung`; das zieht mit `zugferd` und `lesen-pdf` aber `node:zlib` nach. Im Browser `@firsttris/erechnung/lesen` direkt importieren.
 
 ```ts
 import { ciiXml, embedFacturX, type Invoice, ublXml } from "@firsttris/erechnung";
@@ -78,12 +80,34 @@ Summen, Steuern und Rundung rechnet die App selbst; das Paket schreibt, was im M
 
 `embedFacturX` erwartet ein PDF/A-3b, dessen XMP schon eine Liste von Erweiterungsschemas hat (`<pdfaExtension:schemas><rdf:Bag>`), wie die PDFs aus [Typst](https://typst.app/) mit `pdf-standard: "a-3b"`; es ergänzt Anhang, `/AF` und die Factur-X-Angaben im XMP. Dieselben Eingaben ergeben dasselbe PDF.
 
+## Lesen
+
+`readEInvoice` nimmt eine hochgeladene Datei. Ein PDF ohne Rechnungs-XML, ein Bild oder eine andere Datei ergibt `null`; ein XML, das keine E-Rechnung ist oder dem eine Pflichtangabe fehlt, wirft `EInvoiceParseError` mit einer deutschen Meldung.
+
+```ts
+import { tryParseEInvoiceXml } from "@firsttris/erechnung/lesen";
+import { readEInvoice } from "@firsttris/erechnung/lesen-pdf";
+
+const gelesen = await readEInvoice({ bytes, mimeType: "application/pdf", filename: "rechnung.pdf" });
+if (gelesen) {
+  const { invoice, source } = gelesen; // source: "zugferd" (aus dem PDF) oder "xrechnung" (XML)
+  console.log(invoice.seller.name, invoice.number, invoice.issueDate, invoice.gross); // gross 119000 = 1.190,00 €
+  for (const steuer of invoice.taxes) console.log(steuer.rate, steuer.base, steuer.tax); // rate 1900 = 19 %
+}
+
+// XML, auch im Browser; Fehler als Wert statt als Ausnahme
+const ergebnis = tryParseEInvoiceXml(xml);
+if (!ergebnis.ok) console.warn(ergebnis.error); // etwa „Rechnungsnummer fehlt in der E-Rechnung“
+```
+
+Beträge sind ganze Cent (`Cents`), Steuersätze Basispunkte (`BasisPoints`), Mengen Tausendstel (`Millis`). Summen mit mehr als zwei Nachkommastellen sind ein Fehler, Positionen werden kaufmännisch gerundet, Gutschriften (etwa Rechnungsart 381) stehen negativ im Ergebnis. Gelesen wird, was eine Buchhaltung für den Beleg braucht (Verkäufer, Käufer mit Name und USt-IdNr., Nummer, Daten, Beträge je Steuersatz, Positionen, Zahlungsbedingungen, vorausgegangene Rechnungen), nicht jedes Feld der EN 16931. Aus einem PDF entpackt `lesen-pdf` höchstens acht Anlagen bis je 32 MB.
+
 ## Installieren
 
 Nicht auf npm, sondern als Datei an den Releases `erechnung-vX.Y.Z` von Haben (Actions › *E-Rechnung als Release*):
 
 ```sh
-bun add https://github.com/Speicherstadt/haben/releases/download/erechnung-v0.1.0/firsttris-erechnung-0.1.0.tgz
+bun add https://github.com/Speicherstadt/haben/releases/download/erechnung-v0.2.0/firsttris-erechnung-0.2.0.tgz
 ```
 
-Das Paket enthält TypeScript-Quellen, für Bun und Bundler wie Vite. Es braucht `pdf-lib` und `node:zlib` (Bun oder Node).
+Das Paket enthält TypeScript-Quellen, für Bun und Bundler wie Vite. Es braucht `pdf-lib` und `fast-xml-parser`, `zugferd` und `lesen-pdf` dazu `node:zlib` (Bun oder Node).

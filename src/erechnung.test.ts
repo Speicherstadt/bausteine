@@ -1,6 +1,6 @@
 import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { ciiXml, embedFacturX, extractFacturXXml, type Invoice, LAENDERCODES, type Party, ublXml } from "./index.ts";
+import { ciiXml, embedFacturX, extractFacturXXml, type Invoice, LAENDERCODES, type Party, readEInvoice, ublXml } from "./index.ts";
 
 /* Das Paket allein, ohne Haben: eine kleine Rechnung von Hand, wie sie eine andere App aus ihren eigenen Daten baut */
 
@@ -161,6 +161,45 @@ describe("Factur-X im PDF", () => {
     const plain = await (await PDFDocument.create()).save();
     await expect(embedFacturX(plain, "<x/>", "2026-11-30")).rejects.toThrow("Rechnungs-PDF ohne XMP-Metadaten");
     expect(extractFacturXXml(plain)).toBeNull();
+  });
+});
+
+describe("eigene Rechnung zurücklesen", () => {
+  const expected = {
+    number: "RE-2026-0001",
+    issueDate: "2026-11-30",
+    currency: "EUR",
+    buyerReference: "04011000-12345-34",
+    seller: { name: "Muster & Söhne GmbH", ustId: "DE123456789", strasse: "Speicherstadt 1", plz: "20457", ort: "Hamburg", land: "DE" },
+    buyer: { name: "Kunde AG", ustId: undefined },
+    taxes: [{ rate: 1900, category: "S", base: 10000, tax: 1900 }],
+    net: 10000,
+    tax: 1900,
+    gross: 11900,
+    duePayable: 11900,
+    lines: [{ description: "Beratung <vor Ort>", quantity: 2000, unitCode: "HUR", net: 10000, taxRate: 1900 }],
+  };
+
+  it.each([
+    { name: "XRechnung CII", xml: () => ciiXml(invoice, "xrechnung"), syntax: "cii" },
+    { name: "XRechnung UBL", xml: () => ublXml(invoice), syntax: "ubl" },
+  ])("$name", async ({ xml, syntax }) => {
+    const read = await readEInvoice({ bytes: new TextEncoder().encode(xml()), mimeType: "application/xml", filename: "rechnung.xml" });
+    expect(read).toMatchObject({ source: "xrechnung", invoice: { ...expected, syntax, typeCode: "380", isCreditNote: false, dueDate: "2026-12-14" } });
+    expect(read!.invoice.iban).toBe("DE02120300000000202051");
+  });
+
+  it("ZUGFeRD aus dem PDF", async () => {
+    const pdf = await embedFacturX(await pdfWithXmp(), ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
+    const read = await readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "rechnung.pdf" });
+    expect(read).toMatchObject({ source: "zugferd", invoice: { ...expected, syntax: "cii" } });
+  });
+
+  it("Gutschrift (381) mit negativen Beträgen", async () => {
+    const xml = ublXml({ ...invoice, "cbc:InvoiceTypeCode": "381" });
+    const read = await readEInvoice({ bytes: new TextEncoder().encode(xml), mimeType: "application/xml", filename: "gutschrift.xml" });
+    expect(read!.invoice).toMatchObject({ typeCode: "381", isCreditNote: true, net: -10000, tax: -1900, gross: -11900, duePayable: -11900 });
+    expect(read!.invoice.lines[0]?.net).toBe(-10000);
   });
 });
 
