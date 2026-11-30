@@ -1,0 +1,46 @@
+{
+  "name": "@firsttris/erechnung",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "E-Rechnung nach EN 16931 ohne Bezug auf eine App: Rechnungsmodell, XRechnung und Factur-X als CII, XRechnung als UBL, ZUGFeRD/Factur-X im PDF/A-3 einbetten und auslesen, Codelisten für Länder, Währungen und Einheiten",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Speicherstadt/haben.git",
+    "directory": "packages/erechnung"
+  },
+  "homepage": "https://github.com/Speicherstadt/haben/tree/main/packages/erechnung#readme",
+  "keywords": [
+    "e-rechnung",
+    "xrechnung",
+    "zugferd",
+    "factur-x",
+    "en16931",
+    "cii",
+    "ubl"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./modell": "./src/modell.ts",
+    "./cii": "./src/cii.ts",
+    "./ubl": "./src/ubl.ts",
+    "./zugferd": "./src/zugferd.ts",
+    "./codelisten": "./src/codelisten.ts",
+    "./xml-baum": "./src/xml-baum.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun tsc -p ."
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0"
+  }
+}

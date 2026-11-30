@@ -1,0 +1,172 @@
+import { PDFDocument, PDFName } from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import { ciiXml, embedFacturX, extractFacturXXml, type Invoice, LAENDERCODES, type Party, ublXml } from "./index.ts";
+
+/* Das Paket allein, ohne Haben: eine kleine Rechnung von Hand, wie sie eine andere App aus ihren eigenen Daten baut */
+
+function party(name: string, street: string): Party {
+  return {
+    "cbc:EndpointID": `${name.toLowerCase().replace(/\W/g, "")}@example.org`,
+    "cbc:EndpointID@schemeID": "EM",
+    "cac:PostalAddress": { "cbc:StreetName": street, "cbc:CityName": "Hamburg", "cbc:PostalZone": "20457", "cac:Country": { "cbc:IdentificationCode": "DE" } },
+    "cac:PartyLegalEntity": { "cbc:RegistrationName": name },
+  };
+}
+
+const VAT_19 = { "cbc:ID": "S", "cbc:Percent": "19", "cac:TaxScheme": { "cbc:ID": "VAT" } };
+
+const invoice: Invoice = {
+  "cbc:ID": "RE-2026-0001",
+  "cbc:IssueDate": "2026-11-30",
+  "cbc:DueDate": "2026-12-14",
+  "cbc:InvoiceTypeCode": "380",
+  "cbc:DocumentCurrencyCode": "EUR",
+  "cbc:BuyerReference": "04011000-12345-34",
+  "cac:AccountingSupplierParty": {
+    "cac:Party": {
+      ...party("Muster & Söhne GmbH", "Speicherstadt 1"),
+      "cac:PartyTaxScheme": { "cbc:CompanyID": "DE123456789", "cac:TaxScheme": { "cbc:ID": "VAT" } },
+    },
+  },
+  "cac:AccountingCustomerParty": { "cac:Party": party("Kunde AG", "Hafenstraße 2") },
+  "cac:PaymentMeans": [
+    { "cbc:PaymentMeansCode": "58", "cac:PayeeFinancialAccount": { "cbc:ID": "DE02120300000000202051", "cbc:Name": "Muster & Söhne GmbH" } },
+  ],
+  "cac:TaxTotal": [
+    {
+      "cbc:TaxAmount": "19.00",
+      "cbc:TaxAmount@currencyID": "EUR",
+      "cac:TaxSubtotal": [
+        {
+          "cbc:TaxableAmount": "100.00",
+          "cbc:TaxableAmount@currencyID": "EUR",
+          "cbc:TaxAmount": "19.00",
+          "cbc:TaxAmount@currencyID": "EUR",
+          "cac:TaxCategory": VAT_19,
+        },
+      ],
+    },
+  ],
+  "cac:LegalMonetaryTotal": {
+    "cbc:LineExtensionAmount": "100.00",
+    "cbc:LineExtensionAmount@currencyID": "EUR",
+    "cbc:TaxExclusiveAmount": "100.00",
+    "cbc:TaxExclusiveAmount@currencyID": "EUR",
+    "cbc:TaxInclusiveAmount": "119.00",
+    "cbc:TaxInclusiveAmount@currencyID": "EUR",
+    "cbc:PayableAmount": "119.00",
+    "cbc:PayableAmount@currencyID": "EUR",
+  },
+  "cac:InvoiceLine": [
+    {
+      "cbc:ID": "1",
+      "cbc:InvoicedQuantity": "2",
+      "cbc:InvoicedQuantity@unitCode": "HUR",
+      "cbc:LineExtensionAmount": "100.00",
+      "cbc:LineExtensionAmount@currencyID": "EUR",
+      "cac:Item": { "cbc:Name": "Beratung <vor Ort>", "cac:ClassifiedTaxCategory": VAT_19 },
+      "cac:Price": { "cbc:PriceAmount": "50.00", "cbc:PriceAmount@currencyID": "EUR" },
+    },
+  ],
+};
+
+/** Wohlgeformt im Sinne des Baums: jedes geöffnete Element wird in umgekehrter Reihenfolge geschlossen; gibt die Wurzel zurück */
+function rootOf(xml: string): string {
+  expect(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>\n')).toBe(true);
+  const stack: string[] = [];
+  let root = "";
+  for (const [, closing, name, selfClosing] of xml.matchAll(/<(\/?)([\w:]+)[^>]*?(\/?)>/g)) {
+    if (closing) expect(stack.pop()).toBe(name);
+    else if (!selfClosing) stack.push(name ?? "");
+    root ||= name ?? "";
+  }
+  expect(stack).toEqual([]);
+  return root;
+}
+
+describe("ciiXml", () => {
+  it("XRechnung: Wurzel, Profil und die Angaben der Rechnung", () => {
+    const xml = ciiXml(invoice, "xrechnung");
+    expect(rootOf(xml)).toBe("rsm:CrossIndustryInvoice");
+    expect(xml).toContain("<ram:ID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</ram:ID>"); // BT-24
+    expect(xml).toContain("<ram:ID>RE-2026-0001</ram:ID>"); // BT-1
+    expect(xml).toContain('<udt:DateTimeString format="102">20261130</udt:DateTimeString>'); // BT-2
+    expect(xml).toContain("<ram:BuyerReference>04011000-12345-34</ram:BuyerReference>"); // BT-10
+    expect(xml).toContain('<ram:ID schemeID="VA">DE123456789</ram:ID>'); // BT-31
+    expect(xml).toContain('<ram:BilledQuantity unitCode="HUR">2</ram:BilledQuantity>'); // BT-129, BT-130
+    expect(xml).toContain("<ram:IBANID>DE02120300000000202051</ram:IBANID>"); // BT-84
+    expect(xml).toContain("<ram:DuePayableAmount>119.00</ram:DuePayableAmount>"); // BT-115
+    expect(xml).toContain("<ram:Name>Muster &amp; Söhne GmbH</ram:Name>");
+    expect(xml).toContain("<ram:Name>Beratung &lt;vor Ort&gt;</ram:Name>");
+  });
+
+  it("Factur-X: Profil EN 16931", () => {
+    expect(ciiXml(invoice, "factur-x")).toContain("<ram:ID>urn:cen.eu:en16931:2017</ram:ID>");
+  });
+});
+
+describe("ublXml", () => {
+  it("Rechnung: Wurzel Invoice mit XRechnung als CustomizationID", () => {
+    const xml = ublXml(invoice);
+    expect(rootOf(xml)).toBe("Invoice");
+    expect(xml).toContain('xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"');
+    expect(xml).toContain("<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>");
+    expect(xml).toContain("<cbc:ID>RE-2026-0001</cbc:ID>");
+    expect(xml).toContain('<cbc:InvoicedQuantity unitCode="HUR">2</cbc:InvoicedQuantity>');
+    expect(xml).toContain('<cbc:PayableAmount currencyID="EUR">119.00</cbc:PayableAmount>');
+    expect(xml.indexOf("<cbc:ID>RE-2026-0001</cbc:ID>")).toBeLessThan(xml.indexOf("<cbc:IssueDate>"));
+  });
+
+  it("Gutschrift (381): Wurzel CreditNote, ohne Fälligkeit", () => {
+    const xml = ublXml({ ...invoice, "cbc:InvoiceTypeCode": "381" });
+    expect(rootOf(xml)).toBe("CreditNote");
+    expect(xml).toContain("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>");
+    expect(xml).toContain('<cbc:CreditedQuantity unitCode="HUR">2</cbc:CreditedQuantity>');
+    expect(xml).not.toContain("DueDate");
+  });
+});
+
+/** Kleinstes PDF mit XMP samt leerer Liste der Erweiterungsschemas, wie es embedFacturX von einem PDF/A-3b erwartet */
+async function pdfWithXmp(): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  pdf.addPage([200, 200]);
+  const xmp = [
+    '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">',
+    '<rdf:Description rdf:about="" xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/">',
+    "<pdfaExtension:schemas><rdf:Bag></rdf:Bag></pdfaExtension:schemas>",
+    "</rdf:Description></rdf:RDF></x:xmpmeta>",
+  ].join("");
+  const stream = pdf.context.stream(new TextEncoder().encode(xmp), { Type: "Metadata", Subtype: "XML" });
+  pdf.catalog.set(PDFName.of("Metadata"), pdf.context.register(stream));
+  return pdf.save();
+}
+
+describe("Factur-X im PDF", () => {
+  it("bettet das CII ein und liest es unverändert wieder aus", async () => {
+    const xml = ciiXml(invoice, "factur-x");
+    const pdf = await embedFacturX(await pdfWithXmp(), xml, invoice["cbc:IssueDate"]);
+    expect(extractFacturXXml(pdf)).toBe(xml);
+    const text = Buffer.from(pdf).toString("latin1");
+    expect(text).toContain("<fx:ConformanceLevel>EN 16931</fx:ConformanceLevel>");
+    expect(text).toContain("/AFRelationship /Alternative");
+  });
+
+  it("dieselbe Rechnung ergibt dasselbe PDF", async () => {
+    const visual = await pdfWithXmp();
+    const xml = ciiXml(invoice, "factur-x");
+    expect(await embedFacturX(visual, xml, "2026-11-30")).toEqual(await embedFacturX(visual, xml, "2026-11-30"));
+  });
+
+  it("lehnt ein PDF ohne XMP ab; ohne Anhang liest es nichts", async () => {
+    const plain = await (await PDFDocument.create()).save();
+    await expect(embedFacturX(plain, "<x/>", "2026-11-30")).rejects.toThrow("Rechnungs-PDF ohne XMP-Metadaten");
+    expect(extractFacturXXml(plain)).toBeNull();
+  });
+});
+
+describe("Codelisten", () => {
+  it("kennt Ländercodes der EN 16931 samt Kosovo und Nordirland", () => {
+    expect(["DE", "1A", "XI"].every((code) => LAENDERCODES.has(code))).toBe(true);
+    expect(LAENDERCODES.has("XX")).toBe(false);
+  });
+});
