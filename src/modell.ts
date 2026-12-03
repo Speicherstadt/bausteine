@@ -98,7 +98,10 @@ export interface PaymentMeans {
 
 export interface Delivery {
   "cbc:ActualDeliveryDate"?: string;
+  /** BG-15 Lieferanschrift */
   "cac:DeliveryLocation"?: { "cac:Address": Address };
+  /** BT-70 Name des Empfängers der Lieferung */
+  "cac:DeliveryParty"?: { "cac:PartyName": { "cbc:Name": string } };
 }
 
 export interface Invoice {

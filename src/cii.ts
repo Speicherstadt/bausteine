@@ -137,12 +137,13 @@ function agreement(invoice: Ubl) {
   ]);
 }
 
-/** Lieferung (BG-13): Lieferanschrift, Lieferdatum (BT-72), Lieferschein (BT-16); das Element ist auch leer Pflicht */
+/** Lieferung (BG-13): Empfänger (BT-70) und Lieferanschrift, Lieferdatum (BT-72), Lieferschein (BT-16); das Element ist auch leer Pflicht */
 function delivery(invoice: Ubl) {
   const delivered = invoice["cac:Delivery"];
   const location = list(delivered)[0]?.["cac:DeliveryLocation"]?.["cac:Address"];
+  const name = list(delivered)[0]?.["cac:DeliveryParty"]?.["cac:PartyName"]["cbc:Name"];
   return el("ram:ApplicableHeaderTradeDelivery", [
-    location && el("ram:ShipToTradeParty", [postalAddress(location as Address)]),
+    (location || name) && el("ram:ShipToTradeParty", [txt("ram:Name", name), postalAddress(location as Address | undefined)]),
     date("ram:ActualDeliverySupplyChainEvent", list(delivered)[0]?.["cbc:ActualDeliveryDate"]) &&
       el("ram:ActualDeliverySupplyChainEvent", [date("ram:OccurrenceDateTime", list(delivered)[0]?.["cbc:ActualDeliveryDate"])]),
     ...list(invoice["cac:DespatchDocumentReference"]).map((ref) => el("ram:DespatchAdviceReferencedDocument", [txt("ram:IssuerAssignedID", ref["cbc:ID"])])),
