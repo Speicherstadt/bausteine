@@ -55,6 +55,7 @@ function withFacturX(xmp: string): string {
 export async function embedFacturX(visual: Uint8Array, xml: string, date: string): Promise<Uint8Array> {
   // updateMetadata: false, sonst setzt pdf-lib Producer und Datum im Info-Verzeichnis anders als im XMP
   const pdf = await PDFDocument.load(visual, { updateMetadata: false });
+  if (pdf.getTitle()) pdf.catalog.getOrCreateViewerPreferences().setDisplayDocTitle(true);
   const metadata = pdf.catalog.lookup(PDFName.of("Metadata"));
   if (!(metadata instanceof PDFRawStream)) throw new Error("Rechnungs-PDF ohne XMP-Metadaten");
   const xmp = withFacturX(new TextDecoder().decode(decodePDFRawStream(metadata).decode()));

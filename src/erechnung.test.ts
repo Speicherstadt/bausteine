@@ -142,6 +142,12 @@ async function pdfWithXmp(): Promise<Uint8Array> {
 }
 
 describe("Factur-X im PDF", () => {
+  it("fordert bei einem PDF ohne Dokumenttitel keinen Fenstertitel an", async () => {
+    const pdf = await embedFacturX(await pdfWithXmp(), ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
+    const doc = await PDFDocument.load(pdf, { updateMetadata: false });
+    expect(doc.catalog.getViewerPreferences()?.getDisplayDocTitle()).not.toBe(true);
+  });
+
   it("bettet das CII ein und liest es unverändert wieder aus", async () => {
     const xml = ciiXml(invoice, "factur-x");
     const pdf = await embedFacturX(await pdfWithXmp(), xml, invoice["cbc:IssueDate"]);
