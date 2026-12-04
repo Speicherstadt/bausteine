@@ -1,0 +1,76 @@
+name: Release
+
+# Nach jedem Merge auf main: ein Release je geändertem Paket, ohne Handarbeit. Die Version setzt sich zusammen aus
+# Haupt- und Nebenversion in packages/<paket>/package.json und der Laufnummer dieses Workflows, z. B. 0.1.57. Sie steht
+# nur in der gepackten Datei, nicht im Repo; von Hand erhöht man nur die Nebenversion (0.1 → 0.2), wenn eine Änderung
+# bestehende Nutzung bricht. Andere Repos installieren das Paket über die URL der Datei, ohne npm:
+#   bun add https://github.com/Speicherstadt/bausteine/releases/download/<paket>-vX.Y.Z/<paket>.tgz
+on:
+  push:
+    branches: [main]
+    paths: ["packages/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  pakete:
+    runs-on: ubuntu-latest
+    outputs:
+      liste: ${{ steps.liste.outputs.liste }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # Squash-Merges: ein Commit je Pull Request, der Vergleich mit dem Vorgänger reicht. Der erste Commit hat keinen
+      # Vorgänger, dann gelten alle Pakete als geändert.
+      - id: liste
+        run: |
+          if git rev-parse -q --verify HEAD~1 >/dev/null; then
+            dateien="$(git diff --name-only HEAD~1 HEAD -- packages)"
+          else
+            dateien="$(git ls-files packages)"
+          fi
+          liste="$(echo "$dateien" | cut -d/ -f2 | sort -u | jq -Rsc 'split("\n") - [""]')"
+          echo "liste=$liste" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: pakete
+    if: needs.pakete.outputs.liste != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Tag und Release anlegen
+    strategy:
+      fail-fast: false
+      matrix:
+        paket: ${{ fromJson(needs.pakete.outputs.liste) }}
+    env:
+      PAKET: ${{ matrix.paket }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd "packages/$PAKET" typecheck
+      - run: bun --bun vitest run "packages/$PAKET"
+      - name: Version
+        run: |
+          basis="$(jq -r '.version | split(".")[0:2] | join(".")' "packages/$PAKET/package.json")"
+          echo "VERSION=$basis.${{ github.run_number }}" >> "$GITHUB_ENV"
+      - name: Packen
+        working-directory: packages/${{ matrix.paket }}
+        run: |
+          jq --arg v "$VERSION" '.version = $v' package.json > package.json.neu && mv package.json.neu package.json
+          bun pm pack --destination "$RUNNER_TEMP/paket"
+          mv "$RUNNER_TEMP"/paket/*.tgz "$RUNNER_TEMP/$PAKET.tgz"
+      # Text des Releases: die Commit-Nachricht des Squash-Merges, also Titel und Beschreibung des Pull Requests
+      - name: Release anlegen
+        run: |
+          tag="$PAKET-v$VERSION"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$PAKET.tgz"
+          notizen="$(git log -1 --format=%B)"
+          printf 'Installieren:\n\n```bash\nbun add %s\n```\n\n%s\n' "$url" "$notizen" > "$RUNNER_TEMP/notizen.md"
+          gh release create "$tag" "$RUNNER_TEMP/$PAKET.tgz" --target "$GITHUB_SHA" --latest=false \
+            --title "$PAKET $VERSION" --notes-file "$RUNNER_TEMP/notizen.md"

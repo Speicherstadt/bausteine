@@ -1,0 +1,33 @@
+{
+  "name": "@speicherstadt/auth-sicherheit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Sicherheitsbausteine für die Anmeldung, unabhängig vom Framework: Client-Adresse hinter vertrauten Proxys, Schutz vor Anfragen fremder Seiten (CSRF), API-Tokens mit Präfix, Einrichtungscode für das erste Konto",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Speicherstadt/bausteine.git",
+    "directory": "packages/auth-sicherheit"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./client-ip": "./src/client-ip.ts",
+    "./herkunft": "./src/herkunft.ts",
+    "./api-token": "./src/api-token.ts",
+    "./einrichtungscode": "./src/einrichtungscode.ts",
+    "./ip": "./src/ip.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0"
+  }
+}
