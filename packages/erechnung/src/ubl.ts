@@ -40,6 +40,8 @@ const DOCUMENT = [
   "cac:OrderReference",
   "cac:BillingReference",
   "cac:DespatchDocumentReference",
+  // Im Schema hinter Lieferschein und Vertrag, vor dem Projekt und dem Verkäufer
+  "cac:AdditionalDocumentReference",
   "cac:AccountingSupplierParty",
   "cac:AccountingCustomerParty",
   "cac:Delivery",
@@ -57,6 +59,8 @@ const ORDER: Record<string, string[]> = {
   "cac:BillingReference": ["cac:InvoiceDocumentReference"],
   "cac:InvoiceDocumentReference": ["cbc:ID", "cbc:IssueDate"],
   "cac:DespatchDocumentReference": ["cbc:ID"],
+  "cac:AdditionalDocumentReference": ["cbc:ID", "cbc:DocumentDescription", "cac:Attachment"],
+  "cac:Attachment": ["cbc:EmbeddedDocumentBinaryObject"],
   "cac:AccountingSupplierParty": ["cac:Party"],
   "cac:AccountingCustomerParty": ["cac:Party"],
   "cac:Party": PARTY,
