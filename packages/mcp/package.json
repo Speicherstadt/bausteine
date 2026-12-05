@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "description": "MCP endpoint on the official SDK v2: protocol 2026-07-28 and 2025-11-25 down to 2025-03-26 without sessions, exact Origin check, JSON answers, tools that never show internal errors to the model",
+  "description": "MCP endpoint on the official SDK v2: protocol 2026-07-28 and 2025-11-25 down to 2024-10-07 without sessions, exact Origin check, JSON answers, tools that never show internal errors to the model",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Speicherstadt/bausteine.git",

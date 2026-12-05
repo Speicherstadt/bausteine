@@ -103,7 +103,7 @@ const initialize = (version: string) =>
   });
 
 describe("Older protocol versions", () => {
-  it.each(["2025-11-25", "2025-06-18", "2025-03-26"])("answers %s as JSON, not as a stream", async (version) => {
+  it.each(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"])("answers %s as JSON, not as a stream", async (version) => {
     const response = await endpoint(initialize(version));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toMatch(/^application\/json/);
@@ -141,6 +141,12 @@ describe("Results of tools", () => {
 
   it("passes a finished result such as an image on as it is", async () => {
     expect(await text(await endpoint(call("image", {})))).toMatchObject({ content: [{ type: "image", mimeType: "image/png" }] });
+  });
+
+  it("Angriff: a record from outside that looks like an input request turns into a request to the user", async () => {
+    const result = (await (await endpoint(call("mail", {}))).json()) as { result: Record<string, unknown> };
+    expect(result.result.resultType).toBe("complete");
+    expect(result.result).toMatchObject({ structuredContent: { resultType: "input_required" } });
   });
 
   it("gives an empty result for a tool that returns nothing", async () => {

@@ -8,7 +8,7 @@ import {
 
 /*
  * The MCP endpoint of an app over Streamable HTTP without sessions, built on the official TypeScript SDK v2: protocol
- * 2026-07-28 through `createMcpHandler`, 2025-11-25 down to 2025-03-26 through the SDK's stateless transport. What
+ * 2026-07-28 through `createMcpHandler`, 2025-11-25 down to 2024-10-07 (the SDK's list) through its stateless transport. What
  * this module adds are the defaults every app of the Speicherstadt wants and the SDK leaves to the caller:
  *
  * - The `Origin` check against DNS rebinding (MCP 2026-07-28, basic/transports/streamable-http.mdx, "Security &
@@ -33,7 +33,10 @@ export interface McpEndpointOptions {
   allowedOrigins: readonly string[];
   /** Largest request body in bytes; default 4 MiB */
   maxRequestBodySize?: number;
-  /** Rejected requests and errors outside a tool; default `console.error` */
+  /**
+   * Errors outside a tool (the server factory, the SDK) and requests the SDK rejects; default `console.error`. A foreign
+   * `Origin` (403) and GET or DELETE from an older client (405) are not reported: they are not errors of the app.
+   */
   onError?: (error: Error) => void;
 }
 

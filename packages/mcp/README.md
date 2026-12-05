@@ -2,7 +2,7 @@
 
 The MCP endpoint of an app, built on the official TypeScript SDK v2 (`@modelcontextprotocol/server`), with the
 defaults every app of the Speicherstadt needs. Protocol 2026-07-28 and, for older clients, 2025-11-25 down to
-2025-03-26, all without sessions. `Request` in, `Response` out, so it works the same in Hono, TanStack Start or plain Bun.
+2024-10-07, all without sessions. `Request` in, `Response` out, so it works the same in Hono, TanStack Start or plain Bun.
 
 What it adds to the SDK:
 
@@ -18,7 +18,7 @@ What it adds to the SDK:
 
 ```ts
 import { McpServer } from "@modelcontextprotocol/server";
-import { createMcpEndpoint, runTool, toolError } from "@speicherstadt/mcp";
+import { createMcpEndpoint, finished, runTool, toolError } from "@speicherstadt/mcp";
 import { z } from "zod";
 
 const mcp = createMcpEndpoint({
@@ -34,7 +34,7 @@ const mcp = createMcpEndpoint({
           const document = await load(id, authInfo);
           if (!document) throw toolError("No document with this id");
           return document; // text for the model, a plain object also as structuredContent;
-          // a finished CallToolResult or inputRequired(...) is passed on as it is
+          // finished(inputRequired(...)) or finished({ content: [image] }) is passed on as it is
         }),
     );
     return server;
@@ -52,7 +52,6 @@ browser) pass. Authentication stays in the app: the SDK never reads `authInfo` f
 An error thrown in a tool does not reach the endpoint's `onError`: `runTool(work, onError)` reports it to its own
 second argument, by default `console.error`. `toolResult(value)` is the conversion `runTool` uses, for tools without it.
 
-## Tests
-
-`src/sdk.test.ts` checks the endpoint against both SDK clients: v2 pinned to 2026-07-28 and v1 with the `initialize`
-handshake. If an SDK update changes the protocol, they fail.
+A finished result (an image, `inputRequired(...)` for an input request) goes through `runTool` only when marked with
+`finished(...)`. Unmarked, an object is data: a mail or document from outside that happens to look like a result
+cannot turn into a request to the user.

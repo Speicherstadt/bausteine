@@ -7,7 +7,8 @@ import { endpoint, URL_ } from "./testing/example.ts";
 /*
  * The endpoint against the clients of the official TypeScript SDK: v2 (`@modelcontextprotocol/client`) pinned to
  * 2026-07-28, v1 (`@modelcontextprotocol/sdk`) with the `initialize` handshake of the earlier versions, which the
- * server's SDK serves through its stateless fallback. Both clients are dev dependencies only.
+ * server's SDK serves statelessly. If an SDK update changes the protocol, these tests fail. Both clients are dev
+ * dependencies only.
  */
 
 const fetchVia = async (input: string | URL | Request, init?: RequestInit) => endpoint(new Request(input, init));
@@ -29,7 +30,7 @@ describe("SDK v2 client with 2026-07-28", () => {
     const c = await connect();
     expect(c.getInstructions()).toBe("Read only.");
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["sum", "grüße", "document", "ask", "image", "nothing"]);
+    expect(tools.map((t) => t.name)).toEqual(["sum", "grüße", "document", "ask", "image", "mail", "nothing"]);
     expect(tools[0]).toMatchObject({ title: "Sum", annotations: { readOnlyHint: true }, inputSchema: { type: "object", required: ["a"] } });
   });
 
@@ -62,7 +63,7 @@ describe("SDK v1 client with initialize", () => {
     expect(c.getServerVersion()).toMatchObject({ name: "beispiel", version: "1.0.0" });
     expect(c.getInstructions()).toBe("Read only.");
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["sum", "grüße", "document", "ask", "image", "nothing"]);
+    expect(tools.map((t) => t.name)).toEqual(["sum", "grüße", "document", "ask", "image", "mail", "nothing"]);
   });
 
   it("calls tools and tells invalid input from an unknown tool", async () => {
