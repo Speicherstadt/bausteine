@@ -1,4 +1,15 @@
-import type { Address, Allowance, DocumentAllowance, Invoice, InvoiceLine as Line, Party, PaymentMeans, TaxCategory, TaxSubtotal } from "./modell.ts";
+import type {
+  AdditionalDocumentReference,
+  Address,
+  Allowance,
+  DocumentAllowance,
+  Invoice,
+  InvoiceLine as Line,
+  Party,
+  PaymentMeans,
+  TaxCategory,
+  TaxSubtotal,
+} from "./modell.ts";
 import { el, elIf, txt, type XmlElement, xmlDocument } from "./xml-baum.ts";
 
 /*
@@ -134,6 +145,24 @@ function agreement(invoice: Ubl) {
     tradeParty("ram:BuyerTradeParty", invoice["cac:AccountingCustomerParty"]["cac:Party"]),
     elIf("ram:SellerOrderReferencedDocument", [txt("ram:IssuerAssignedID", order?.["cbc:SalesOrderID"])]),
     elIf("ram:BuyerOrderReferencedDocument", [txt("ram:IssuerAssignedID", buyerOrder)]),
+    ...list(invoice["cac:AdditionalDocumentReference"]).map(supportingDocument),
+  ]);
+}
+
+/**
+ * Rechnungsbegründende Unterlage (BG-24) nach EN 16931-3-3: TypeCode 916 („Referenzpapier“), Elemente in der Reihenfolge von
+ * ReferencedDocumentType. Hinter dem Bestellbezug und vor dem Projekt (HeaderTradeAgreementType).
+ */
+function supportingDocument(ref: AdditionalDocumentReference) {
+  const file = ref["cac:Attachment"];
+  return el("ram:AdditionalReferencedDocument", [
+    txt("ram:IssuerAssignedID", ref["cbc:ID"]),
+    txt("ram:TypeCode", "916"),
+    txt("ram:Name", ref["cbc:DocumentDescription"]),
+    txt("ram:AttachmentBinaryObject", file["cbc:EmbeddedDocumentBinaryObject"], {
+      mimeCode: file["cbc:EmbeddedDocumentBinaryObject@mimeCode"],
+      filename: file["cbc:EmbeddedDocumentBinaryObject@filename"],
+    }),
   ]);
 }
 

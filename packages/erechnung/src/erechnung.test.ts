@@ -126,6 +126,68 @@ describe("ublXml", () => {
   });
 });
 
+/** Zwei rechnungsbegründende Unterlagen (BG-24), wie sie eine App aus ihren Anhängen baut */
+const mitUnterlagen: Invoice = {
+  ...invoice,
+  "cac:OrderReference": { "cbc:ID": "PO-77" },
+  "cac:AdditionalDocumentReference": [
+    {
+      "cbc:ID": "Anlage-1",
+      "cbc:DocumentDescription": "Stundennachweis",
+      "cac:Attachment": {
+        "cbc:EmbeddedDocumentBinaryObject": "JVBERi0xLjQK",
+        "cbc:EmbeddedDocumentBinaryObject@mimeCode": "application/pdf",
+        "cbc:EmbeddedDocumentBinaryObject@filename": "Stundennachweis RE-2026-0001.pdf",
+      },
+    },
+    {
+      "cbc:ID": "Anlage-2",
+      "cac:Attachment": {
+        "cbc:EmbeddedDocumentBinaryObject": "SGFsbG8=",
+        "cbc:EmbeddedDocumentBinaryObject@mimeCode": "text/csv",
+        "cbc:EmbeddedDocumentBinaryObject@filename": "liste.csv",
+      },
+    },
+  ],
+};
+
+describe("rechnungsbegründende Unterlagen (BG-24)", () => {
+  it("CII: AdditionalReferencedDocument mit TypeCode 916 hinter dem Bestellbezug (EN 16931-3-3)", () => {
+    const xml = ciiXml(mitUnterlagen, "xrechnung");
+    rootOf(xml);
+    const flach = xml.replace(/>\s+</g, "><");
+    expect(flach).toContain(
+      '<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>Anlage-1</ram:IssuerAssignedID><ram:TypeCode>916</ram:TypeCode><ram:Name>Stundennachweis</ram:Name><ram:AttachmentBinaryObject mimeCode="application/pdf" filename="Stundennachweis RE-2026-0001.pdf">JVBERi0xLjQK</ram:AttachmentBinaryObject></ram:AdditionalReferencedDocument>',
+    );
+    expect(flach).toContain(
+      '<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>Anlage-2</ram:IssuerAssignedID><ram:TypeCode>916</ram:TypeCode><ram:AttachmentBinaryObject mimeCode="text/csv" filename="liste.csv">SGFsbG8=</ram:AttachmentBinaryObject></ram:AdditionalReferencedDocument>',
+    );
+    expect(flach.indexOf("<ram:BuyerOrderReferencedDocument>")).toBeLessThan(flach.indexOf("<ram:AdditionalReferencedDocument>"));
+    expect(flach.indexOf("</ram:AdditionalReferencedDocument></ram:ApplicableHeaderTradeAgreement>")).toBeGreaterThan(0);
+  });
+
+  it("UBL: AdditionalDocumentReference zwischen Lieferschein und Verkäufer (EN 16931-3-2)", () => {
+    const flach = ublXml(mitUnterlagen).replace(/>\s+</g, "><");
+    expect(flach).toContain(
+      '<cac:AdditionalDocumentReference><cbc:ID>Anlage-1</cbc:ID><cbc:DocumentDescription>Stundennachweis</cbc:DocumentDescription><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="Stundennachweis RE-2026-0001.pdf">JVBERi0xLjQK</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>',
+    );
+    expect(flach.indexOf("<cac:OrderReference>")).toBeLessThan(flach.indexOf("<cac:AdditionalDocumentReference>"));
+    expect(flach.indexOf("</cac:AdditionalDocumentReference><cac:AccountingSupplierParty>")).toBeGreaterThan(0);
+  });
+
+  it("ohne Unterlagen bleibt das XML Byte für Byte gleich", () => {
+    expect(ciiXml({ ...invoice, "cac:AdditionalDocumentReference": [] }, "xrechnung")).toBe(ciiXml(invoice, "xrechnung"));
+    expect(ublXml({ ...invoice, "cac:AdditionalDocumentReference": [] })).toBe(ublXml(invoice));
+  });
+
+  it("eine Rechnung mit Unterlagen lässt sich weiter lesen", async () => {
+    for (const xml of [ciiXml(mitUnterlagen, "xrechnung"), ublXml(mitUnterlagen)]) {
+      const read = await readEInvoice({ bytes: new TextEncoder().encode(xml), mimeType: "application/xml", filename: "rechnung.xml" });
+      expect(read!.invoice.number).toBe("RE-2026-0001");
+    }
+  });
+});
+
 /** Kleinstes PDF mit XMP samt leerer Liste der Erweiterungsschemas, wie es embedFacturX von einem PDF/A-3b erwartet */
 async function pdfWithXmp(): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();

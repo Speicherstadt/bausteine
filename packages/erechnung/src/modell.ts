@@ -104,6 +104,21 @@ export interface Delivery {
   "cac:DeliveryParty"?: { "cac:PartyName": { "cbc:Name": string } };
 }
 
+/**
+ * Rechnungsbegründende Unterlage (BG-24) mit eingebetteter Datei: Kennung (BT-122), Beschreibung (BT-123), Datei als Base64
+ * (BT-125) mit MIME-Code und Dateinamen. Zulässige MIME-Codes nach EN 16931-1, Abschnitt „Binary Object“ (BR-CL-24):
+ * application/pdf, image/png, image/jpeg, text/csv, xlsx und ods; der Dateiname ist in XRechnung je Rechnung eindeutig (BR-DE-22).
+ */
+export interface AdditionalDocumentReference {
+  "cbc:ID": string;
+  "cbc:DocumentDescription"?: string;
+  "cac:Attachment": {
+    "cbc:EmbeddedDocumentBinaryObject": string;
+    "cbc:EmbeddedDocumentBinaryObject@mimeCode": string;
+    "cbc:EmbeddedDocumentBinaryObject@filename": string;
+  };
+}
+
 export interface Invoice {
   "cbc:ID": string;
   "cbc:IssueDate": string;
@@ -118,6 +133,7 @@ export interface Invoice {
   "cac:OrderReference"?: { "cbc:ID": string; "cbc:SalesOrderID"?: string };
   "cac:BillingReference"?: { "cac:InvoiceDocumentReference": { "cbc:ID": string; "cbc:IssueDate": string } }[];
   "cac:DespatchDocumentReference"?: { "cbc:ID": string };
+  "cac:AdditionalDocumentReference"?: AdditionalDocumentReference[];
   "cac:AccountingSupplierParty": { "cac:Party": Party };
   "cac:AccountingCustomerParty": { "cac:Party": Party };
   "cac:Delivery"?: Delivery;
