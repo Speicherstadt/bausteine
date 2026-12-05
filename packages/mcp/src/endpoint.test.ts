@@ -50,6 +50,13 @@ describe("Origin", () => {
     expect(() => createMcpEndpoint({ server, allowedOrigins: ["app.example.de"] })).toThrow(/not an origin/);
   });
 
+  it("Angriff: Origin null (sandboxed iframe) passes when a browser extension is allowed", async () => {
+    // new URL("chrome-extension://…").origin is "null" (WHATWG URL, origin of non-special schemes)
+    const extension = createMcpEndpoint({ server, allowedOrigins: ["chrome-extension://abcdef"], onError: () => {} });
+    expect((await extension(call("sum", { a: 1 }, { origin: "null" }))).status).toBe(403);
+    expect((await extension(call("sum", { a: 1 }, { origin: "chrome-extension://abcdef" }))).status).toBe(200);
+  });
+
   it("lets the allowed origin and requests without Origin through", async () => {
     expect((await endpoint(call("sum", { a: 1 }, { origin: ORIGIN }))).status).toBe(200);
     expect((await endpoint(call("sum", { a: 1 }))).status).toBe(200);
@@ -101,6 +108,22 @@ describe("Older protocol versions", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toMatch(/^application\/json/);
     expect(await response.json()).toMatchObject({ result: { protocolVersion: version } });
+  });
+
+  it("answers 500 and reports to onError when the server factory fails, as for 2026-07-28", async () => {
+    const errors: Error[] = [];
+    const failing = createMcpEndpoint({
+      server: () => {
+        throw new Error("database down");
+      },
+      allowedOrigins: [ORIGIN],
+      onError: (error) => errors.push(error),
+    });
+    const response = await failing(initialize("2025-11-25")).catch((error: Error) => error);
+    expect(response).toBeInstanceOf(Response);
+    expect((response as Response).status).toBe(500);
+    expect(JSON.stringify(await (response as Response).json())).not.toContain("database down");
+    expect(errors.map((e) => e.message)).toEqual(["database down"]);
   });
 
   it("checks the Origin there too", async () => {
