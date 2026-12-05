@@ -2,6 +2,13 @@
 
 Gemeinsame Pakete der Apps der Speicherstadt. Code, den mehrere Apps brauchen, entsteht hier einmal, statt in jeder App neu.
 
+## Vorher abwägen
+
+- **Nutzen:** Was eine App gut gelöst hat, bekommen die anderen, und ein Fix kommt mit dem Umstellen in jede App.
+- **Kosten:** Jede Änderung braucht zwei Pull Requests, erst hier, dann in der App mit der neuen Version.
+
+Ein Paket deshalb erst, wenn mindestens zwei Apps denselben Code brauchen und er sich selten zusammen mit einer App ändert. Was oft mit der App zusammen geändert wird, bleibt in der App.
+
 | Paket | Inhalt |
 | --- | --- |
 | [`auth-sicherheit`](packages/auth-sicherheit) | Client-Adresse hinter vertrauten Proxys, Schutz vor Anfragen fremder Seiten, API-Tokens, Einrichtungscode |
