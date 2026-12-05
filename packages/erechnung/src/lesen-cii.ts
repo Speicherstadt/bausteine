@@ -62,6 +62,8 @@ export function parseCii(root: unknown): IncomingInvoice {
     seller,
     buyer,
     buyerReference: textAt(agreement, "BuyerReference"),
+    buyerOrderReference: ciiOrderReference(agreement, "BuyerOrderReferencedDocument"),
+    sellerOrderReference: ciiOrderReference(agreement, "SellerOrderReferencedDocument"),
     serviceFrom: isoDate(textAt(period, "StartDateTime", "DateTimeString")) ?? deliveryDate,
     serviceTo: isoDate(textAt(period, "EndDateTime", "DateTimeString")) ?? deliveryDate,
     taxes,
@@ -75,6 +77,11 @@ export function parseCii(root: unknown): IncomingInvoice {
     paymentTerms: textsAt(settlement, "SpecifiedTradePaymentTerms", "Description"),
     precedingInvoices: ciiPreceding(settlement),
   };
+}
+
+/** Bestellnummer (BT-13) und Auftragsnummer (BT-14): IssuerAssignedID, in ZUGFeRD 1.0 ID */
+function ciiOrderReference(agreement: unknown, document: string): string | undefined {
+  return textAt(agreement, document, "IssuerAssignedID") ?? textAt(agreement, document, "ID");
 }
 
 /** Verkäufer (BG-4): USt-IdNr. (BT-31) mit schemeID VA, Steuernummer (BT-32) mit FC */

@@ -27,6 +27,10 @@ export interface IncomingInvoice {
   /** Käufer (BG-7), soweit für die Erkennung eigener Rechnungen nötig: Name (BT-44) und USt-IdNr. (BT-48) */
   buyer?: IncomingBuyer | undefined;
   buyerReference?: string | undefined;
+  /** Bestellnummer des Käufers (BT-13); UBL-Platzhalter „NA“ gilt als nicht angegeben */
+  buyerOrderReference?: string | undefined;
+  /** Auftragsnummer des Verkäufers (BT-14) */
+  sellerOrderReference?: string | undefined;
   serviceFrom?: string | undefined;
   serviceTo?: string | undefined;
   /** Je Steuersatz; Vorzeichen: Gutschriften negativ */

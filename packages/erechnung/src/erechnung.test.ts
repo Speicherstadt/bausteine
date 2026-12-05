@@ -1,6 +1,6 @@
 import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { ciiXml, embedFacturX, extractFacturXXml, type Invoice, LAENDERCODES, type Party, readEInvoice, ublXml } from "./index.ts";
+import { ciiXml, embedFacturX, extractFacturXXml, type Invoice, LAENDERCODES, type Party, parseEInvoiceXml, readEInvoice, ublXml } from "./index.ts";
 
 /* Das Paket allein, ohne Haben: eine kleine Rechnung von Hand, wie sie eine andere App aus ihren eigenen Daten baut */
 
@@ -199,6 +199,17 @@ describe("eigene Rechnung zurücklesen", () => {
     const pdf = await embedFacturX(await pdfWithXmp(), ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
     const read = await readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "rechnung.pdf" });
     expect(read).toMatchObject({ source: "zugferd", invoice: { ...expected, syntax: "cii" } });
+  });
+
+  it.each([
+    { name: "CII", toXml: (i: Invoice) => ciiXml(i, "xrechnung") },
+    { name: "UBL", toXml: (i: Invoice) => ublXml(i) },
+  ])("Bestellnummer (BT-13) und Auftragsnummer (BT-14) in $name", ({ toXml }) => {
+    const both = parseEInvoiceXml(toXml({ ...invoice, "cac:OrderReference": { "cbc:ID": "PO-4711", "cbc:SalesOrderID": "AB-99" } }));
+    expect(both).toMatchObject({ buyerOrderReference: "PO-4711", sellerOrderReference: "AB-99" });
+    const sellerOnly = parseEInvoiceXml(toXml({ ...invoice, "cac:OrderReference": { "cbc:ID": "NA", "cbc:SalesOrderID": "AB-99" } }));
+    expect(sellerOnly.buyerOrderReference).toBeUndefined();
+    expect(sellerOnly.sellerOrderReference).toBe("AB-99");
   });
 
   it("Gutschrift (381) mit negativen Beträgen", async () => {

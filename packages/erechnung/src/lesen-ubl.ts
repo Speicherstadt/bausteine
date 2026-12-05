@@ -51,6 +51,8 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
     seller,
     buyer,
     buyerReference: textAt(root, "BuyerReference"),
+    buyerOrderReference: ublBuyerOrderReference(root),
+    sellerOrderReference: textAt(root, "OrderReference", "SalesOrderID"),
     serviceFrom: isoDate(textAt(period, "StartDate")) ?? deliveryDate,
     serviceTo: isoDate(textAt(period, "EndDate")) ?? deliveryDate,
     taxes,
@@ -64,6 +66,12 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
     paymentTerms: textsAt(root, "PaymentTerms", "Note"),
     precedingInvoices: ublPreceding(root),
   };
+}
+
+/** Bestellnummer (BT-13): UBL verlangt cbc:ID in cac:OrderReference, „NA“ steht dort für eine fehlende Bestellnummer */
+function ublBuyerOrderReference(root: unknown): string | undefined {
+  const id = textAt(root, "OrderReference", "ID");
+  return id === "NA" ? undefined : id;
 }
 
 /** Verkäufer (BG-4): USt-IdNr. (BT-31) im PartyTaxScheme mit TaxScheme VAT, Steuernummer (BT-32) im anderen */

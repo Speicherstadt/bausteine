@@ -197,6 +197,63 @@ describe("tryParseEInvoiceXml", () => {
   });
 });
 
+describe("Bestellnummer (BT-13) und Auftragsnummer (BT-14)", () => {
+  const orders = (xml: string) => {
+    const { buyerOrderReference, sellerOrderReference } = parseEInvoiceXml(xml);
+    return { buyerOrderReference, sellerOrderReference };
+  };
+
+  it("liest beide aus CII, Leerzeichen am Rand entfernt", () => {
+    const xml = fixture("cii-prefixes.xml").replace(
+      "</a:ApplicableHeaderTradeAgreement>",
+      "<a:SellerOrderReferencedDocument><a:IssuerAssignedID> AB-99 </a:IssuerAssignedID></a:SellerOrderReferencedDocument>" +
+        "<a:BuyerOrderReferencedDocument><a:IssuerAssignedID>PO-4711</a:IssuerAssignedID></a:BuyerOrderReferencedDocument></a:ApplicableHeaderTradeAgreement>",
+    );
+    expect(orders(xml)).toEqual({ buyerOrderReference: "PO-4711", sellerOrderReference: "AB-99" });
+  });
+
+  it("liest die Bestellnummer aus ZUGFeRD 1.0 (ram:ID im alten Pfad)", () => {
+    const xml = fixture("zugferd1-comfort.xml").replace(
+      "</ram:ApplicableSupplyChainTradeAgreement>",
+      "<ram:BuyerOrderReferencedDocument><ram:ID>PO-2013-1</ram:ID></ram:BuyerOrderReferencedDocument></ram:ApplicableSupplyChainTradeAgreement>",
+    );
+    expect(orders(xml)).toEqual({ buyerOrderReference: "PO-2013-1", sellerOrderReference: undefined });
+  });
+
+  it("liest beide aus UBL", () => {
+    const xml = fixture("ubl-default-ns.xml").replace(
+      "<agg:AccountingSupplierParty>",
+      "<agg:OrderReference><cbc:ID>PO-4711</cbc:ID><cbc:SalesOrderID>AB-99</cbc:SalesOrderID></agg:OrderReference><agg:AccountingSupplierParty>",
+    );
+    expect(orders(xml)).toEqual({ buyerOrderReference: "PO-4711", sellerOrderReference: "AB-99" });
+  });
+
+  it("UBL: „NA“ oder leer als Bestellnummer ist keine Bestellnummer, die Auftragsnummer bleibt", () => {
+    for (const id of ["NA", " "]) {
+      const xml = fixture("ubl-default-ns.xml").replace(
+        "<agg:AccountingSupplierParty>",
+        `<agg:OrderReference><cbc:ID>${id}</cbc:ID><cbc:SalesOrderID>AB-99</cbc:SalesOrderID></agg:OrderReference><agg:AccountingSupplierParty>`,
+      );
+      expect(orders(xml)).toEqual({ buyerOrderReference: undefined, sellerOrderReference: "AB-99" });
+    }
+  });
+
+  it("liest beide aus einer UBL-Gutschrift", () => {
+    const xml = fixture("ubl-creditnote-cbc-default.xml").replace(
+      "<cac:AccountingSupplierParty>",
+      "<cac:OrderReference><ID>PO-12</ID><SalesOrderID>AB-12</SalesOrderID></cac:OrderReference><cac:AccountingSupplierParty>",
+    );
+    expect(orders(xml)).toEqual({ buyerOrderReference: "PO-12", sellerOrderReference: "AB-12" });
+  });
+
+  it.each(["cii-prefixes.xml", "zugferd1-comfort.xml", "zugferd2-basicwl.xml", "ubl-default-ns.xml", "ubl-creditnote-cbc-default.xml"])(
+    "ohne die Felder fehlen beide (%s)",
+    (name) => {
+      expect(orders(fixture(name))).toEqual({ buyerOrderReference: undefined, sellerOrderReference: undefined });
+    },
+  );
+});
+
 describe("Zahlungsbedingungen (BT-20)", () => {
   // Skontozeilen wie im Beispiel 01.10a der XRechnung-Testsuite (itplr-kosit/xrechnung-testsuite)
   const skonto = "#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=14#PROZENT=1.00#\n";
