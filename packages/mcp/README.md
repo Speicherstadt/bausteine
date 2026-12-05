@@ -49,6 +49,9 @@ return mcp(request, { authInfo: { token, clientId: access.id, scopes: access.sco
 browser) pass. Authentication stays in the app: the SDK never reads `authInfo` from headers. Further options:
 `maxRequestBodySize` (default 4 MiB) and `onError`.
 
+An error thrown in a tool does not reach the endpoint's `onError`: `runTool(work, onError)` reports it to its own
+second argument, by default `console.error`. `toolResult(value)` is the conversion `runTool` uses, for tools without it.
+
 ## Tests
 
 `src/sdk.test.ts` checks the endpoint against both SDK clients: v2 pinned to 2026-07-28 and v1 with the `initialize`
