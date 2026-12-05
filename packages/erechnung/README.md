@@ -1,22 +1,22 @@
-# @firsttris/erechnung
+# @speicherstadt/erechnung
 
 E-Rechnung nach EN 16931, aus [Haben](https://github.com/Speicherstadt/haben) herausgelöst, damit auch andere Apps XRechnung und ZUGFeRD aus ihren eigenen Daten erzeugen und eingehende E-Rechnungen lesen. Das Paket kennt keine App und rechnet nichts: Es schreibt ein fertiges Rechnungsmodell als XML, bettet es in ein PDF ein und liest XML oder PDF zurück in Beträge und Angaben.
 
 | Modul | Aufgabe |
 | --- | --- |
-| `@firsttris/erechnung/modell` | Rechnungsmodell (`Invoice` und seine Teile) mit den Namen der UBL-Elemente (EN 16931-3-2), Attribute als „Element@Attribut“, Beträge als fertig formatierte Zahlen (`"1234.56"`) |
-| `@firsttris/erechnung/cii` | `ciiXml(invoice, profil)`: CII (UN/CEFACT D16B) für XRechnung (`"xrechnung"`) oder Factur-X EN 16931 (`"factur-x"`) |
-| `@firsttris/erechnung/ubl` | `ublXml(invoice)`: UBL 2.1 für XRechnung, Rechnung oder Gutschrift (`InvoiceTypeCode` 381 → `CreditNote`) |
-| `@firsttris/erechnung/zugferd` | `embedFacturX(pdf, xml, datum)` bettet das CII als `factur-x.xml` in ein PDF/A-3b ein (ZUGFeRD 2.3 / Factur-X 1.07), `extractFacturXXml(pdf)` liest es wieder aus |
-| `@firsttris/erechnung/codelisten` | Ländercodes (`LAENDERCODES`), Währungen (`WAEHRUNGSCODES`) und Einheiten nach UN/ECE Rec. 20/21 (`EINHEITENCODES`), wie EN 16931 sie zulässt |
-| `@firsttris/erechnung/lesen` | `parseEInvoiceXml(xml)` liest eingehende E-Rechnungen aus XML: XRechnung als CII oder UBL, das CII von ZUGFeRD 1/2 und Factur-X; `tryParseEInvoiceXml(xml)` gibt den Fehler als Wert zurück. Ohne Node-Module, läuft auch im Browser |
-| `@firsttris/erechnung/lesen-pdf` | `readEInvoice(datei)` liest eine hochgeladene Datei, XML oder PDF; `extractEmbeddedXml(pdf)` holt die Rechnungs-XML aus einem PDF, mit Grenzen gegen Deflate-Bomben. Braucht Bun oder Node |
-| `@firsttris/erechnung/xml-baum` | Der kleine XML-Baum, mit dem CII und UBL geschrieben werden (`el`, `txt`, `elIf`, `xmlDocument`) |
+| `@speicherstadt/erechnung/modell` | Rechnungsmodell (`Invoice` und seine Teile) mit den Namen der UBL-Elemente (EN 16931-3-2), Attribute als „Element@Attribut“, Beträge als fertig formatierte Zahlen (`"1234.56"`) |
+| `@speicherstadt/erechnung/cii` | `ciiXml(invoice, profil)`: CII (UN/CEFACT D16B) für XRechnung (`"xrechnung"`) oder Factur-X EN 16931 (`"factur-x"`) |
+| `@speicherstadt/erechnung/ubl` | `ublXml(invoice)`: UBL 2.1 für XRechnung, Rechnung oder Gutschrift (`InvoiceTypeCode` 381 → `CreditNote`) |
+| `@speicherstadt/erechnung/zugferd` | `embedFacturX(pdf, xml, datum)` bettet das CII als `factur-x.xml` in ein PDF/A-3b ein (ZUGFeRD 2.3 / Factur-X 1.07), `extractFacturXXml(pdf)` liest es wieder aus |
+| `@speicherstadt/erechnung/codelisten` | Ländercodes (`LAENDERCODES`), Währungen (`WAEHRUNGSCODES`) und Einheiten nach UN/ECE Rec. 20/21 (`EINHEITENCODES`), wie EN 16931 sie zulässt |
+| `@speicherstadt/erechnung/lesen` | `parseEInvoiceXml(xml)` liest eingehende E-Rechnungen aus XML: XRechnung als CII oder UBL, das CII von ZUGFeRD 1/2 und Factur-X; `tryParseEInvoiceXml(xml)` gibt den Fehler als Wert zurück. Ohne Node-Module, läuft auch im Browser |
+| `@speicherstadt/erechnung/lesen-pdf` | `readEInvoice(datei)` liest eine hochgeladene Datei, XML oder PDF; `extractEmbeddedXml(pdf)` holt die Rechnungs-XML aus einem PDF, mit Grenzen gegen Deflate-Bomben. Braucht Bun oder Node |
+| `@speicherstadt/erechnung/xml-baum` | Der kleine XML-Baum, mit dem CII und UBL geschrieben werden (`el`, `txt`, `elIf`, `xmlDocument`) |
 
-Alles gibt es auch über `@firsttris/erechnung`; das zieht mit `zugferd` und `lesen-pdf` aber `node:zlib` nach. Im Browser `@firsttris/erechnung/lesen` direkt importieren.
+Alles gibt es auch über `@speicherstadt/erechnung`; das zieht mit `zugferd` und `lesen-pdf` aber `node:zlib` nach. Im Browser `@speicherstadt/erechnung/lesen` direkt importieren.
 
 ```ts
-import { ciiXml, embedFacturX, type Invoice, ublXml } from "@firsttris/erechnung";
+import { ciiXml, embedFacturX, type Invoice, ublXml } from "@speicherstadt/erechnung";
 
 const ust19 = { "cbc:ID": "S", "cbc:Percent": "19", "cac:TaxScheme": { "cbc:ID": "VAT" } };
 const anschrift = { "cbc:StreetName": "Speicherstadt 1", "cbc:CityName": "Hamburg", "cbc:PostalZone": "20457", "cac:Country": { "cbc:IdentificationCode": "DE" } };
@@ -85,8 +85,8 @@ Summen, Steuern und Rundung rechnet die App selbst; das Paket schreibt, was im M
 `readEInvoice` nimmt eine hochgeladene Datei. Ein PDF ohne Rechnungs-XML, ein Bild oder eine andere Datei ergibt `null`; ein XML, das keine E-Rechnung ist oder dem eine Pflichtangabe fehlt, wirft `EInvoiceParseError` mit einer deutschen Meldung.
 
 ```ts
-import { tryParseEInvoiceXml } from "@firsttris/erechnung/lesen";
-import { readEInvoice } from "@firsttris/erechnung/lesen-pdf";
+import { tryParseEInvoiceXml } from "@speicherstadt/erechnung/lesen";
+import { readEInvoice } from "@speicherstadt/erechnung/lesen-pdf";
 
 const gelesen = await readEInvoice({ bytes, mimeType: "application/pdf", filename: "rechnung.pdf" });
 if (gelesen) {
@@ -104,10 +104,10 @@ Beträge sind ganze Cent (`Cents`), Steuersätze Basispunkte (`BasisPoints`), Me
 
 ## Installieren
 
-Nicht auf npm, sondern als Datei an den Releases `erechnung-vX.Y.Z` von Haben (Actions › *E-Rechnung als Release*):
+Nicht auf npm, sondern als Datei am Release `erechnung-vX.Y.Z` von [bausteine](https://github.com/Speicherstadt/bausteine/releases), das nach jedem Merge von selbst entsteht:
 
 ```sh
-bun add https://github.com/Speicherstadt/haben/releases/download/erechnung-v0.2.0/firsttris-erechnung-0.2.0.tgz
+bun add https://github.com/Speicherstadt/bausteine/releases/download/erechnung-vX.Y.Z/erechnung.tgz
 ```
 
 Das Paket enthält TypeScript-Quellen, für Bun und Bundler wie Vite. Es braucht `pdf-lib` und `fast-xml-parser`, `zugferd` und `lesen-pdf` dazu `node:zlib` (Bun oder Node).

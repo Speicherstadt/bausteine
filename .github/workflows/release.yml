@@ -44,9 +44,24 @@ jobs:
       fail-fast: false
       matrix:
         paket: ${{ fromJson(needs.pakete.outputs.liste) }}
+    # Für die SQL-Tests von gobd-kern; ohne TEST_DATABASE_URL würden sie übersprungen
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       PAKET: ${{ matrix.paket }}
       GH_TOKEN: ${{ github.token }}
+      TEST_DATABASE_URL: postgres://test:test@localhost:5432/test
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2

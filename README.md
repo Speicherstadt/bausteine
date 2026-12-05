@@ -7,6 +7,8 @@ Gemeinsame Pakete der Apps der Speicherstadt. Code, den mehrere Apps brauchen, e
 | [`auth-sicherheit`](packages/auth-sicherheit) | Client-Adresse hinter vertrauten Proxys, Schutz vor Anfragen fremder Seiten, API-Tokens, Einrichtungscode |
 | [`auth-grundlage`](packages/auth-grundlage) | Mindestwerte für Better Auth: Rate-Limits, Passwortlänge, gesperrte Kontopfade, keine Tokens der Anbieter, OIDC-Konto aus Issuer und sub |
 | [`mail`](packages/mail) | SMTP und IMAP mit TLS-Pflicht, SMTP-Zugang aus einer URL, gezieltes Löschen per IMAP, RFC 2047 und Base64 |
+| [`erechnung`](packages/erechnung) | E-Rechnung nach EN 16931: XRechnung und Factur-X als CII, UBL, ZUGFeRD im PDF einbetten, eingehende E-Rechnungen lesen |
+| [`gobd-kern`](packages/gobd-kern) | Unveränderbare Aufbewahrung nach GoBD: Dateispeicher unter SHA-256, Hash-Kette, Siegel und Sperren in Postgres, Beschreibungsstandard, Verfahrensdoku |
 
 Was als Nächstes kommt und in welche Apps: [PLAN.md](PLAN.md).
 

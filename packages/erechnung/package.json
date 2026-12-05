@@ -1,5 +1,5 @@
 {
-  "name": "@firsttris/erechnung",
+  "name": "@speicherstadt/erechnung",
   "version": "0.2.0",
   "private": true,
   "type": "module",
@@ -7,10 +7,10 @@
   "description": "E-Rechnung nach EN 16931 ohne Bezug auf eine App: Rechnungsmodell, XRechnung und Factur-X als CII, XRechnung als UBL, ZUGFeRD/Factur-X im PDF/A-3 einbetten und auslesen, eingehende E-Rechnungen (CII, UBL, ZUGFeRD) lesen, Codelisten für Länder, Währungen und Einheiten",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Speicherstadt/haben.git",
+    "url": "git+https://github.com/Speicherstadt/bausteine.git",
     "directory": "packages/erechnung"
   },
-  "homepage": "https://github.com/Speicherstadt/haben/tree/main/packages/erechnung#readme",
+  "homepage": "https://github.com/Speicherstadt/bausteine/tree/main/packages/erechnung#readme",
   "keywords": [
     "e-rechnung",
     "xrechnung",

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /*
- * @firsttris/erechnung/lesen läuft auch im Browser (Schreibzeug liest dort XML): lesen.ts und alles, was es relativ
+ * @speicherstadt/erechnung/lesen läuft auch im Browser (Schreibzeug liest dort XML): lesen.ts und alles, was es relativ
  * importiert, kommt ohne Node-Module und ohne Buffer aus. Von außen nur fast-xml-parser, das selbst ohne Node läuft.
  */
 

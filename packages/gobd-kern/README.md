@@ -1,19 +1,19 @@
-# @firsttris/gobd-kern
+# @speicherstadt/gobd-kern
 
 Bausteine für unveränderbare Aufbewahrung nach GoBD, aus [Haben](https://github.com/Speicherstadt/haben) herausgelöst, damit auch andere Apps wie [Belegt](https://github.com/Speicherstadt/belegt) sie nutzen. Das Paket kennt keine App.
 
 | Modul | Aufgabe |
 | --- | --- |
-| `@firsttris/gobd-kern/dateispeicher` | Dateien unter ihrem SHA-256 (`<verzeichnis>/ab/abcdef…`), atomar geschrieben, beim Lesen gegen den Hash geprüft; `pruefen` liest gestreamt und meldet „ok“, „fehlt“ oder „beschädigt“, `pruefenAlle` prüft einen ganzen Bestand nacheinander und zählt die Befunde |
-| `@firsttris/gobd-kern/dateityp` | Dateityp am Inhalt erkennen (PDF, JPEG, PNG, WebP, HEIC, XML) |
-| `@firsttris/gobd-kern/pruefwert` | Prüfwert der Hash-Kette schreiben und lesen („Nr. 1234 · <SHA-256>“) |
-| `@firsttris/gobd-kern/beschreibung` | `index.xml` nach dem Beschreibungsstandard der Finanzverwaltung (Datenträgerüberlassung, § 147 Abs. 6 AO) |
-| `@firsttris/gobd-kern/verfahrensdoku` | Bausteine der Verfahrensdokumentation (GoBD Rz. 151 bis 155): Datenmodell mit Lücken, Schema der Angaben zum Betrieb, Texte zu dem, was dieses Paket leistet, und Markdown |
-| `@firsttris/gobd-kern/sql` | SQL-Vorlage für Audit-Log als Hash-Kette, Siegel, Sperren gegen Ändern, Löschen und `TRUNCATE` und die Prüfung in Postgres |
-| `@firsttris/gobd-kern/sperren` | Prüfen, ob die Sperren noch wirken: Trigger, eigene Funktionen und Standardwerte aus dem Katalog lesen und mit einem ausgelieferten Sollbestand vergleichen, dazu die Vorgabe `replica`, Zeilensicherheit, Regeln und fremde Objekte, die Aufrufe übernehmen können |
+| `@speicherstadt/gobd-kern/dateispeicher` | Dateien unter ihrem SHA-256 (`<verzeichnis>/ab/abcdef…`), atomar geschrieben, beim Lesen gegen den Hash geprüft; `pruefen` liest gestreamt und meldet „ok“, „fehlt“ oder „beschädigt“, `pruefenAlle` prüft einen ganzen Bestand nacheinander und zählt die Befunde |
+| `@speicherstadt/gobd-kern/dateityp` | Dateityp am Inhalt erkennen (PDF, JPEG, PNG, WebP, HEIC, XML) |
+| `@speicherstadt/gobd-kern/pruefwert` | Prüfwert der Hash-Kette schreiben und lesen („Nr. 1234 · <SHA-256>“) |
+| `@speicherstadt/gobd-kern/beschreibung` | `index.xml` nach dem Beschreibungsstandard der Finanzverwaltung (Datenträgerüberlassung, § 147 Abs. 6 AO) |
+| `@speicherstadt/gobd-kern/verfahrensdoku` | Bausteine der Verfahrensdokumentation (GoBD Rz. 151 bis 155): Datenmodell mit Lücken, Schema der Angaben zum Betrieb, Texte zu dem, was dieses Paket leistet, und Markdown |
+| `@speicherstadt/gobd-kern/sql` | SQL-Vorlage für Audit-Log als Hash-Kette, Siegel, Sperren gegen Ändern, Löschen und `TRUNCATE` und die Prüfung in Postgres |
+| `@speicherstadt/gobd-kern/sperren` | Prüfen, ob die Sperren noch wirken: Trigger, eigene Funktionen und Standardwerte aus dem Katalog lesen und mit einem ausgelieferten Sollbestand vergleichen, dazu die Vorgabe `replica`, Zeilensicherheit, Regeln und fremde Objekte, die Aufrufe übernehmen können |
 
 ```ts
-import { dateispeicher } from "@firsttris/gobd-kern/dateispeicher";
+import { dateispeicher } from "@speicherstadt/gobd-kern/dateispeicher";
 
 const speicher = dateispeicher({ verzeichnis: () => process.env.DOCUMENTS_DIR ?? "data", bezeichnung: "Belegdatei" });
 const hash = await speicher.speichern(bytes);
@@ -26,7 +26,7 @@ const { befundAnzahl, befunde } = await speicher.pruefenAlle(alleHashes, { maxBe
 Ein neues Projekt übernimmt die Vorlage einmal in seine erste Migration (`drizzle-kit generate --custom`); danach gehört das SQL dem Projekt, eine Änderung wird eine neue Migration. Die Unveränderbarkeit hängt so an Triggern in Postgres und greift auch bei Fehlern im Code und bei SQL von Hand.
 
 ```ts
-import { vorlageSql } from "@firsttris/gobd-kern/sql";
+import { vorlageSql } from "@speicherstadt/gobd-kern/sql";
 
 const sql = vorlageSql({ praefix: "belegt" }); // Anweisungen, getrennt mit „--> statement-breakpoint“
 ```
@@ -48,7 +48,7 @@ Getrennte Rollen (die App darf Trigger nicht abschalten) richtet das Projekt sel
 `<präfix>_integrity_problems` prüft Kette und Siegel, aber nicht, ob die Trigger noch wirken: Ein Eigentümer oder Superuser kann einen Trigger abschalten oder löschen, eine Funktion ersetzen oder mit `session_replication_role = replica` alle normalen Trigger aussetzen. Das Modul liest dazu den Katalog und vergleicht ihn mit einem Sollbestand, den die App aus einer frisch migrierten Datenbank erzeugt und mit jeder Version ausliefert.
 
 ```ts
-import { leseMomentaufnahme, leseSollbestand, vergleiche, type Leser } from "@firsttris/gobd-kern/sperren";
+import { leseMomentaufnahme, leseSollbestand, vergleiche, type Leser } from "@speicherstadt/gobd-kern/sperren";
 
 const leser: Leser = {
   // postgres.js: tx.unsafe nimmt nur seine eigenen Parametertypen, daher die Umwandlung der Werte
@@ -72,7 +72,7 @@ Grenzen ([#874](https://github.com/Speicherstadt/haben/pull/874)): Ein Trigger, 
 Jede App erzeugt ihre Verfahrensdokumentation aus dem eigenen Stand; gleich sind Form, Angaben zum Betrieb und der Teil zur Unveränderbarkeit. Das Dokument ist reines JSON (Titel, Stand mit Datum, Programm und Version, Abschnitte mit Absätzen, Liste und Lücken), eine Druckansicht stellt es direkt dar.
 
 ```ts
-import { abschnitt, alsMarkdown, angabenAbsaetze, angabenZumBetrieb, kernAbschnitt, tagInDeutschland, verfahrensdoku } from "@firsttris/gobd-kern/verfahrensdoku";
+import { abschnitt, alsMarkdown, angabenAbsaetze, angabenZumBetrieb, kernAbschnitt, tagInDeutschland, verfahrensdoku } from "@speicherstadt/gobd-kern/verfahrensdoku";
 
 const schema = angabenZumBetrieb.pick({ verantwortlich: true, datensicherung: true }); // was die App speichert
 const angaben = schema.parse(eingabe);
@@ -101,10 +101,10 @@ Geheimnisse gehören nicht in das Dokument; die App gibt nur Namen, Rollen und Z
 
 ## Installieren
 
-Nicht auf npm, sondern als Datei an den Releases `gobd-kern-vX.Y.Z` von Haben (Actions › *GoBD-Kern als Release*):
+Nicht auf npm, sondern als Datei am Release `gobd-kern-vX.Y.Z` von [bausteine](https://github.com/Speicherstadt/bausteine/releases), das nach jedem Merge von selbst entsteht:
 
 ```sh
-bun add https://github.com/Speicherstadt/haben/releases/download/gobd-kern-v0.3.0/firsttris-gobd-kern-0.3.0.tgz
+bun add https://github.com/Speicherstadt/bausteine/releases/download/gobd-kern-vX.Y.Z/gobd-kern.tgz
 ```
 
 Das Paket enthält TypeScript-Quellen, für Bun und Bundler wie Vite. Ab 0.2.0 braucht es `zod` (Version 4) für das Schema der Angaben.
