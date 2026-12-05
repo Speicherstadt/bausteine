@@ -47,13 +47,21 @@ const rejected = (status: number, message: string, headers: Record<string, strin
     headers: { "Content-Type": "application/json", ...headers },
   });
 
-/** The origin as a browser sends it; a trailing slash or the default port in the configuration does not matter */
+/**
+ * The origin as a browser sends it; a trailing slash or the default port in the configuration does not matter. For
+ * schemes outside http(s), such as `chrome-extension:`, `URL.origin` is the opaque "null" that sandboxed iframes send,
+ * so scheme and host are kept as they are (WHATWG URL, "origin").
+ */
 function origin(value: string): string {
+  let url: URL;
   try {
-    return new URL(value).origin;
+    url = new URL(value);
   } catch {
     throw new TypeError(`allowedOrigins: not an origin: ${value}`);
   }
+  if (url.origin !== "null") return url.origin;
+  if (!url.host) throw new TypeError(`allowedOrigins: not an origin: ${value}`);
+  return `${url.protocol}//${url.host}`;
 }
 
 /** One request of a client before 2026-07-28, answered as JSON by a fresh server and transport */
