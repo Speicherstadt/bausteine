@@ -1,0 +1,26 @@
+// Renovate (GitHub-App): die gemeinsamen Einstellungen aus firsttris/workflows (renovate/default.json5):
+// Minor- und Patch-Updates einmal im Monat in einem Pull Request, Majors auf Anfrage im Issue „Dependency Dashboard“.
+// Prüfen mit `bunx --package renovate renovate-config-validator .github/renovate.json5`.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["github>firsttris/workflows//renovate/default.json5"],
+  customManagers: [
+    {
+      // Das Bun aus package.json (packageManager; die CI nimmt ihre Version von dort)
+      customType: "regex",
+      managerFilePatterns: ["/^package\\.json$/"],
+      matchStrings: ['"packageManager": "bun@(?<currentValue>\\d+\\.\\d+\\.\\d+)"'],
+      depNameTemplate: "bun",
+      datasourceTemplate: "npm",
+    },
+  ],
+  packageRules: [
+    {
+      matchPackageNames: ["bun", "oven/bun", "docker.io/oven/bun"],
+      groupName: "Bun",
+      schedule: ["at any time"],
+      automerge: false,
+      dependencyDashboardApproval: false,
+    },
+  ],
+}
