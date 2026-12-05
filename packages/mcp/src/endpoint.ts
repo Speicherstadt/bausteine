@@ -41,8 +41,8 @@ export interface McpEndpointOptions {
 export type McpEndpoint = (request: Request, options?: Pick<McpHandlerRequestOptions, "authInfo">) => Promise<Response>;
 
 /** A JSON-RPC error without id, the shape the SDK uses for errors of the transport */
-const rejected = (status: number, message: string, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }), {
+const rejected = (status: number, message: string, headers: Record<string, string> = {}, code = -32000) =>
+  new Response(JSON.stringify({ jsonrpc: "2.0", error: { code, message }, id: null }), {
     status,
     headers: { "Content-Type": "application/json", ...headers },
   });
@@ -64,12 +64,21 @@ function origin(value: string): string {
   return `${url.protocol}//${url.host}`;
 }
 
+const report = (options: McpEndpointOptions, error: unknown) => (options.onError ?? console.error)(error instanceof Error ? error : new Error(String(error)));
+
 /** One request of a client before 2026-07-28, answered as JSON by a fresh server and transport */
 async function legacy(request: Request, options: McpEndpointOptions, requestOptions: Pick<McpHandlerRequestOptions, "authInfo"> | undefined) {
   // No server stream and no session to end (streamable-http.mdx, "Backward Compatibility")
   if (request.method !== "POST") return rejected(405, "Method not allowed.", { Allow: "POST" });
   const authInfo = requestOptions?.authInfo;
-  const server = await options.server({ era: "legacy", requestInfo: request, ...(authInfo ? { authInfo } : {}) });
+  let server: Awaited<ReturnType<McpServerFactory>>;
+  try {
+    server = await options.server({ era: "legacy", requestInfo: request, ...(authInfo ? { authInfo } : {}) });
+  } catch (error) {
+    // As the modern path and the SDK's own fallback do: report it, answer 500 without the message
+    report(options, error);
+    return rejected(500, "Internal server error", {}, -32603);
+  }
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -78,6 +87,9 @@ async function legacy(request: Request, options: McpEndpointOptions, requestOpti
   try {
     await server.connect(transport);
     return await transport.handleRequest(request, authInfo ? { authInfo } : {});
+  } catch (error) {
+    report(options, error);
+    return rejected(500, "Internal server error", {}, -32603);
   } finally {
     await transport.close().catch(() => {});
     await server.close().catch(() => {});
