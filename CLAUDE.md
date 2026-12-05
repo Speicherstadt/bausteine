@@ -9,3 +9,4 @@ Gemeinsame Pakete der Apps der Speicherstadt, veröffentlicht als Tarball am Rel
 - Keine neue Abhängigkeit, ohne eigenen Code versucht zu haben; den Grund nennt der Pull Request.
 - Bricht eine Änderung bestehende Nutzung, steigt die Nebenversion in der `package.json` des Pakets.
 - Vor jedem Push: `bun run lint && bun run typecheck && bun run test`.
+- Welche Pakete in welcher Reihenfolge in welche Apps kommen, steht in `PLAN.md`; den Stand dort nachtragen.

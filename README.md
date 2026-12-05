@@ -6,6 +6,8 @@ Gemeinsame Pakete der Apps der Speicherstadt. Code, den mehrere Apps brauchen, e
 | --- | --- |
 | [`auth-sicherheit`](packages/auth-sicherheit) | Client-Adresse hinter vertrauten Proxys, Schutz vor Anfragen fremder Seiten, API-Tokens, Einrichtungscode |
 
+Was als Nächstes kommt und in welche Apps: [PLAN.md](PLAN.md).
+
 ## Einbinden
 
 Die Pakete liegen nicht auf npm, sondern als Datei an den Releases dieses Repos. Jeder Merge auf `main` veröffentlicht die
