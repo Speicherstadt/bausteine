@@ -1,0 +1,47 @@
+{
+  "name": "@firsttris/gobd-kern",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Bausteine für unveränderbare Aufbewahrung nach GoBD: Dateispeicher unter SHA-256, Prüfwert der Hash-Kette, index.xml nach dem Beschreibungsstandard, SQL-Vorlage für Hash-Kette, Siegel und Sperren in Postgres, Prüfung der Sperren gegen einen Sollbestand, Bausteine der Verfahrensdokumentation (Datenmodell, Angaben zum Betrieb, Texte zum Kern, Markdown)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Speicherstadt/haben.git",
+    "directory": "packages/gobd-kern"
+  },
+  "homepage": "https://github.com/Speicherstadt/haben/tree/main/packages/gobd-kern#readme",
+  "keywords": [
+    "gobd",
+    "archiv",
+    "hash-kette",
+    "postgres",
+    "beschreibungsstandard",
+    "verfahrensdokumentation"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./dateispeicher": "./src/dateispeicher.ts",
+    "./dateityp": "./src/dateityp.ts",
+    "./pruefwert": "./src/pruefwert.ts",
+    "./beschreibung": "./src/beschreibung.ts",
+    "./sql": "./src/sql/vorlage.ts",
+    "./sperren": "./src/sperren/index.ts",
+    "./verfahrensdoku": "./src/verfahrensdoku/index.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun tsc -p ."
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "postgres": "^4.0.0"
+  }
+}
