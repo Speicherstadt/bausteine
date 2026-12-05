@@ -64,4 +64,25 @@ describe("Client-Adresse hinter vertrauten Proxys", () => {
   it("bricht bei einem ungültigen vertrauten Netz schon beim Einrichten ab", () => {
     expect(() => erzeugeClientIp({ vertrauteProxys: ["10.0.0.0/40"] })).toThrow(/Präfixlänge/);
   });
+
+  describe("mit höchstens einem Proxy", () => {
+    // Weit gefasst wie in einer App ohne eigene Angabe: alle privaten Netze, aber nur ein Sprung
+    const einSprung = erzeugeClientIp({ vertrauteProxys: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"], hoechstensProxys: 1 });
+
+    it("Angriff: Client im Heimnetz setzt einen Wert vor die Kette, der Proxy hängt an", () => {
+      // Nginx Proxy Manager mit $proxy_add_x_forwarded_for: „gefälscht, echte Adresse des Clients“
+      expect(einSprung(xff("9.9.9.9, 192.168.1.20"), "172.18.0.5")).toBe("192.168.1.20");
+      expect(clientIp(xff("9.9.9.9, 192.168.1.20"), "172.18.0.5")).toBe("192.168.1.20");
+    });
+
+    it("nimmt den Eintrag des Proxys, ob öffentlich oder privat", () => {
+      expect(einSprung(xff("203.0.113.7"), "172.18.0.5")).toBe("203.0.113.7");
+      expect(einSprung(xff("192.168.1.20"), "172.18.0.5")).toBe("192.168.1.20");
+      expect(einSprung(xff("1.1.1.1"), "198.51.100.9")).toBe("198.51.100.9");
+    });
+
+    it("lehnt eine Grenze unter 1 ab", () => {
+      expect(() => erzeugeClientIp({ vertrauteProxys: [], hoechstensProxys: 0 })).toThrow(/mindestens 1/);
+    });
+  });
 });

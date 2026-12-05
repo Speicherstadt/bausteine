@@ -5,6 +5,13 @@ export interface ClientIpOptionen {
   vertrauteProxys: readonly string[];
   /** Header mit der Kette der Adressen; Standard "x-forwarded-for" */
   header?: string;
+  /**
+   * Höchstens so viele Proxys von rechts überspringen; Standard unbegrenzt. 1 heißt: Ist die Gegenstelle vertraut, gilt der
+   * letzte Eintrag, auch wenn er selbst in einem vertrauten Netz liegt. Das braucht es, wenn vertraute Netze weit gefasst sind
+   * (alle privaten Netze) und Clients selbst daraus kommen können: Sonst sähe ein Client im Heimnetz oder VPN wie ein weiterer
+   * Proxy aus, und ein Wert, den er vor die Kette setzt, gälte.
+   */
+  hoechstensProxys?: number;
 }
 
 /**
@@ -21,6 +28,8 @@ export function erzeugeClientIp(optionen: ClientIpOptionen): (headers: Headers, 
   const netze = optionen.vertrauteProxys.map(liesNetz);
   const header = optionen.header ?? "x-forwarded-for";
   const vertraut = (ip: Ip) => netze.some((netz: Netz) => imNetz(ip, netz));
+  const grenze = optionen.hoechstensProxys ?? Number.POSITIVE_INFINITY;
+  if (!(grenze >= 1)) throw new Error(`hoechstensProxys muss mindestens 1 sein: ${optionen.hoechstensProxys}`);
 
   return (headers, gegenstelle) => {
     let client = liesIp(gegenstelle ?? "");
@@ -29,7 +38,7 @@ export function erzeugeClientIp(optionen: ClientIpOptionen): (headers: Headers, 
       .split(",")
       .map((eintrag) => eintrag.trim())
       .filter(Boolean);
-    while (vertraut(client) && kette.length > 0) {
+    for (let sprung = 0; sprung < grenze && vertraut(client) && kette.length > 0; sprung++) {
       const davor = liesIp(ohnePort(kette.pop()!));
       // Ein vertrauter Proxy schreibt nur gültige Adressen; Unlesbares kann nur vom Client stammen
       if (!davor) return null;
