@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { endpoint, ORIGIN, reported, URL_ } from "./testing/example.ts";
+
+const MODERN = "2026-07-28";
+
+/** A tools/call of 2026-07-28 with the headers the transport asks for (streamable-http.mdx, "Request Metadata") */
+const call = (name: string, args: Record<string, unknown>, headers: Record<string, string> = {}) =>
+  new Request(URL_, {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+      "mcp-protocol-version": MODERN,
+      "mcp-method": "tools/call",
+      "mcp-name": name,
+      ...headers,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name,
+        arguments: args,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": MODERN,
+          "io.modelcontextprotocol/clientInfo": { name: "t", version: "1" },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+  });
+
+const text = async (response: Response) => ((await response.json()) as { result: { content: { text: string }[]; isError?: boolean } }).result;
+
+describe("Origin", () => {
+  it("Angriff: DNS-Rebinding, a page on another origin calls the endpoint through the browser", async () => {
+    expect((await endpoint(call("sum", { a: 1 }, { origin: "https://evil.example" }))).status).toBe(403);
+  });
+
+  it("Angriff: same host name with another scheme or port, which the SDK's own check lets through", async () => {
+    expect((await endpoint(call("sum", { a: 1 }, { origin: "http://app.example.de" }))).status).toBe(403);
+    expect((await endpoint(call("sum", { a: 1 }, { origin: "https://app.example.de:8443" }))).status).toBe(403);
+  });
+
+  it("lets the allowed origin and requests without Origin through", async () => {
+    expect((await endpoint(call("sum", { a: 1 }, { origin: ORIGIN }))).status).toBe(200);
+    expect((await endpoint(call("sum", { a: 1 }))).status).toBe(200);
+  });
+});
+
+describe("Transport", () => {
+  it("answers as JSON, not as a stream", async () => {
+    const response = await endpoint(call("sum", { a: 1, b: 2 }));
+    expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(await text(response)).toMatchObject({ content: [{ text: '{"sum":3}' }] });
+  });
+
+  it("refuses a body over the limit with 413", async () => {
+    const response = await endpoint(call("sum", { a: 1, filler: "x".repeat(4 * 1024 * 1024) }));
+    expect(response.status).toBe(413);
+  });
+
+  it("refuses GET and DELETE: there is neither a server stream nor a session", async () => {
+    for (const method of ["GET", "DELETE"]) {
+      const response = await endpoint(new Request(URL_, { method, headers: { accept: "text/event-stream" } }));
+      expect(response.status).toBe(405);
+    }
+  });
+
+  it("refuses headers that do not match the body (-32020)", async () => {
+    const response = await endpoint(call("sum", { a: 1 }, { "mcp-name": "document" }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: -32020 } });
+  });
+});
+
+describe("Errors of tools", () => {
+  it("shows the model a toolError", async () => {
+    expect(await text(await endpoint(call("document", { id: "missing" })))).toMatchObject({
+      content: [{ type: "text", text: "No document with this id" }],
+      isError: true,
+    });
+  });
+
+  it("Angriff: an internal error message (table names) reaches the model", async () => {
+    reported.length = 0;
+    const result = await text(await endpoint(call("document", { id: "x" })));
+    expect(result).toMatchObject({ content: [{ type: "text", text: "Internal error" }], isError: true });
+    expect(JSON.stringify(result)).not.toContain("documents_secret");
+    expect(reported).toHaveLength(1);
+  });
+});

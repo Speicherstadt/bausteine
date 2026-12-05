@@ -4,8 +4,8 @@
 
 **Einmal gut gebaut, in jeder App eingebunden.**
 
-Gemeinsame Pakete der Apps der [Speicherstadt](https://speicherstadt.org): Anmeldung, Mailversand, E-Rechnung und
-GoBD-Archiv. Was eine App gut gelöst hat, bekommen die anderen, und ein Fix kommt mit dem Umstellen in jede App.
+Gemeinsame Pakete der Apps der [Speicherstadt](https://speicherstadt.org): Anmeldung, Mailversand, E-Rechnung,
+GoBD-Archiv und MCP. Was eine App gut gelöst hat, bekommen die anderen, und ein Fix kommt mit dem Umstellen in jede App.
 
 [![CI](https://github.com/Speicherstadt/bausteine/actions/workflows/ci.yml/badge.svg)](https://github.com/Speicherstadt/bausteine/actions/workflows/ci.yml)
 [![Releases](https://img.shields.io/badge/Releases-je%20Paket-3a9a83?logo=github)](https://github.com/Speicherstadt/bausteine/releases)
@@ -52,6 +52,7 @@ TypeScript für Bun und Bundler wie Vite.
 | ✉️ [`mail`](packages/mail) | SMTP und IMAP mit TLS-Pflicht, SMTP-Zugang aus einer URL, gezieltes Löschen per IMAP, RFC 2047 und Base64 |
 | 🧾 [`erechnung`](packages/erechnung) | E-Rechnung nach EN 16931: XRechnung und Factur-X als CII, UBL, ZUGFeRD im PDF einbetten, eingehende E-Rechnungen lesen |
 | 🗄️ [`gobd-kern`](packages/gobd-kern) | Unveränderbare Aufbewahrung nach GoBD: Dateispeicher unter SHA-256, Hash-Kette, Siegel und Sperren in Postgres, Beschreibungsstandard, Verfahrensdoku |
+| 🤖 [`mcp`](packages/mcp) | MCP-Endpunkt für KI-Assistenten auf dem offiziellen SDK: Protokoll 2026-07-28 und älter ohne Sitzung, Origin exakt geprüft, keine internen Fehlermeldungen an das Modell |
 
 Als Nächstes geplant: `betrieb` (Health, Migrationen, Backup, Logger mit Schwärzen) und `webhooks` (Signatur mit
 Zeitstempel, Schutz vor Zielen im eigenen Netz). Reihenfolge, Vorlagen und offene Fragen: [PLAN.md](PLAN.md).

@@ -1,0 +1,37 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { createMcpEndpoint } from "../endpoint.ts";
+import { runTool, toolError } from "../tool.ts";
+
+/** A small app for the tests: two tools, one of which fails the way a database would */
+export const ORIGIN = "https://app.example.de";
+export const URL_ = new URL(`${ORIGIN}/mcp`);
+
+export const reported: unknown[] = [];
+
+export const server = () => {
+  const s = new McpServer({ name: "beispiel", title: "Beispiel", version: "1.0.0" }, { instructions: "Read only." });
+  s.registerTool(
+    "sum",
+    {
+      title: "Sum",
+      description: "Adds two amounts",
+      inputSchema: z.object({ a: z.number(), b: z.number().default(0) }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ a, b }) => runTool(() => ({ sum: a + b })),
+  );
+  s.registerTool("grüße", { description: "Name outside ASCII, sent as Mcp-Name in Base64", inputSchema: z.object({}) }, () => runTool(() => "Moin"));
+  s.registerTool("document", { description: "Reads a document", inputSchema: z.object({ id: z.string() }) }, ({ id }) =>
+    runTool(
+      () => {
+        if (id === "missing") throw toolError("No document with this id");
+        throw new Error('relation "documents_secret" does not exist');
+      },
+      (error) => reported.push(error),
+    ),
+  );
+  return s;
+};
+
+export const endpoint = createMcpEndpoint({ server, allowedOrigins: [ORIGIN], onError: () => {} });

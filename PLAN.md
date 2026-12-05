@@ -24,6 +24,7 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 | 5 | `webhooks` | Signatur mit Zeitstempel, Schutz vor Zielen im eigenen Netz, Wiederholen | steuerzentrale (Stripe-Muster) | offen | – | belegt zuerst (HMAC ohne Zeitstempel, prüft keine internen Ziele), dann abgeholt |
 | 6 | `erechnung` | EN 16931: Modell, CII, UBL, ZUGFeRD einbetten, eingehende lesen | haben (`packages/erechnung`, mit Historie übernommen) | im Paket | haben (Speicherstadt/haben#2534) | entech-erp (noch Release von Haben, 0.1.0); schreibzeug (alte Kopie), belegt (liest selbst) |
 | 7 | `gobd-kern` | Dateispeicher, Prüfwert, Beschreibungsstandard, SQL-Vorlage, Sperren, Verfahrensdoku; später Hash-Kette für SQLite, RFC 3161 aus belegt | haben (`packages/gobd-kern`, mit Historie übernommen), belegt (RFC 3161) | im Paket | haben (Speicherstadt/haben#2534) | belegt (noch Release von Haben, 0.2.1), entech-erp (0.3.0); soll (Kopie) |
+| 8 | `mcp` | Endpunkt auf dem SDK v2 (2026-07-28 und 2025-11-25 bis 2025-03-26 ohne Sitzung), Origin exakt, JSON statt Stream, Werkzeuge ohne interne Fehlermeldungen | SDK v2 statt eigener Kerne (Speicherstadt/bausteine#16); haben (Test gegen den SDK-Client), soll (2026-07-28) | im Paket | – | belegt zuerst (nur bis 2025-06-18, kein Origin), dann haben und haben-at, soll, abgeholt, kontext, schreibzeug (SDK v1, `elicitInput` geht in 2026-07-28 über MRTR); stellwerk ist Rust |
 
 „Eingebaut“ heißt: die App nimmt das Paket aus bausteine. 6 und 7 stammen vom Stand von Haben `main` am 05.12.2026 (`63291b0a`). Haben hat beide Pakete und ihre Releases gelöscht; Änderungen daran kommen nur noch hier. Die alten Releases von Haben bleiben stehen, bis belegt und entech-erp umgestellt sind.
 
@@ -31,7 +32,6 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 
 | Paket | Offene Frage | Vorlage | Für |
 |---|---|---|---|
-| `mcp` | Offizielles SDK oder eigener Kern? Protokollversionen 2025-06-18 bis 2026-07-28 | haben, belegt, soll, stellwerk (eigene) | alle mit MCP |
 | `geld` | Erst, wenn eine zweite App es braucht; bis dahin kopiert entech-erp den Helfer (Speicherstadt/entech-erp#4) | haben (`packages/core/src/money.ts`) | entech-erp, dann wer Beträge hat (prüfen) |
 | `oidc-kontext` | Erst wenn SSO über Kontext kommt (`steuerzentrale/docs/plan.md:228`) | – | alle Apps |
 | `solid-ui` | Zwei APIs zusammenführen; Solid 2 ist noch RC | kennwort | steuerzentrale, soll, abgeholt |

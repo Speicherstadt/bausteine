@@ -1,0 +1,35 @@
+{
+  "name": "@speicherstadt/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "MCP-Endpunkt auf dem offiziellen SDK v2: Protokoll 2026-07-28 und 2025-11-25 bis 2025-03-26 ohne Sitzung, exakte Prüfung von Origin, Antworten als JSON, Werkzeuge ohne interne Fehlermeldungen an das Modell",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Speicherstadt/bausteine.git",
+    "directory": "packages/mcp"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "!src/testing",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun tsc -p ."
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "^26.0.0",
+    "zod": "4.6.7"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0"
+  }
+}

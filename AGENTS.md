@@ -1,6 +1,6 @@
 # Hinweise für Coding-Agenten
 
-Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv),
+Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP),
 je Paket ein Bun-Workspace unter `packages/`, veröffentlicht als Tarball am Release je Merge (`README.md`).
 
 Die Regeln stehen einmal, in [`docs/mitwirken.md`](docs/mitwirken.md) (Beitragen) und in dieser Datei unter
@@ -59,7 +59,9 @@ Aus diesem Projekt: `checks` (alle Prüfungen).
 
 ## Arbeitsweise
 
-- Deutsch für Namen, Kommentare, Doku, Commits und Pull Requests.
+- Deutsch für Commits, Pull Requests und die Doku des Repos. Die Sprache eines Pakets (Namen, Kommentare, README)
+  wird je Paket nach den Apps gewählt, die es einbinden: Deutsch, wenn sie deutsch schreiben, Englisch, wenn
+  englische dabei sind oder das Paket ein englisches SDK umhüllt (etwa `mcp`). Im Zweifel den Maintainer fragen.
 - Funktional, keine Klassen; eine Datei über ~400 Zeilen und eine Funktion über ~80 werden geteilt.
 - Fremde, nicht committete Änderungen gehören jemand anderem (oft einem anderen Agenten): beim eigenen Umfang bleiben.
 - Quellen nennen, wo sie ein Detail entscheiden (Norm, RFC, Referenzimplementierung); GitHub-Quellen flach in ein
