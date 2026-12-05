@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imNetz, liesIp, liesNetz, schreibeIp } from "./ip.ts";
+import { imNetz, liesIp, liesNetz, rateLimitSchluessel, schreibeIp } from "./ip.ts";
 
 const normal = (text: string) => {
   const ip = liesIp(text);
@@ -55,5 +55,16 @@ describe("IP-Adressen", () => {
     for (const falsch of ["10.0.0.0/33", "10.0.0.0/-1", "10.0.0.0/", "fd00::/129", "kein-netz", "::ffff:10.0.0.0/90", "10.0.0.0/8/32"]) {
       expect(() => liesNetz(falsch), falsch).toThrow();
     }
+  });
+
+  it("Angriff: neue IPv6-Adresse je Anfrage aus demselben /64 zählt als ein Client", () => {
+    expect(rateLimitSchluessel("2001:db8:1:2::1")).toBe("2001:db8:1:2::/64");
+    expect(rateLimitSchluessel("2001:db8:1:2:ffff:ffff:ffff:ffff")).toBe("2001:db8:1:2::/64");
+    expect(rateLimitSchluessel("2001:db8:1:3::1")).toBe("2001:db8:1:3::/64");
+    expect(rateLimitSchluessel("2001:db8:1:2::1", 48)).toBe("2001:db8:1::/48");
+    expect(rateLimitSchluessel("203.0.113.7")).toBe("203.0.113.7");
+    expect(rateLimitSchluessel("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(rateLimitSchluessel("kein-ip")).toBeNull();
+    expect(() => rateLimitSchluessel("::1", 129)).toThrow(/Präfixlänge/);
   });
 });

@@ -111,3 +111,16 @@ export function imNetz(ip: Ip, netz: Netz): boolean {
   const verschiebung = BigInt(BITS[netz.familie] - netz.praefix);
   return ip.wert >> verschiebung === netz.wert >> verschiebung;
 }
+
+/**
+ * Schlüssel für ein Rate-Limit: IPv4 wie sie ist, IPv6 gekürzt auf ihr Netz, Standard /64. Ein Anschluss mit IPv6 hat
+ * mindestens ein /64 und kann für jede Anfrage eine neue Adresse daraus nehmen. Better Auth zählt ebenso je /64.
+ */
+export function rateLimitSchluessel(adresse: string, ipv6Praefix = 64): string | null {
+  if (!Number.isInteger(ipv6Praefix) || ipv6Praefix < 0 || ipv6Praefix > 128) throw new Error(`Ungültige Präfixlänge: ${ipv6Praefix}`);
+  const ip = liesIp(adresse);
+  if (!ip) return null;
+  if (ip.familie === 4) return schreibeIp(ip);
+  const rest = BigInt(128 - ipv6Praefix);
+  return `${schreibeIp({ familie: 6, wert: (ip.wert >> rest) << rest })}/${ipv6Praefix}`;
+}
