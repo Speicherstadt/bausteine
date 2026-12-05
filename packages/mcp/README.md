@@ -8,7 +8,9 @@ What it adds to the SDK:
 
 - **Origin checked exactly** against DNS rebinding. The SDK compares host names only, so `http://` or another port
   would pass.
-- **Answers as JSON**, never as a stream. Input requests to the user (MRTR) still work; progress notifications are dropped.
+- **Answers as JSON**, never as a stream, in every protocol version (the SDK streams to clients before 2026-07-28).
+  Input requests to the user (MRTR, 2026-07-28) still work; progress notifications are dropped, and `elicitInput` in
+  the middle of a call from an older client fails, because it needs a stream.
 - **Tools never show internal errors to the model.** The SDK passes a thrown error's message on, a database error
   with table names included; `runTool` does not.
 
@@ -31,7 +33,8 @@ const mcp = createMcpEndpoint({
         runTool(async () => {
           const document = await load(id, authInfo);
           if (!document) throw toolError("No document with this id");
-          return document; // text for the model, a plain object also as structuredContent
+          return document; // text for the model, a plain object also as structuredContent;
+          // a finished CallToolResult or inputRequired(...) is passed on as it is
         }),
     );
     return server;

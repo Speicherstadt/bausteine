@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { endpoint, ORIGIN, reported, URL_ } from "./testing/example.ts";
+import { createMcpEndpoint } from "./endpoint.ts";
+import { endpoint, ORIGIN, reported, server, URL_ } from "./testing/example.ts";
 
 const MODERN = "2026-07-28";
 
@@ -25,7 +26,7 @@ const call = (name: string, args: Record<string, unknown>, headers: Record<strin
         _meta: {
           "io.modelcontextprotocol/protocolVersion": MODERN,
           "io.modelcontextprotocol/clientInfo": { name: "t", version: "1" },
-          "io.modelcontextprotocol/clientCapabilities": {},
+          "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } },
         },
       },
     }),
@@ -41,6 +42,12 @@ describe("Origin", () => {
   it("Angriff: same host name with another scheme or port, which the SDK's own check lets through", async () => {
     expect((await endpoint(call("sum", { a: 1 }, { origin: "http://app.example.de" }))).status).toBe(403);
     expect((await endpoint(call("sum", { a: 1 }, { origin: "https://app.example.de:8443" }))).status).toBe(403);
+  });
+
+  it("reads the configured origins as origins: a trailing slash or the default port does not lock the app out", async () => {
+    const lax = createMcpEndpoint({ server, allowedOrigins: ["https://app.example.de:443/"], onError: () => {} });
+    expect((await lax(call("sum", { a: 1 }, { origin: ORIGIN }))).status).toBe(200);
+    expect(() => createMcpEndpoint({ server, allowedOrigins: ["app.example.de"] })).toThrow(/not an origin/);
   });
 
   it("lets the allowed origin and requests without Origin through", async () => {
@@ -72,6 +79,51 @@ describe("Transport", () => {
     const response = await endpoint(call("sum", { a: 1 }, { "mcp-name": "document" }));
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: -32020 } });
+  });
+});
+
+/** `initialize` of a client before 2026-07-28; such clients send no MCP-Protocol-Version header with it */
+const initialize = (version: string) =>
+  new Request(URL_, {
+    method: "POST",
+    headers: { accept: "application/json, text/event-stream", "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: version, capabilities: {}, clientInfo: { name: "t", version: "1" } },
+    }),
+  });
+
+describe("Older protocol versions", () => {
+  it.each(["2025-11-25", "2025-06-18", "2025-03-26"])("answers %s as JSON, not as a stream", async (version) => {
+    const response = await endpoint(initialize(version));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(await response.json()).toMatchObject({ result: { protocolVersion: version } });
+  });
+
+  it("checks the Origin there too", async () => {
+    const request = initialize("2025-11-25");
+    request.headers.set("origin", "https://evil.example");
+    expect((await endpoint(request)).status).toBe(403);
+  });
+});
+
+describe("Results of tools", () => {
+  it("passes an input request (MRTR) on as it is", async () => {
+    const result = (await (await endpoint(call("ask", {}))).json()) as { result: Record<string, unknown> };
+    expect(result.result).toMatchObject({ resultType: "input_required", inputRequests: { name: { method: "elicitation/create" } } });
+  });
+
+  it("passes a finished result such as an image on as it is", async () => {
+    expect(await text(await endpoint(call("image", {})))).toMatchObject({ content: [{ type: "image", mimeType: "image/png" }] });
+  });
+
+  it("gives an empty result for a tool that returns nothing", async () => {
+    const result = await text(await endpoint(call("nothing", {})));
+    expect(result).toMatchObject({ content: [] });
+    expect(result.isError).toBeUndefined();
   });
 });
 

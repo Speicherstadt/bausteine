@@ -29,7 +29,7 @@ describe("SDK v2 client with 2026-07-28", () => {
     const c = await connect();
     expect(c.getInstructions()).toBe("Read only.");
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["sum", "grüße", "document"]);
+    expect(tools.map((t) => t.name)).toEqual(["sum", "grüße", "document", "ask", "image", "nothing"]);
     expect(tools[0]).toMatchObject({ title: "Sum", annotations: { readOnlyHint: true }, inputSchema: { type: "object", required: ["a"] } });
   });
 
@@ -62,7 +62,7 @@ describe("SDK v1 client with initialize", () => {
     expect(c.getServerVersion()).toMatchObject({ name: "beispiel", version: "1.0.0" });
     expect(c.getInstructions()).toBe("Read only.");
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["sum", "grüße", "document"]);
+    expect(tools.map((t) => t.name)).toEqual(["sum", "grüße", "document", "ask", "image", "nothing"]);
   });
 
   it("calls tools and tells invalid input from an unknown tool", async () => {

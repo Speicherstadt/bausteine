@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { inputRequired, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createMcpEndpoint } from "../endpoint.ts";
 import { runTool, toolError } from "../tool.ts";
@@ -31,6 +31,22 @@ export const server = () => {
       (error) => reported.push(error),
     ),
   );
+  s.registerTool("ask", { description: "Asks the user for a name (MRTR)", inputSchema: z.object({}) }, () =>
+    runTool(() =>
+      inputRequired({
+        inputRequests: {
+          name: {
+            method: "elicitation/create",
+            params: { mode: "form", message: "Name?", requestedSchema: { type: "object", properties: { n: { type: "string" } } } },
+          },
+        },
+      }),
+    ),
+  );
+  s.registerTool("image", { description: "Returns an image", inputSchema: z.object({}) }, () =>
+    runTool(() => ({ content: [{ type: "image", data: "AA==", mimeType: "image/png" }] })),
+  );
+  s.registerTool("nothing", { description: "Returns nothing", inputSchema: z.object({}) }, () => runTool(() => undefined));
   return s;
 };
 
