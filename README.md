@@ -120,8 +120,9 @@ mit der Lücke wird deshalb zuerst umgestellt. So steht der Schutz an einer Stel
 <details>
 <summary><b>Bekommen die Apps Updates von selbst?</b></summary>
 
-Nein, jede App stellt die URL selbst um, mit einem eigenen Pull Request und ihrer CI. So bleibt jede Änderung
-nachvollziehbar und geprüft.
+Nach jedem Release öffnet oder aktualisiert `.github/workflows/release.yml` (`scripts/verteilen.ts`) automatisch einen
+Pull Request in jeder App aus `abnehmer.json`, die das Paket nutzt — per `bun add` inklusive `bun.lock`. Die CI der App
+prüft den Pull Request, gemergt wird von Hand.
 </details>
 
 <details>

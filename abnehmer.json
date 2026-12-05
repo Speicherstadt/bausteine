@@ -1,0 +1,14 @@
+{
+  "$kommentar": "Projekte, die bei neuen Releases von Bausteinen per Pull Request aktualisiert werden (scripts/verteilen.ts)",
+  "repos": [
+    "Speicherstadt/haben",
+    "Speicherstadt/belegt",
+    "Speicherstadt/soll",
+    "Speicherstadt/schreibzeug",
+    "Speicherstadt/kennwort",
+    "Speicherstadt/steuerzentrale",
+    "Speicherstadt/kontext",
+    "Speicherstadt/entech-erp",
+    "Speicherstadt/abgeholt"
+  ]
+}

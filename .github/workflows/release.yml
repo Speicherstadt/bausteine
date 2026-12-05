@@ -9,12 +9,19 @@ on:
   push:
     branches: [main]
     paths: ["packages/**"]
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: "Nur anzeigen, was sich in den Abnehmer-Repos ändern würde"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   pakete:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
       liste: ${{ steps.liste.outputs.liste }}
@@ -115,3 +122,23 @@ jobs:
             if [ "$stand" != OPEN ]; then echo "#$n: $stand, bleibt"; continue; fi
             gh issue close "$n" --comment "Umgesetzt und veröffentlicht in $links."
           done
+
+  # Aktualisiert eingebundene Pakete per Pull Request in allen Abnehmer-Repos aus abnehmer.json (scripts/verteilen.ts).
+  # Secret SKILLS_TOKEN: Token mit Schreibrecht auf Inhalte und Pull Requests der Abnehmer; ohne es endet der Lauf
+  # mit einem Hinweis.
+  verteilen:
+    needs: release
+    if: always() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      # Ohne bun install: das Skript braucht nur fetch, git, bun und node:-Module
+      - run: bun scripts/verteilen.ts ${{ github.event_name == 'workflow_dispatch' && inputs.probe && '--probe' || '' }}
+        env:
+          SKILLS_TOKEN: ${{ secrets.SKILLS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}

@@ -10,7 +10,7 @@
   "scripts": {
     "lint": "bun --bun biome check --error-on-warnings",
     "format": "bun --bun biome format --write",
-    "typecheck": "bun run --workspaces typecheck",
+    "typecheck": "bun run --workspaces typecheck && bun --bun tsc -p scripts",
     "test": "bun --bun vitest run"
   },
   "devDependencies": {
