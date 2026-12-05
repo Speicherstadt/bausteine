@@ -1,0 +1,18 @@
+{
+  "$kommentar": "Skills aus https://github.com/Speicherstadt/werkbank; der Sync ersetzt sie, Änderungen dort machen",
+  "skills": [
+    "beitrag",
+    "beitrag-pruefen",
+    "board-pflegen",
+    "design-pruefen",
+    "doku-pruefen",
+    "fehler-eingrenzen",
+    "fork-pushen",
+    "issue-schreiben",
+    "prs-abarbeiten",
+    "release",
+    "sicherheit-pruefen",
+    "tdd-review",
+    "vorhaben-klaeren"
+  ]
+}
