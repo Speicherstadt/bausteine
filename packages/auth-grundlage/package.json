@@ -1,0 +1,32 @@
+{
+  "name": "@speicherstadt/auth-grundlage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Mindestwerte für Better Auth: Rate-Limits, Client-Adresse, Passwortlänge, gesperrte Kontopfade, keine Tokens der Anbieter, OIDC-Konto aus Issuer und sub",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Speicherstadt/bausteine.git",
+    "directory": "packages/auth-grundlage"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun tsc -p ."
+  },
+  "peerDependencies": {
+    "better-auth": "^1.7.14"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "better-auth": "1.7.29"
+  }
+}

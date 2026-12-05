@@ -5,6 +5,7 @@ Gemeinsame Pakete der Apps der Speicherstadt. Code, den mehrere Apps brauchen, e
 | Paket | Inhalt |
 | --- | --- |
 | [`auth-sicherheit`](packages/auth-sicherheit) | Client-Adresse hinter vertrauten Proxys, Schutz vor Anfragen fremder Seiten, API-Tokens, Einrichtungscode |
+| [`auth-grundlage`](packages/auth-grundlage) | Mindestwerte für Better Auth: Rate-Limits, Passwortlänge, gesperrte Kontopfade, keine Tokens der Anbieter, OIDC-Konto aus Issuer und sub |
 
 Was als Nächstes kommt und in welche Apps: [PLAN.md](PLAN.md).
 
