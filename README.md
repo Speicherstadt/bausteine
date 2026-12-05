@@ -18,7 +18,7 @@ GoBD-Archiv und MCP. Was eine App gut gelöst hat, bekommen die anderen, und ein
 [Plan](PLAN.md) •
 [Entwicklung](#entwicklung)
 
-<sub>English: shared TypeScript packages of the Speicherstadt apps (authentication hardening, mail, EN 16931 e-invoicing, GoBD-compliant archiving), released as tarballs on this repository's releases.</sub>
+<sub>English: shared TypeScript packages of the Speicherstadt apps (authentication hardening, mail, EN 16931 e-invoicing, GoBD-compliant archiving, MCP endpoint), released as tarballs on this repository's releases.</sub>
 
 </div>
 
