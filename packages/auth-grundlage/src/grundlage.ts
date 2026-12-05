@@ -13,7 +13,7 @@ export const PASSWORT_MAX = 128;
  */
 export const GESPERRTE_PFADE = ["/update-user", "/change-email"] as const;
 
-/** Zusätzlich zu den Grenzen des Plugins two-factor: höchstens 5 Codes je Minute und Adresse (aus Belegt) */
+/** Ersetzt die Regel des Plugins two-factor (3 in 10 s): höchstens 5 Codes je Minute und Adresse (aus Belegt); die Sperre des Plugins nach Fehlversuchen bleibt */
 const ZWEITER_FAKTOR = { window: 60, max: 5 };
 const STRENGE_REGELN = {
   "/two-factor/verify-totp": ZWEITER_FAKTOR,

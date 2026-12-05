@@ -18,7 +18,7 @@ Vor `auth.handler` schreibt die App die geprüfte Client-Adresse in diesen Heade
 | Was | Wert |
 |---|---|
 | Passwort | 12 bis 128 Zeichen; eine App kann nur strenger sein |
-| Rate-Limit | immer an, 20 Anfragen je Minute und Adresse; Codes des zweiten Faktors 5 je Minute |
+| Rate-Limit | immer an, 20 Anfragen je Minute und Adresse; Codes des zweiten Faktors 5 je Minute statt 3 in 10 Sekunden |
 | Client-Adresse | nur aus `clientIpHeader`, nie aus `X-Forwarded-For` |
 | `/update-user`, `/change-email` | gesperrt (404): Änderungen am Konto laufen über die App, mit Akteur und Rollenprüfung |
 | Konten beim Anbieter | keine Verknüpfung über die gleiche E-Mail, keine Tokens in der Datenbank oder im Cookie |
