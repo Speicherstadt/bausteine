@@ -1,0 +1,9 @@
+{
+  "$kommentar": "Einstellungen für die Werkbank (https://github.com/Speicherstadt/werkbank); Standards in werkzeug/konfiguration.ts",
+  "board": { "owner": "Speicherstadt", "nummer": 14 },
+  "anleitung": "https://github.com/Speicherstadt/bausteine/blob/main/docs/mitwirken.md#wenn-eine-prüfung-anschlägt",
+  "uebernehmen": "https://github.com/Speicherstadt/bausteine/blob/main/docs/mitwirken.md#etwas-übernehmen",
+  "konventionen": "AGENTS.md, Arbeitsweise",
+  "heikel": ["^packages/gobd-kern/src/", "^packages/erechnung/src/(cii|ubl|zugferd|codelisten|pdf-anhang)\\.ts$"],
+  "sicherheit": ["^packages/auth-sicherheit/src/", "^packages/auth-grundlage/src/", "^packages/mail/src/"]
+}

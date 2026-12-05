@@ -157,8 +157,11 @@ Jedes Paket liegt unter `packages/` als eigener Workspace mit `package.json`, Qu
 ## Mitwirken
 
 Ein neues Paket oder eine Änderung gern als Issue oder Pull Request, nach den Regeln der
-[Werkbank](https://github.com/Speicherstadt/werkbank). Vor einem neuen Paket in [PLAN.md](PLAN.md) nachsehen, ob
-es schon geplant ist und welche Vorlage gilt.
+[Werkbank](https://github.com/Speicherstadt/werkbank): Aufgaben stehen im
+[Board](https://github.com/orgs/Speicherstadt/projects/14), übernommen wird mit `/übernehmen` im Issue, jeder Pull
+Request wird von „PR-Regeln“ geprüft. Wie ein Beitrag abläuft, steht in [docs/mitwirken.md](docs/mitwirken.md), die
+Regeln für Agenten in [AGENTS.md](AGENTS.md) und die Schritte in den Skills unter `.agents/skills/`. Vor einem neuen
+Paket in [PLAN.md](PLAN.md) nachsehen, ob es schon geplant ist und welche Vorlage gilt.
 
 ---
 

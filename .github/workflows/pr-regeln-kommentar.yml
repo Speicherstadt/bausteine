@@ -1,0 +1,23 @@
+# Schreibt das Ergebnis von „PR-Regeln“ als Kommentar in den Pull Request, aus der Werkbank.
+name: PR-Regeln Kommentar
+
+on:
+  workflow_run:
+    workflows: [PR-Regeln]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-regeln-kommentar-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  kommentar:
+    uses: Speicherstadt/werkbank/.github/workflows/pr-regeln-kommentar.yml@main
+    # contents: read braucht der gemeinsame Workflow (Checkout); fehlt es hier, startet er gar nicht (startup_failure)
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
