@@ -5,7 +5,7 @@ viewer: the server turns pages into images and words with their position, the br
 image, so text can be selected, copied and clicked. The PDF itself never reaches the browser.
 
 The file is parsed by [MuPDF](https://mupdf.com) as WebAssembly in a worker process, never in the process of the app.
-The process is killed when a job exceeds its time or its memory, and it inherits nothing from the app's environment.
+The process is killed when a job exceeds its time or its memory, and of the app's environment it inherits only `PATH`.
 One dependency, `mupdf` (AGPL-3.0-or-later).
 
 ## Reading on the server
