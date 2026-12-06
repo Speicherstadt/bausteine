@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -351,6 +352,22 @@ describe("limits of the worker process", () => {
 
   it("reports a worker that cannot be started", async () => {
     expect(await codeOf(reader({ workerCommand: ["/nonexistent/pdf-worker"] }).info(source("a")))).toBe("crashed");
+  });
+
+  it("reports a MuPDF that does not load as a crashed worker, not as a document that cannot be read", async () => {
+    // The worker as a deployment ships it, next to a mupdf whose WebAssembly fails to load
+    const dir = await mkdtemp(join(tmpdir(), "pdf-worker-"));
+    try {
+      await cp(fileURLToPath(new URL(".", import.meta.url)), join(dir, "src"), { recursive: true });
+      await mkdir(join(dir, "node_modules", "mupdf"), { recursive: true });
+      await writeFile(join(dir, "node_modules", "mupdf", "package.json"), JSON.stringify({ name: "mupdf", type: "module", main: "index.js" }));
+      const broken = 'await new Promise((resolve) => setTimeout(resolve, 200));\nthrow new Error("WebAssembly could not be loaded");\n';
+      await writeFile(join(dir, "node_modules", "mupdf", "index.js"), broken);
+      const read = reader({ workerCommand: [process.execPath, join(dir, "src", "worker.ts")] });
+      expect(await codeOf(read.info(source("invoice", invoice)))).toBe("crashed");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("sends the document once more when the worker has lost it, and gives up after that", async () => {
