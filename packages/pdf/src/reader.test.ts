@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -355,6 +355,26 @@ describe("limits of the worker process", () => {
       expect(names.filter((name) => !["PATH", "PWD", "OLDPWD", "SHLVL", "_", "NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE"].includes(name))).toEqual([]);
     } finally {
       delete process.env.PDF_TEST_DATABASE_URL;
+    }
+  });
+
+  it("Angriff: files someone put into the temp directory neither run in the worker nor set its environment", async () => {
+    const before = process.env.TMPDIR;
+    const planted = mkdtempSync(join(tmpdir(), "pdf-planted-"));
+    const ran = join(planted, "ran");
+    // Bun reads both from the directory it is started in: bunfig.toml names code to load first, .env sets variables
+    writeFileSync(join(planted, "bunfig.toml"), 'preload = ["./first.ts"]\n');
+    writeFileSync(join(planted, "first.ts"), `require("node:fs").writeFileSync(${JSON.stringify(ran)}, "");\n`);
+    writeFileSync(join(planted, ".env"), "PDF_TEST_PLANTED=1\n");
+    process.env.TMPDIR = planted;
+    try {
+      const page = await fake().pageText(source("env"), 1);
+      expect(existsSync(ran)).toBe(false);
+      expect(page.lines[0]?.words.map((word) => word.text)).not.toContain("PDF_TEST_PLANTED");
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+      rmSync(planted, { recursive: true, force: true });
     }
   });
 
