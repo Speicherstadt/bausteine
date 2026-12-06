@@ -36,6 +36,11 @@ export function textPdf(pages: TestPage[]): Uint8Array {
     kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [${box.join(" ")}] /Rotate ${rotate} /Resources ${resources} /Contents ${content} 0 R >>`));
   }
   objects[1] = `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+  return file(objects, catalog);
+}
+
+/** The objects as a file, numbered from 1 in their order */
+function file(objects: string[], catalog: number): Uint8Array {
   let out = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((body, i) => {
@@ -46,4 +51,24 @@ export function textPdf(pages: TestPage[]): Uint8Array {
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
   out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Uint8Array.from(out, (char) => char.charCodeAt(0));
+}
+
+/**
+ * A page that never finishes, in a file of three kilobytes: ten forms, each drawing the next one ten times, the last
+ * a dot. Ten thousand million dots take a renderer days.
+ */
+export function endlessPdf(): Uint8Array {
+  const DEPTH = 10;
+  const form = (content: string, next?: number): string =>
+    `<< /Type /XObject /Subtype /Form /BBox [${A4.join(" ")}]${next ? ` /Resources << /XObject << /X ${next} 0 R >> >>` : ""} /Length ${content.length} >>\nstream\n${content}\nendstream`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [${A4.join(" ")}] /Resources << /XObject << /X 5 0 R >> >> /Contents 4 0 R >>`,
+    "<< /Length 5 >>\nstream\n/X Do\nendstream",
+  ];
+  // Object 5 is the first form, each names the one after it
+  for (let level = 1; level < DEPTH; level++) objects.push(form("/X Do\n".repeat(10), 5 + level));
+  objects.push(form("100 100 1 1 re f\n"));
+  return file(objects, 1);
 }

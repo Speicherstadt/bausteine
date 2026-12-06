@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { FIRST_BASELINE, FONT_SIZE, LEFT, textPdf } from "./testing/pdf.ts";
 
 const FAKE_WORKER = [process.execPath, fileURLToPath(new URL("./testing/fake-worker.ts", import.meta.url))];
 const IDLE_APP = fileURLToPath(new URL("./testing/idle-app.ts", import.meta.url));
+const KILLED_APP = fileURLToPath(new URL("./testing/killed-app.ts", import.meta.url));
 const MIB = 1024 * 1024;
 
 /** Whether the process still runs; one that ended and waits for its parent to ask (a zombie) does not */
@@ -433,6 +434,32 @@ describe("limits of the worker process", () => {
     expect(worker).toBeGreaterThan(0);
     await expect.poll(() => runs(worker), { timeout: 10_000 }).toBe(false);
   }, 40_000);
+
+  it("Angriff: a worker in a page that never finishes does not outlive an app that was killed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pdf-killed-"));
+    const pidFile = join(dir, "pid");
+    const app = spawn(process.execPath, [KILLED_APP, pidFile], { stdio: ["ignore", "pipe", "ignore"] });
+    let printed = "";
+    app.stdout.on("data", (chunk: Buffer) => {
+      printed += chunk.toString();
+    });
+    let worker = 0;
+    try {
+      await expect.poll(() => existsSync(pidFile) && Number(readFileSync(pidFile, "utf8")), { timeout: 10_000 }).toBeGreaterThan(0);
+      worker = Number(readFileSync(pidFile, "utf8"));
+      // Time to load MuPDF and to get deep into the page
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(printed).toBe("");
+      expect(runs(worker)).toBe(true);
+      app.kill("SIGKILL");
+      // Nobody is left to enforce the limits of time and memory
+      await expect.poll(() => runs(worker), { timeout: 5000 }).toBe(false);
+    } finally {
+      app.kill("SIGKILL");
+      if (worker > 0 && runs(worker)) process.kill(worker, "SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it("starts a new worker when the waiting one was ended from outside", async () => {
     const read = fake();
