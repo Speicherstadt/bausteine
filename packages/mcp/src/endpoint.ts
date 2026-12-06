@@ -105,7 +105,7 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
   const modern = createMcpHandler(options.server, {
     legacy: "reject",
     responseMode: "json",
-    maxRequestBodySize: options.maxRequestBodySize,
+    ...(options.maxRequestBodySize ? { maxRequestBodySize: options.maxRequestBodySize } : {}),
     onerror: options.onError ?? console.error,
   });
   return async (request, requestOptions) => {
