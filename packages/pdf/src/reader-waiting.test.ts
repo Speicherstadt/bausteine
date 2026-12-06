@@ -35,4 +35,15 @@ describe("jobs that wait", () => {
     expect((await running).pages).toBeGreaterThan(0);
     expect((await read.info(source("a"))).pages).toBeGreaterThan(0);
   });
+
+  it("Angriff: a page number that cannot be sent to the worker (a BigInt from a request) ends that call at once and does not hold up those that wait", async () => {
+    const read = fake({ timeoutMs: 3000 });
+    const started = Date.now();
+    // JSON does not carry a BigInt: the request never leaves the app
+    const unsendable = codeOf(read.pageText(source("a"), 1n as unknown as number));
+    const behind = codeOf(read.info(source("b")));
+    expect(await unsendable).toBe("crashed");
+    expect(await behind).toBe("resolved");
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
 });
