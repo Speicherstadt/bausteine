@@ -1,0 +1,49 @@
+/*
+ * What the reader returns. No imports: the browser part (text-layer.ts) shares these types.
+ * All lengths are PDF points (1/72 inch) from the top-left corner of the page as it is displayed, that is after the
+ * page's own rotation (/Rotate) and relative to its visible box.
+ */
+
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
+export interface PdfInfo {
+  /** Number of pages of the document */
+  pages: number;
+  /** Sizes of the first pages, at most `maxPages` of the reader */
+  sizes: PageSize[];
+}
+
+export interface PageImage {
+  png: Uint8Array;
+  /** Pixels; smaller than requested when the page would exceed `maxPixels` */
+  width: number;
+  height: number;
+}
+
+/** A word and the box around its glyphs */
+export interface Word {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Clockwise angle of the writing direction: 0 reads left to right, 90 top to bottom */
+export type LineRotation = 0 | 90 | 180 | 270;
+
+/** Words on one line in reading order; table cells next to each other are separate lines. A diagonal line (a watermark) is left out */
+export interface Line {
+  rotation: LineRotation;
+  words: Word[];
+}
+
+export interface PageText extends PageSize {
+  /** Empty for a scan without a text layer */
+  lines: Line[];
+  /** The page has more words than `maxWords` of the reader */
+  truncated: boolean;
+}
