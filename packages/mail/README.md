@@ -18,7 +18,7 @@ const transport = nodemailer.createTransport(smtpOptions(access));
 | `smtp://user@host` | STARTTLS, required | 587 |
 | `smtp://host?tls=no` | None, only for a server on the local network | 25 |
 
-Without these flags, `nodemailer` uses STARTTLS only when the server advertises it and otherwise authenticates in plaintext. A network attacker who strips `STARTTLS` from the greeting reads the password. With `smtpOptions`, `nodemailer` aborts before `AUTH`.
+Without these flags, `nodemailer` uses STARTTLS only when the server advertises it and otherwise authenticates in plaintext. A network attacker who strips `STARTTLS` from the EHLO response reads the password. With `smtpOptions`, `nodemailer` aborts before `AUTH`.
 
 ## IMAP
 
