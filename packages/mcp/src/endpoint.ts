@@ -85,7 +85,7 @@ async function legacy(request: Request, options: McpEndpointOptions, requestOpti
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
-    ...(options.maxRequestBodySize ? { maxRequestBodySize: options.maxRequestBodySize } : {}),
+    ...(options.maxRequestBodySize !== undefined ? { maxRequestBodySize: options.maxRequestBodySize } : {}),
   });
   try {
     await server.connect(transport);
@@ -105,13 +105,13 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
   const modern = createMcpHandler(options.server, {
     legacy: "reject",
     responseMode: "json",
-    maxRequestBodySize: options.maxRequestBodySize,
+    ...(options.maxRequestBodySize !== undefined ? { maxRequestBodySize: options.maxRequestBodySize } : {}),
     onerror: options.onError ?? console.error,
   });
   return async (request, requestOptions) => {
     const header = request.headers.get("origin");
     if (header !== null && !allowed.has(header)) return rejected(403, "Forbidden: Origin not allowed");
-    const limit = options.maxRequestBodySize ? { maxRequestBodySize: options.maxRequestBodySize } : {};
+    const limit = options.maxRequestBodySize !== undefined ? { maxRequestBodySize: options.maxRequestBodySize } : {};
     if (await isLegacyRequest(request, undefined, limit)) return legacy(request, options, requestOptions);
     return modern.fetch(request, requestOptions);
   };

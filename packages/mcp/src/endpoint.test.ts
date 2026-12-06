@@ -171,4 +171,9 @@ describe("Errors of tools", () => {
     expect(JSON.stringify(result)).not.toContain("documents_secret");
     expect(reported).toHaveLength(1);
   });
+
+  it("rejects invalid maxRequestBodySize values such as 0 or NaN at configuration time", () => {
+    expect(() => createMcpEndpoint({ server, allowedOrigins: [ORIGIN], maxRequestBodySize: 0 })).toThrow(RangeError);
+    expect(() => createMcpEndpoint({ server, allowedOrigins: [ORIGIN], maxRequestBodySize: Number.NaN })).toThrow(RangeError);
+  });
 });
