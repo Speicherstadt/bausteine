@@ -53,7 +53,7 @@
     },
     "packages/mail": {
       "name": "@speicherstadt/mail",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "devDependencies": {
         "@types/node": "^26.0.0",
         "@types/nodemailer": "^8.0.2",

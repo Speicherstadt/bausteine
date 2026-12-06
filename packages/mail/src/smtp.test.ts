@@ -2,32 +2,32 @@ import type { AddressInfo } from "node:net";
 import nodemailer from "nodemailer";
 import { SMTPServer } from "smtp-server";
 import { afterEach, describe, expect, it } from "vitest";
-import { smtpOptionen, smtpZugangAusUrl } from "./smtp.ts";
+import { smtpAccessFromUrl, smtpOptions } from "./smtp.ts";
 
-describe("SMTP-Zugang aus einer URL", () => {
-  it("STARTTLS ist der Standard, TLS mit smtps://", () => {
-    expect(smtpZugangAusUrl("smtp://post%40firma.de@mail.firma.de", "geheim")).toEqual({
+describe("SMTP access from URL", () => {
+  it("defaults to STARTTLS and uses implicit TLS for smtps://", () => {
+    expect(smtpAccessFromUrl("smtp://post%40firma.de@mail.firma.de", "secret")).toEqual({
       host: "mail.firma.de",
       port: 587,
-      sicherheit: "starttls",
-      benutzer: "post@firma.de",
-      passwort: "geheim",
+      security: "starttls",
+      user: "post@firma.de",
+      password: "secret",
     });
-    expect(smtpZugangAusUrl("smtps://u:p%2Fw@mail.firma.de:2465")).toMatchObject({ port: 2465, sicherheit: "tls", passwort: "p/w" });
-    expect(smtpZugangAusUrl("smtp://[2001:db8::1]")).toMatchObject({ host: "2001:db8::1" });
+    expect(smtpAccessFromUrl("smtps://u:p%2Fw@mail.firma.de:2465")).toMatchObject({ port: 2465, security: "tls", password: "p/w" });
+    expect(smtpAccessFromUrl("smtp://[2001:db8::1]")).toMatchObject({ host: "2001:db8::1" });
   });
 
-  it("ohne Verschlüsselung nur ausdrücklich", () => {
-    expect(smtpZugangAusUrl("smtp://relay:25?tls=nein")).toEqual({ host: "relay", port: 25, sicherheit: "keine" });
-    expect(() => smtpZugangAusUrl("smtps://relay?tls=nein")).toThrow(/passt nicht/);
-    expect(() => smtpZugangAusUrl("http://relay")).toThrow(/Keine SMTP-Adresse/);
+  it("disables encryption only when explicitly requested", () => {
+    expect(smtpAccessFromUrl("smtp://relay:25?tls=no")).toEqual({ host: "relay", port: 25, security: "none" });
+    expect(() => smtpAccessFromUrl("smtps://relay?tls=no")).toThrow(/incompatible/);
+    expect(() => smtpAccessFromUrl("http://relay")).toThrow(/Not an SMTP URL/);
   });
 
-  it("setzt die Schalter für nodemailer passend", () => {
-    expect(smtpOptionen({ host: "h", port: 465, sicherheit: "tls" })).toMatchObject({ secure: true, requireTLS: false, ignoreTLS: false });
-    expect(smtpOptionen({ host: "h", port: 587, sicherheit: "starttls" })).toMatchObject({ secure: false, requireTLS: true, ignoreTLS: false });
-    expect(smtpOptionen({ host: "h", port: 25, sicherheit: "keine" })).toMatchObject({ secure: false, requireTLS: false, ignoreTLS: true });
-    expect(smtpOptionen({ host: "h", port: 587, sicherheit: "starttls", benutzer: "u", accessToken: "t" }).auth).toEqual({
+  it("sets the matching nodemailer flags", () => {
+    expect(smtpOptions({ host: "h", port: 465, security: "tls" })).toMatchObject({ secure: true, requireTLS: false, ignoreTLS: false });
+    expect(smtpOptions({ host: "h", port: 587, security: "starttls" })).toMatchObject({ secure: false, requireTLS: true, ignoreTLS: false });
+    expect(smtpOptions({ host: "h", port: 25, security: "none" })).toMatchObject({ secure: false, requireTLS: false, ignoreTLS: true });
+    expect(smtpOptions({ host: "h", port: 587, security: "starttls", user: "u", accessToken: "t" }).auth).toEqual({
       type: "OAuth2",
       user: "u",
       accessToken: "t",
@@ -35,51 +35,51 @@ describe("SMTP-Zugang aus einer URL", () => {
   });
 });
 
-describe("Versand gegen einen echten SMTP-Server", () => {
+describe("Sending against a real SMTP server", () => {
   let server: SMTPServer | undefined;
-  afterEach(() => new Promise<void>((fertig) => (server ? server.close(fertig) : fertig())));
+  afterEach(() => new Promise<void>((done) => (server ? server.close(done) : done())));
 
-  /** Ein Server, der kein STARTTLS anbietet, so wie ihn ein Angreifer auf dem Netzweg zeigt */
-  async function ohneStarttls() {
-    const anmeldungen: string[] = [];
+  /** Server that does not advertise STARTTLS, simulating an active network downgrade */
+  async function withoutStarttls() {
+    const logins: string[] = [];
     const mails: string[] = [];
     server = new SMTPServer({
       disabledCommands: ["STARTTLS"],
       allowInsecureAuth: true,
       authOptional: true,
       logger: false,
-      onAuth: (auth, _s, fertig) => {
-        anmeldungen.push(auth.password ?? "");
-        fertig(null, { user: auth.username });
+      onAuth: (auth, _s, done) => {
+        logins.push(auth.password ?? "");
+        done(null, { user: auth.username });
       },
-      onData: (strom, _s, fertig) => {
+      onData: (stream, _s, done) => {
         let text = "";
-        strom.on("data", (t: Buffer) => (text += t));
-        strom.on("end", () => {
+        stream.on("data", (chunk: Buffer) => (text += chunk));
+        stream.on("end", () => {
           mails.push(text);
-          fertig();
+          done();
         });
       },
     });
-    await new Promise<void>((fertig) => server!.listen(0, "127.0.0.1", fertig));
-    return { port: (server.server.address() as AddressInfo).port, anmeldungen, mails };
+    await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done));
+    return { port: (server.server.address() as AddressInfo).port, logins, mails };
   }
 
-  const mail = { from: "a@firma.de", to: "b@firma.de", subject: "Test", text: "Hallo" };
+  const mail = { from: "a@firma.de", to: "b@firma.de", subject: "Test", text: "Hello" };
 
-  it("Angriff: gestrichenes STARTTLS, das Passwort geht nicht im Klartext raus", async () => {
-    const { port, anmeldungen } = await ohneStarttls();
-    const zugang = { host: "127.0.0.1", port, sicherheit: "starttls" as const, benutzer: "u", passwort: "geheim" };
-    await expect(nodemailer.createTransport(smtpOptionen(zugang)).sendMail(mail)).rejects.toThrow(/STARTTLS/);
-    expect(anmeldungen).toEqual([]);
-    // Gegenprobe: nodemailer ohne die Schalter meldet sich im Klartext an
-    await nodemailer.createTransport({ host: "127.0.0.1", port, auth: { user: "u", pass: "geheim" } }).sendMail(mail);
-    expect(anmeldungen).toEqual(["geheim"]);
+  it("Angriff: stripped STARTTLS does not send the password in plaintext", async () => {
+    const { port, logins } = await withoutStarttls();
+    const access = { host: "127.0.0.1", port, security: "starttls" as const, user: "u", password: "secret" };
+    await expect(nodemailer.createTransport(smtpOptions(access)).sendMail(mail)).rejects.toThrow(/STARTTLS/);
+    expect(logins).toEqual([]);
+    // Control check: nodemailer without the flags authenticates in plaintext
+    await nodemailer.createTransport({ host: "127.0.0.1", port, auth: { user: "u", pass: "secret" } }).sendMail(mail);
+    expect(logins).toEqual(["secret"]);
   });
 
-  it("ohne Verschlüsselung, wenn der Zugang es ausdrücklich sagt", async () => {
-    const { port, mails } = await ohneStarttls();
-    await nodemailer.createTransport(smtpOptionen(smtpZugangAusUrl(`smtp://127.0.0.1:${port}?tls=nein`))).sendMail(mail);
-    expect(mails[0]).toContain("Hallo");
+  it("sends unencrypted when access explicitly requests it", async () => {
+    const { port, mails } = await withoutStarttls();
+    await nodemailer.createTransport(smtpOptions(smtpAccessFromUrl(`smtp://127.0.0.1:${port}?tls=no`))).sendMail(mail);
+    expect(mails[0]).toContain("Hello");
   });
 });

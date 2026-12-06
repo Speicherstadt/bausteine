@@ -1,32 +1,32 @@
 /*
- * IMAP mit TLS-Pflicht und gezieltem Löschen, aus Haben und Belegt. imapflow nimmt STARTTLS ohne doSTARTTLS nur, wenn
- * der Server es anbietet, und meldet sich sonst im Klartext an; mit doSTARTTLS: true bricht es ab.
+ * IMAP with mandatory TLS and targeted deletion, from Haben and Belegt. Without doSTARTTLS, imapflow uses STARTTLS
+ * only when advertised and otherwise authenticates in plaintext; with doSTARTTLS: true it aborts.
  */
-import { type MailZugang, type Zeitlimits, zeitlimits } from "./zugang.ts";
+import { type MailAccess, type Timeouts, timeouts } from "./access.ts";
 
-/** Optionen für new ImapFlow() */
-export function imapOptionen(zugang: MailZugang, grenzen?: Zeitlimits) {
-  const { verbindenMs, leitungMs } = zeitlimits(grenzen);
-  const { host, port, sicherheit, benutzer = "", passwort, accessToken } = zugang;
+/** Options for new ImapFlow() */
+export function imapOptions(access: MailAccess, limits?: Timeouts) {
+  const { connectMs, socketMs } = timeouts(limits);
+  const { host, port, security, user = "", password, accessToken } = access;
   return {
     host,
     port,
-    secure: sicherheit === "tls",
-    // Mit secure: true darf doSTARTTLS nicht gesetzt sein (imapflow: „Misconfiguration“)
-    ...(sicherheit === "tls" ? {} : { doSTARTTLS: sicherheit === "starttls" }),
-    auth: accessToken ? { user: benutzer, accessToken } : { user: benutzer, pass: passwort ?? "" },
-    connectionTimeout: verbindenMs,
-    greetingTimeout: verbindenMs,
-    socketTimeout: leitungMs,
+    secure: security === "tls",
+    // With secure: true, doSTARTTLS must not be set (imapflow: "Misconfiguration")
+    ...(security === "tls" ? {} : { doSTARTTLS: security === "starttls" }),
+    auth: accessToken ? { user, accessToken } : { user, pass: password ?? "" },
+    connectionTimeout: connectMs,
+    greetingTimeout: connectMs,
+    socketTimeout: socketMs,
     logger: false as const,
   };
 }
 
 /**
- * Ob der Server nur diese eine Mail löschen oder verschieben kann. Ohne UIDPLUS (UID EXPUNGE, RFC 4315) entfernt EXPUNGE
- * jede als \Deleted markierte Mail im Ordner, auch die anderer Mailprogramme; verschieben geht auch mit MOVE (RFC 6851),
- * sonst macht imapflow COPY und EXPUNGE daraus.
+ * Whether the server can delete or move a single message without affecting others. Without UIDPLUS (UID EXPUNGE,
+ * RFC 4315), EXPUNGE removes every message marked \Deleted in the mailbox, including those flagged by other clients;
+ * moving also works via MOVE (RFC 6851), otherwise imapflow falls back to COPY + EXPUNGE.
  */
-export function gezieltMoeglich(faehigkeiten: { has(name: string): boolean }, aktion: "loeschen" | "verschieben"): boolean {
-  return faehigkeiten.has("UIDPLUS") || (aktion === "verschieben" && faehigkeiten.has("MOVE"));
+export function supportsTargeted(capabilities: { has(name: string): boolean }, action: "delete" | "move"): boolean {
+  return capabilities.has("UIDPLUS") || (action === "move" && capabilities.has("MOVE"));
 }

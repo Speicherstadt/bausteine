@@ -1,45 +1,45 @@
 /*
- * SMTP mit TLS-Pflicht. nodemailer nimmt STARTTLS sonst nur, wenn der Server es anbietet, und meldet sich andernfalls im
- * Klartext an: Wer auf dem Netzweg „STARTTLS“ aus der Antwort des Servers streicht, liest das Passwort mit (RFC 3207,
- * Abschnitt 6). requireTLS bricht dann vor AUTH ab. Zusammengeführt aus Belegt (URL, Zeitlimits) und Haben.
+ * SMTP with mandatory TLS. Otherwise nodemailer uses STARTTLS only when advertised and falls back to plaintext
+ * authentication: a network attacker stripping "STARTTLS" from the server response reads the password (RFC 3207,
+ * Section 6). requireTLS aborts before AUTH. Combined from Belegt (URL, timeouts) and Haben.
  */
-import { type MailZugang, type Sicherheit, type Zeitlimits, zeitlimits } from "./zugang.ts";
+import { type MailAccess, type Security, type Timeouts, timeouts } from "./access.ts";
 
-const STANDARDPORT: Record<Sicherheit, number> = { tls: 465, starttls: 587, keine: 25 };
+const DEFAULT_PORT: Record<Security, number> = { tls: 465, starttls: 587, none: 25 };
 
 /**
- * Zugang aus einer URL wie in Belegt und soll: `smtps://benutzer@host` (TLS, 465), `smtp://benutzer@host` (STARTTLS, 587),
- * `smtp://host?tls=nein` ohne Verschlüsselung. Das Passwort kommt besser getrennt aus der Umgebung als aus der URL.
+ * Parses access settings from a URL as in Belegt and soll: `smtps://user@host` (TLS, 465), `smtp://user@host`
+ * (STARTTLS, 587), `smtp://host?tls=no` without encryption. Prefer passing the password separately from the environment.
  */
-export function smtpZugangAusUrl(url: string, passwort?: string): MailZugang {
-  const adresse = new URL(url);
-  if (adresse.protocol !== "smtp:" && adresse.protocol !== "smtps:") throw new Error(`Keine SMTP-Adresse: ${adresse.protocol}`);
-  const tlsNein = adresse.searchParams.get("tls") === "nein";
-  if (tlsNein && adresse.protocol === "smtps:") throw new Error("smtps:// verschlüsselt immer, ?tls=nein passt nicht dazu");
-  const sicherheit: Sicherheit = adresse.protocol === "smtps:" ? "tls" : tlsNein ? "keine" : "starttls";
-  const benutzer = adresse.username ? decodeURIComponent(adresse.username) : undefined;
+export function smtpAccessFromUrl(url: string, password?: string): MailAccess {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "smtp:" && parsed.protocol !== "smtps:") throw new Error(`Not an SMTP URL: ${parsed.protocol}`);
+  const noTls = parsed.searchParams.get("tls") === "no";
+  if (noTls && parsed.protocol === "smtps:") throw new Error("smtps:// always uses TLS; ?tls=no is incompatible");
+  const security: Security = parsed.protocol === "smtps:" ? "tls" : noTls ? "none" : "starttls";
+  const user = parsed.username ? decodeURIComponent(parsed.username) : undefined;
   return {
-    host: adresse.hostname.replace(/^\[(.*)\]$/, "$1"),
-    port: Number(adresse.port) || STANDARDPORT[sicherheit],
-    sicherheit,
-    ...(benutzer ? { benutzer, passwort: passwort ?? decodeURIComponent(adresse.password) } : {}),
+    host: parsed.hostname.replace(/^\[(.*)\]$/, "$1"),
+    port: Number(parsed.port) || DEFAULT_PORT[security],
+    security,
+    ...(user ? { user, password: password ?? decodeURIComponent(parsed.password) } : {}),
   };
 }
 
-/** Optionen für nodemailer.createTransport */
-export function smtpOptionen(zugang: MailZugang, grenzen?: Zeitlimits) {
-  const { verbindenMs, leitungMs } = zeitlimits(grenzen);
-  const { host, port, sicherheit, benutzer, passwort, accessToken } = zugang;
+/** Options for nodemailer.createTransport */
+export function smtpOptions(access: MailAccess, limits?: Timeouts) {
+  const { connectMs, socketMs } = timeouts(limits);
+  const { host, port, security, user, password, accessToken } = access;
   return {
     host,
     port,
-    secure: sicherheit === "tls",
-    requireTLS: sicherheit === "starttls",
-    ignoreTLS: sicherheit === "keine",
-    ...(benutzer ? { auth: accessToken ? { type: "OAuth2" as const, user: benutzer, accessToken } : { user: benutzer, pass: passwort ?? "" } } : {}),
-    connectionTimeout: verbindenMs,
-    greetingTimeout: verbindenMs,
-    socketTimeout: leitungMs,
+    secure: security === "tls",
+    requireTLS: security === "starttls",
+    ignoreTLS: security === "none",
+    ...(user ? { auth: accessToken ? { type: "OAuth2" as const, user, accessToken } : { user, pass: password ?? "" } } : {}),
+    connectionTimeout: connectMs,
+    greetingTimeout: connectMs,
+    socketTimeout: socketMs,
     logger: false,
   };
 }

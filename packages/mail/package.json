@@ -1,10 +1,10 @@
 {
   "name": "@speicherstadt/mail",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "description": "Mail ohne Klartext-Anmeldung: Optionen für nodemailer und imapflow mit TLS-Pflicht, SMTP-Zugang aus einer URL, gezieltes Löschen per IMAP, Kopfzeilen nach RFC 2047 und Text als Base64",
+  "description": "Mail without plaintext authentication: nodemailer and imapflow options requiring TLS, SMTP access from URL, targeted IMAP deletion, RFC 2047 headers, and Base64 body encoding",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Speicherstadt/bausteine.git",
@@ -14,7 +14,7 @@
     ".": "./src/index.ts",
     "./smtp": "./src/smtp.ts",
     "./imap": "./src/imap.ts",
-    "./kodierung": "./src/kodierung.ts"
+    "./encoding": "./src/encoding.ts"
   },
   "files": [
     "src",
