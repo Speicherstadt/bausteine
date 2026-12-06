@@ -20,8 +20,7 @@ function answer(request: WorkerRequest): WorkerResponse {
 
 process.on("message", (message) => {
   const request = message as WorkerRequest;
-  // "hang on 2" hangs on the second page only: the others of the document are answered
-  if (request.key === "hang" || (request.key === "hang on 2" && request.op !== "info" && request.page === 2)) {
+  if (request.key === "hang") {
     // Busy like a render loop: no timer and no message gets through
     for (;;) eaten.length = 0;
   }
