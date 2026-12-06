@@ -63,7 +63,10 @@ Files that are not PDFs are refused even when they are handed in as one: MuPDF w
   no-store`, `X-Content-Type-Options: nosniff`).
 - **A memory for results and failures**: jobs run one after the other in one worker, and a file that hit a limit will
   hit it again.
-- **`reader.close()`** when the app ends; an idle reader does not keep the process alive.
+- **`reader.close()`** when the app ends: it rejects what is still waiting. The worker itself does not keep the app from
+  ending, only a running job does, and without the app the worker ends by itself.
+- **`/bin/sh`** on the server: the worker is started through it (to switch off core dumps). An image without a shell
+  cannot read PDFs, and neither can Windows.
 
 A server that is bundled into one file has no `worker.ts` next to it. Give the worker its own entry and name it:
 

@@ -205,7 +205,7 @@ function next(state: State): void {
   clearTimeout(state.idleTimer);
   const pending = state.queue.shift();
   if (!pending) {
-    // Frees the memory of the last documents. unref: an idle reader does not keep the app from ending
+    // Frees the memory of the last documents. An idle reader does not keep the app from ending: neither this timer nor the worker (spawnWorker)
     state.idleTimer = setTimeout(() => stop(state), state.limits.idleMs);
     state.idleTimer.unref();
     return;

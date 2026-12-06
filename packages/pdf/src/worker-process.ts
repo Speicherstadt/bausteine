@@ -11,7 +11,7 @@ const MEMORY_CHECK_MS = 100;
 
 export function spawnWorker(command: readonly string[]): ChildProcess {
   // No core dump: the one of a crashed Bun process has several GB
-  return spawn("/bin/sh", ["-c", 'ulimit -c 0 && exec "$@"', "sh", ...command], {
+  const worker = spawn("/bin/sh", ["-c", 'ulimit -c 0 && exec "$@"', "sh", ...command], {
     // Nothing the worker prints reaches the log of the app: MuPDF's warnings can quote the document
     stdio: ["ignore", "ignore", "ignore", "ipc"],
     serialization: "json",
@@ -19,6 +19,12 @@ export function spawnWorker(command: readonly string[]): ChildProcess {
     env: { PATH: process.env.PATH ?? "" },
     cwd: tmpdir(),
   });
+  // The worker alone never keeps the app from ending; a job does, by the timers that watch it (watchWorker). Without
+  // the app the channel is gone and the worker ends by itself. Node counts the channel apart from the process, Bun
+  // counts both as one and has no unref on the channel
+  worker.unref();
+  (worker.channel as { unref?: () => void } | null | undefined)?.unref?.();
+  return worker;
 }
 
 /** Resident memory of a process: /proc on Linux, elsewhere `ps`; null when neither answers */

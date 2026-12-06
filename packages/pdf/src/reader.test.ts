@@ -1,11 +1,31 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import * as mupdf from "mupdf";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPdfReader, PdfError, type PdfReader, type PdfReaderOptions, type PdfSource } from "./reader.ts";
 import { FIRST_BASELINE, FONT_SIZE, LEFT, textPdf } from "./testing/pdf.ts";
 
 const FAKE_WORKER = [process.execPath, fileURLToPath(new URL("./testing/fake-worker.ts", import.meta.url))];
+const IDLE_APP = fileURLToPath(new URL("./testing/idle-app.ts", import.meta.url));
 const MIB = 1024 * 1024;
+
+/** Whether the process still runs; one that ended and waits for its parent to ask (a zombie) does not */
+function runs(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    return !/^\d+ \(.*\) Z /s.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return true;
+  }
+}
 
 /** Widths of Helvetica in thousandths of the font size (Adobe font metrics); the test PDF sets its text in it */
 const HELVETICA: Record<string, number> = { R: 722, N: 722, e: 556, c: 500, h: 556, n: 556, u: 556, g: 556, r: 333, ".": 278, " ": 278, "-": 333 };
@@ -330,6 +350,19 @@ describe("limits of the worker process", () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect((await read.info(source("a"))).pages).not.toBe(before);
   });
+
+  it("keeps the app alive for a job but not while it is idle, and the worker ends with the app", async () => {
+    const pidFile = join(mkdtempSync(join(tmpdir(), "pdf-idle-")), "pid");
+    const started = Date.now();
+    const { stdout } = await promisify(execFile)(process.execPath, [IDLE_APP, pidFile], { timeout: 25_000 });
+    // The second read came after an idle moment and was still waited for
+    expect(stdout.trim().split("\n")).toEqual(["1", "1"]);
+    // The app did not wait for the idle time of the reader (60 s) to pass
+    expect(Date.now() - started).toBeLessThan(20_000);
+    const worker = Number(readFileSync(pidFile, "utf8"));
+    expect(worker).toBeGreaterThan(0);
+    await expect.poll(() => runs(worker), { timeout: 10_000 }).toBe(false);
+  }, 40_000);
 
   it("rejects what is running and waiting when it is closed, and works again afterwards", async () => {
     const read = fake();
