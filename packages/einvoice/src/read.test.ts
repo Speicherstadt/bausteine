@@ -362,4 +362,12 @@ describe("embedded XML in PDFs", () => {
   it("throws on XML files that are not an e-invoice", async () => {
     await expect(readEInvoice({ bytes: Buffer.from("<a><b></a>"), mimeType: "text/xml", filename: "x.xml" })).rejects.toThrow(EInvoiceParseError);
   });
+
+  it("Angriff: rejects XML with internal DTD entities (<!DOCTYPE>)", () => {
+    const withDtd = fixture("ubl-default-ns.xml")
+      .replace("<Invoice", '<!DOCTYPE Invoice [ <!ENTITY f "Fake Corp"> ]>\n<Invoice')
+      .replace(/<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/, "<cbc:RegistrationName>&f;</cbc:RegistrationName>");
+    expect(() => parseEInvoiceXml(withDtd)).toThrow(EInvoiceParseError);
+    expect(tryParseEInvoiceXml(withDtd)).toMatchObject({ ok: false });
+  });
 });

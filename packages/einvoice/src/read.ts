@@ -36,6 +36,10 @@ const parser = new XMLParser({
  */
 export function parseEInvoiceXml(xml: string): IncomingInvoice {
   const source = xml.replace(/^\uFEFF/, "");
+  // EN 16931 e-invoices never use DTDs; rejecting <!DOCTYPE> prevents internal DTD entity expansion (OWASP XXE)
+  if (/<!DOCTYPE\b/i.test(source)) {
+    throw new EInvoiceParseError("XML with DOCTYPE declaration is not allowed");
+  }
   const valid = XMLValidator.validate(source);
   if (valid !== true) {
     throw new EInvoiceParseError(`Invalid XML (line ${valid.err.line}): ${valid.err.msg}`);
