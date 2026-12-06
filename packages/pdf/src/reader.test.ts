@@ -414,6 +414,16 @@ describe("limits of the worker process", () => {
     await expect.poll(() => runs(worker), { timeout: 10_000 }).toBe(false);
   }, 40_000);
 
+  it("starts a new worker when the waiting one was ended from outside", async () => {
+    const read = fake();
+    const before = (await read.info(source("a"))).pages;
+    // The fake worker gives its process id as page count
+    process.kill(before, "SIGKILL");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const after = (await read.info(source("a"))).pages;
+    expect(after).not.toBe(before);
+  });
+
   it("rejects what is running and waiting when it is closed, and works again afterwards", async () => {
     const read = fake();
     const running = codeOf(read.info(source("hang")));
