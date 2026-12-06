@@ -10,10 +10,10 @@ EN 16931 e-invoicing extracted from [Haben](https://github.com/Speicherstadt/hab
 | `@speicherstadt/einvoice/zugferd` | `embedFacturX(pdf, xml, date)` embeds CII as `factur-x.xml` in a PDF/A-3b (ZUGFeRD 2.3 / Factur-X 1.07); `extractFacturXXml(pdf)` reads it back |
 | `@speicherstadt/einvoice/code-lists` | Country codes (`COUNTRY_CODES`), currencies (`CURRENCY_CODES`), and UN/ECE Rec. 20/21 unit codes (`UNIT_CODES`) allowed by EN 16931 |
 | `@speicherstadt/einvoice/read` | `parseEInvoiceXml(xml)` parses incoming e-invoices from XML (XRechnung CII/UBL, ZUGFeRD 1/2, Factur-X); `tryParseEInvoiceXml(xml)` returns errors as values. Zero Node built-ins, runs in browsers |
-| `@speicherstadt/einvoice/read-pdf` | `readEInvoice(file)` reads an uploaded XML or PDF file; `extractEmbeddedXml(pdf)` extracts invoice XML from a PDF with deflate-bomb limits. Requires Bun or Node |
+| `@speicherstadt/einvoice/read-pdf` | `readEInvoice(file)` reads an uploaded XML or PDF file; `extractEmbeddedXml(pdf)` extracts invoice XML from a PDF with deflate-bomb limits (`DecompressionStream`, runs in browsers, Bun, and Node) |
 | `@speicherstadt/einvoice/xml-tree` | Minimal XML tree used by CII and UBL serialization (`el`, `txt`, `elIf`, `xmlDocument`) |
 
-Everything is also re-exported from `@speicherstadt/einvoice`; that entry point pulls in `node:zlib` via `zugferd` and `read-pdf`. In browsers, import `@speicherstadt/einvoice/read` directly.
+Everything is also re-exported from `@speicherstadt/einvoice` with zero Node built-ins; if you only parse XML in the browser and want to avoid pulling in `pdf-lib`, import `@speicherstadt/einvoice/read` directly.
 
 ```ts
 import { ciiXml, embedFacturX, type Invoice, ublXml } from "@speicherstadt/einvoice";
@@ -110,4 +110,4 @@ Not on npm — installed from the `einvoice-vX.Y.Z` release tarball of [baustein
 bun add https://github.com/Speicherstadt/bausteine/releases/download/einvoice-vX.Y.Z/einvoice.tgz
 ```
 
-The package ships TypeScript sources for Bun and bundlers such as Vite. It depends on `pdf-lib` and `fast-xml-parser`; `zugferd` and `read-pdf` additionally use `node:zlib` (Bun or Node).
+The package ships TypeScript sources for Bun and bundlers such as Vite. It depends only on `pdf-lib` and `fast-xml-parser` (zero Node built-ins; runs in browsers, Bun, and Node).

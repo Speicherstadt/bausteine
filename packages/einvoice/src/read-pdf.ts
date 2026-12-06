@@ -3,8 +3,8 @@ import { parseEInvoiceXml } from "./read.ts";
 import type { IncomingInvoice } from "./read-types.ts";
 
 /*
- * Reads incoming e-invoices from uploaded files, including ZUGFeRD and Factur-X PDFs. Requires node:zlib and Buffer
- * (Bun or Node), therefore separated from read.ts which also runs in browsers.
+ * Reads incoming e-invoices from uploaded files, including ZUGFeRD and Factur-X PDFs. Separated from read.ts so callers
+ * that only parse XML do not pull in pdf-lib.
  */
 
 export { extractEmbeddedXml } from "./pdf-attachment.ts";

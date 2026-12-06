@@ -1,5 +1,5 @@
-import { inflateSync } from "node:zlib";
-import { AFRelationship, decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import { AFRelationship, decodePDFRawStream, PDFContext, PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import { decodePdfStreamCapped, MAX_EMBEDDED_BYTES } from "./pdf-attachment.ts";
 
 /*
  * ZUGFeRD/Factur-X: embeds CII as factur-x.xml in PDF/A-3 (Factur-X 1.07 / ZUGFeRD 2.3, "Hybrid PDF"). The visual PDF
@@ -79,15 +79,18 @@ export async function embedFacturX(visual: Uint8Array, xml: string, date: string
  * Intentionally minimal: expects a single text/xml attachment as written by embedFacturX.
  */
 export function extractFacturXXml(pdf: Uint8Array): string | null {
-  const raw = Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength);
-  const text = raw.toString("latin1");
+  // WHATWG Encoding Standard: latin1 (windows-1252) maps each byte 0x00-0xFF to 1 UTF-16 code unit, preserving byte offsets
+  const text = new TextDecoder("latin1").decode(pdf);
   const head = /\/Type\s*\/EmbeddedFile\b[\s\S]*?\/Subtype\s*\/text#2Fxml[\s\S]*?stream\r?\n/.exec(text);
   if (!head) return null;
   const dict = head[0];
   const length = /\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(dict);
   const start = head.index + dict.length;
   const end = length ? start + Number(length[1]) : text.slice(0, text.indexOf("endstream", start)).trimEnd().length;
-  const body = raw.subarray(start, end);
-  const data = /\/Filter\s*\/FlateDecode/.test(dict) ? inflateSync(body) : body;
-  return data.toString("utf8");
+  const body = pdf.subarray(start, end);
+  if (!/\/Filter\s*\/FlateDecode/.test(dict)) return new TextDecoder("utf-8").decode(body);
+  const context = PDFContext.create();
+  const streamDict = PDFDict.fromMapWithContext(new Map([[PDFName.of("Filter"), PDFName.of("FlateDecode")]]), context);
+  const data = decodePdfStreamCapped(PDFRawStream.of(streamDict, body), MAX_EMBEDDED_BYTES);
+  return data ? new TextDecoder("utf-8").decode(data) : null;
 }

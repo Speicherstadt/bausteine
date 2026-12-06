@@ -32,3 +32,13 @@ describe("read.ts without Node built-ins", () => {
     for (const file of files) expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toMatch(/\bBuffer\b|\bprocess\./);
   });
 });
+
+describe("full package without Node built-ins", () => {
+  const { files, external } = importChain("./index.ts");
+
+  it("reaches pdf-attachment.ts and zugferd.ts without node:* imports, Buffer, or process", () => {
+    expect(files).toEqual(expect.arrayContaining(["./read-pdf.ts", "./pdf-attachment.ts", "./zugferd.ts"]));
+    expect([...new Set(external)].sort()).toEqual(["fast-xml-parser", "pdf-lib"]);
+    for (const file of files) expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toMatch(/\bBuffer\b|\bprocess\./);
+  });
+});
