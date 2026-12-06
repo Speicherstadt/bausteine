@@ -38,7 +38,7 @@ jobs:
           else
             dateien="$(git ls-files packages)"
           fi
-          liste="$(echo "$dateien" | cut -d/ -f2 | sort -u | while IFS= read -r p; do [ -f "packages/$p/package.json" ] && echo "$p"; done | jq -Rsc 'split("\n") - [""]')"
+          liste="$(echo "$dateien" | cut -d/ -f2 | sort -u | while IFS= read -r p; do if [ -f "packages/$p/package.json" ]; then echo "$p"; fi; done | jq -Rsc 'split("\n") - [""]')"
           echo "liste=$liste" >> "$GITHUB_OUTPUT"
 
   release:
