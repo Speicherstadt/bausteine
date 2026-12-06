@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { extractEmbeddedXml, MAX_EMBEDDED_ATTEMPTS, MAX_EMBEDDED_BYTES } from "./pdf-attachment.ts";
 import { EInvoiceParseError, parseEInvoiceXml, tryParseEInvoiceXml } from "./read.ts";
@@ -334,6 +334,29 @@ describe("embedded XML in PDFs", () => {
     const junk = Array.from({ length: MAX_EMBEDDED_ATTEMPTS }, (_, i) => ({ name: `anlage-${i}.xml`, content: "not xml" }));
     expect(await extractEmbeddedXml(await pdfWith([...junk.slice(1), { name: "rechnung.xml", content: xml }]))).toEqual({ filename: "rechnung.xml", xml });
     expect(await extractEmbeddedXml(await pdfWith([...junk, { name: "rechnung.xml", content: xml }]))).toBeNull();
+  });
+
+  it("extracts XML from FlateDecode streams with trailing bytes before endstream and rejects corrupt streams", async () => {
+    const xml = fixture("ubl-default-ns.xml");
+    const { deflateSync } = await import("node:zlib");
+    const makePdfWithRawFlate = async (contents: Uint8Array) => {
+      const doc = await PDFDocument.create();
+      doc.addPage();
+      const ef = doc.context.register(doc.context.flateStream(new Uint8Array(0)));
+      const raw = PDFRawStream.of(
+        doc.context.obj({ Type: "EmbeddedFile", Subtype: PDFName.of("text/xml"), Filter: PDFName.of("FlateDecode"), Length: contents.length }),
+        contents,
+      );
+      doc.context.assign(ef, raw);
+      const spec = doc.context.register(doc.context.obj({ Type: "Filespec", F: PDFString.of("factur-x.xml"), EF: { F: ef } }));
+      doc.catalog.set(PDFName.of("AF"), doc.context.obj([spec]));
+      return doc.save({ useObjectStreams: false });
+    };
+    const compressed = deflateSync(Buffer.from(xml, "utf8"));
+    const withTrailing = new Uint8Array([...compressed, 0x0d, 0x0a]);
+    expect(await extractEmbeddedXml(await makePdfWithRawFlate(withTrailing))).toEqual({ filename: "factur-x.xml", xml });
+    expect(await extractEmbeddedXml(await makePdfWithRawFlate(compressed.subarray(0, -5)))).toBeNull();
+    expect(await extractEmbeddedXml(await makePdfWithRawFlate(new Uint8Array([0x78, 0x9c, 0xff, 0xff])))).toBeNull();
   });
 
   it("throws on XML files that are not an e-invoice", async () => {

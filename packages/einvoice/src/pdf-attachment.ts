@@ -114,8 +114,30 @@ function concatChunks(chunks: Uint8Array[], total: number): Uint8Array {
   return out;
 }
 
-/** Inflates a zlib/deflate stream using the Web Streams API (runs in browsers, Bun, and Node) with a hard byte cap */
-async function inflateCapped(compressed: Uint8Array, limit: number): Promise<Uint8Array | null> {
+/** Reads a pdf-lib stream in 64 KiB chunks, aborting once the output exceeds `limit` bytes */
+export function decodePdfStreamCapped(stream: PDFRawStream, limit: number): Uint8Array | null {
+  try {
+    const decoded = decodePDFRawStream(stream);
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (let chunk = decoded.getBytes(65_536); chunk.length > 0; chunk = decoded.getBytes(65_536)) {
+      total += chunk.length;
+      if (total > limit) return null;
+      chunks.push(chunk as Uint8Array);
+    }
+    return concatChunks(chunks, total);
+  } catch {
+    return null;
+  }
+}
+
+type InflateOutcome = { ok: true; bytes: Uint8Array } | { ok: false; reason: "limit" | "trailing" | "corrupt" };
+
+/**
+ * Inflates a zlib/FlateDecode stream (ISO 32000-1 §7.4.4, RFC 1950) using WICG Compression Streams
+ * (`DecompressionStream("deflate")`, native in browsers, Bun, and Node) with a hard byte cap against deflate bombs.
+ */
+async function inflateCapped(compressed: Uint8Array, limit: number): Promise<InflateOutcome> {
   const stream = new DecompressionStream("deflate");
   const writer = stream.writable.getWriter();
   const reader = stream.readable.getReader();
@@ -132,14 +154,16 @@ async function inflateCapped(compressed: Uint8Array, limit: number): Promise<Uin
       total += value.byteLength;
       if (total > limit) {
         await reader.cancel().catch(() => {});
-        return null;
+        return { ok: false, reason: "limit" };
       }
       chunks.push(value);
     }
-    return concatChunks(chunks, total);
-  } catch {
+    return { ok: true, bytes: concatChunks(chunks, total) };
+  } catch (error) {
     await reader.cancel().catch(() => {});
-    return null;
+    const message = error instanceof Error ? error.message : "";
+    // WICG Compression Streams rejects trailing bytes after Z_STREAM_END (e.g. \r\n before endstream in PDFs)
+    return { ok: false, reason: /trailing|extra bytes/i.test(message) ? "trailing" : "corrupt" };
   } finally {
     await writing;
   }
@@ -151,22 +175,15 @@ async function embeddedBytes(stream: PDFRawStream, context: PDFContext): Promise
   if (filters.length === 0) return stream.contents;
   if (filters.length > 1 || filters[0] !== PDFName.of("FlateDecode")) {
     // Rare filters (LZW, ASCII85 …): read in chunks and abort at the limit
-    try {
-      const decoded = decodePDFRawStream(stream);
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      for (let chunk = decoded.getBytes(65_536); chunk.length > 0; chunk = decoded.getBytes(65_536)) {
-        total += chunk.length;
-        if (total > MAX_EMBEDDED_BYTES) return null;
-        chunks.push(chunk as Uint8Array);
-      }
-      return concatChunks(chunks, total);
-    } catch {
-      // Malformed filter entry: fall back to Flate
-    }
+    const decoded = decodePdfStreamCapped(stream, MAX_EMBEDDED_BYTES);
+    if (decoded) return decoded;
   }
-  // Flate via Web DecompressionStream with output cap (pdf-lib's decoder has none); predictors do not occur on XML attachments
-  return inflateCapped(stream.contents, MAX_EMBEDDED_BYTES);
+  // Flate via Web DecompressionStream with output cap; predictors do not occur on XML attachments
+  const inflated = await inflateCapped(stream.contents, MAX_EMBEDDED_BYTES);
+  if (inflated.ok) return inflated.bytes;
+  // Real-world PDFs sometimes leave trailing bytes (e.g. \r\n) before endstream; pdf-lib stops cleanly at Z_STREAM_END
+  if (inflated.reason === "trailing") return decodePdfStreamCapped(stream, MAX_EMBEDDED_BYTES);
+  return null;
 }
 
 /** Decodes UTF-8 (with or without BOM), UTF-16 with BOM, or declared encoding such as ISO-8859-1 */

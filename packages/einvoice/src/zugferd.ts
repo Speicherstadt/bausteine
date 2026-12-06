@@ -1,4 +1,5 @@
 import { AFRelationship, decodePDFRawStream, PDFContext, PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import { decodePdfStreamCapped, MAX_EMBEDDED_BYTES } from "./pdf-attachment.ts";
 
 /*
  * ZUGFeRD/Factur-X: embeds CII as factur-x.xml in PDF/A-3 (Factur-X 1.07 / ZUGFeRD 2.3, "Hybrid PDF"). The visual PDF
@@ -78,6 +79,7 @@ export async function embedFacturX(visual: Uint8Array, xml: string, date: string
  * Intentionally minimal: expects a single text/xml attachment as written by embedFacturX.
  */
 export function extractFacturXXml(pdf: Uint8Array): string | null {
+  // WHATWG Encoding Standard: latin1 (windows-1252) maps each byte 0x00-0xFF to 1 UTF-16 code unit, preserving byte offsets
   const text = new TextDecoder("latin1").decode(pdf);
   const head = /\/Type\s*\/EmbeddedFile\b[\s\S]*?\/Subtype\s*\/text#2Fxml[\s\S]*?stream\r?\n/.exec(text);
   if (!head) return null;
@@ -89,5 +91,6 @@ export function extractFacturXXml(pdf: Uint8Array): string | null {
   if (!/\/Filter\s*\/FlateDecode/.test(dict)) return new TextDecoder("utf-8").decode(body);
   const context = PDFContext.create();
   const streamDict = PDFDict.fromMapWithContext(new Map([[PDFName.of("Filter"), PDFName.of("FlateDecode")]]), context);
-  return new TextDecoder("utf-8").decode(decodePDFRawStream(PDFRawStream.of(streamDict, body)).decode());
+  const data = decodePdfStreamCapped(PDFRawStream.of(streamDict, body), MAX_EMBEDDED_BYTES);
+  return data ? new TextDecoder("utf-8").decode(data) : null;
 }

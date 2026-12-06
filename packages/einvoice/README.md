@@ -110,4 +110,4 @@ Not on npm — installed from the `einvoice-vX.Y.Z` release tarball of [baustein
 bun add https://github.com/Speicherstadt/bausteine/releases/download/einvoice-vX.Y.Z/einvoice.tgz
 ```
 
-The package ships TypeScript sources for Bun and bundlers such as Vite. It depends on `pdf-lib` and `fast-xml-parser`; `zugferd` and `read-pdf` additionally use `node:zlib` (Bun or Node).
+The package ships TypeScript sources for Bun and bundlers such as Vite. It depends only on `pdf-lib` and `fast-xml-parser` (zero Node built-ins; runs in browsers, Bun, and Node).
