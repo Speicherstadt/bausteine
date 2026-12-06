@@ -71,6 +71,12 @@ describe("reading a PDF", () => {
     expect([...image.bytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
   });
 
+  it("judges a page by its rows from top to bottom: white paper above a picture does not keep it a PNG", async () => {
+    // The upper quarter is white, and so is the first row: the rows of the bitmap are read as long as they are
+    const image = await reader().pageImage(source("picture below", scanPdf("colour", 0.75)), 1, 240);
+    expect(image.type).toBe("image/jpeg");
+  });
+
   it("gives the words of a line with their place on the page", async () => {
     const page = await reader().pageText(source("invoice", invoice), 1);
     expect(page).toMatchObject({ width: 595, height: 842, truncated: false });

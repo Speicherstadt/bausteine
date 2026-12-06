@@ -56,9 +56,9 @@ function file(objects: string[], catalog: number): Uint8Array {
 /**
  * A page that is one image, as a scanner writes it. "colour": every pixel differs from the next like the noise of a
  * sensor, from a fixed seed, so the file is the same every time. "black and white": one bit per pixel, bars like lines
- * of text on white paper.
+ * of text on white paper. The image takes `share` of the height of the page, from the bottom: above it the paper is white.
  */
-export function scanPdf(kind: "colour" | "black and white"): Uint8Array {
+export function scanPdf(kind: "colour" | "black and white", share = 1): Uint8Array {
   const [width, height] = [240, 340];
   let seed = 4711;
   const noise = (): number => {
@@ -70,7 +70,7 @@ export function scanPdf(kind: "colour" | "black and white"): Uint8Array {
     kind === "colour" ? Array.from({ length: width * 3 }, noise) : Array.from({ length: width / 8 }, (_, x) => (y % 20 < 4 && x >= 3 && x < 27 ? 0 : 255));
   const data = Array.from({ length: height }, (_, y) => String.fromCharCode(...row(y))).join("");
   const format = kind === "colour" ? "/ColorSpace /DeviceRGB /BitsPerComponent 8" : "/ColorSpace /DeviceGray /BitsPerComponent 1";
-  const content = `q ${A4[2]} 0 0 ${A4[3]} 0 0 cm /Im Do Q`;
+  const content = `q ${A4[2]} 0 0 ${A4[3] * share} 0 0 cm /Im Do Q`;
   return file(
     [
       "<< /Type /Catalog /Pages 2 0 R >>",
