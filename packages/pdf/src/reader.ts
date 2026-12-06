@@ -154,10 +154,18 @@ function abort(state: State, job: Running, code: PdfErrorCode): void {
   void send(state, job);
 }
 
+/** The app sends the type of an image as `Content-Type`: only the two the protocol has get there, whatever the worker names */
+function known(job: Job, result: Result): boolean {
+  if (job.op !== "image") return true;
+  const { type } = result as ImageResult;
+  return type === "image/png" || type === "image/jpeg";
+}
+
 function onMessage(state: State, response: WorkerResponse): void {
   const job = state.running;
   if (!job || response.id !== job.id) return;
-  if (response.ok) succeed(state, job, response.result);
+  if (response.ok && known(job.job, response.result)) succeed(state, job, response.result);
+  else if (response.ok) abort(state, job, "crashed");
   else if (response.code === "unreadable" || response.code === "password" || response.code === "page") fail(state, job, new PdfError(response.code));
   // "missing" twice, or an answer the protocol does not know
   else if (response.code !== "missing" || job.resent) abort(state, job, "crashed");
