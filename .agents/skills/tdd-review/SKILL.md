@@ -13,7 +13,7 @@ Zeigt `git diff --name-only origin/main...<branch>` nur Markdown (und die Konfig
 
 Unabhängig ist, wer den Code nicht selbst geschrieben hat. Gemeint ist der Agent oder Mensch, nicht das Konto: Ein frischer Agent ohne den Verlauf der Entstehung ist unabhängig, auch wenn ihn der Autor gestartet hat.
 
-- **In dieser Session wurde am Code gearbeitet:** nicht selbst reviewen, sondern einen **frischen Agenten oder Subagenten** starten, der die Entstehung nicht gesehen hat. Ihm nur Repo, PR-Nummer, Branch, Basis-Branch und die Schritte 1–4 geben, keine eigene Einschätzung. Gibt es noch keinen PR, vorher Branch pushen und PR anlegen (Skill `beitrag`). Der Reviewer arbeitet in einem eigenen Worktree auf dem Branch des PR und mit eigener Testumgebung (eigene Ports, eigene Test-Datenbank, eigener Compose-Projektname, wie Skill `checks` des Projekts es beschreibt), nie im Checkout oder in der laufenden Entwicklungsumgebung der Person; am Ende räumt er beides ab. Bei mehreren parallelen Reviews je eine eigene Umgebung. Danach weiter mit Schritt 5.
+- **In dieser Session wurde am Code gearbeitet:** nicht selbst reviewen, sondern einen **frischen Agenten oder Subagenten** starten, der die Entstehung nicht gesehen hat. Ihm nur Repo, PR-Nummer, Branch, Basis-Branch und die Schritte 1–4 geben, keine eigene Einschätzung (wurde er über `prs-abarbeiten` gestartet, bleibt er lokal und postet, pusht und mergt nicht selbst). Gibt es noch keinen PR, vorher Branch pushen und PR anlegen (Skill `beitrag`). Der Reviewer arbeitet in einem eigenen Worktree auf dem Branch des PR und mit eigener Testumgebung (eigene Ports, eigene Test-Datenbank, eigener Compose-Projektname, wie Skill `checks` des Projekts es beschreibt), nie im Checkout oder in der laufenden Entwicklungsumgebung der Person; am Ende räumt er beides ab. Bei mehreren parallelen Reviews je eine eigene Umgebung. Danach weiter mit Schritt 5.
 - **Frische Session, nur ein PR genannt:** Diese Session ist unabhängig; direkt mit Schritt 1 beginnen.
 
 ## 1. Direkt reviewen
@@ -63,7 +63,7 @@ Unabhängig ist, wer den Code nicht selbst geschrieben hat. Gemeint ist der Agen
 
 - Die CI prüft die volle Suite; ohne grüne CI ist das Review nicht fertig. Auf Entwürfen läuft sie nicht: Dann ist der PR vor dem Merge auf „Ready for review“ zu setzen, nur auf Freigabe der Person.
 - Die CI-Checks des PR abwarten. Bei roten Checks nach docs/mitwirken.md des Projekts, „Review“: Log des Jobs einmal lesen (`gh run view <id> --log-failed` oder in der Web-Oberfläche), nur die fehlgeschlagenen Tests lokal wiederholen, beheben, einmal pushen. Keinen Test überspringen, keinen leeren Commit und keinen Neustart, um grün zu bekommen.
-- Abschlusskommentar im PR: welche Findings behoben sind, welche Tests neu sind, Stand der Checks.
+- Abschlusskommentar im PR: welche Findings behoben sind, welche Tests neu sind, Stand der Checks, und ein Satz, falls `sicherheit-pruefen` mangels sicherheitsrelevanter Änderungen entfiel.
 
 ## Wie viele Runden
 

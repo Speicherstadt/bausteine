@@ -5,7 +5,7 @@ description: "Die offenen Pull Requests an ein Projekt der Speicherstadt als Mai
 
 # Pull Requests abarbeiten
 
-Der Skill ordnet und verteilt nur. Die Prüfung eines Pull Requests macht `beitrag-pruefen` mit `tdd-review` und `doku-pruefen`, den Push auf einen Fork `fork-pushen`. Die Regeln dafür stehen in docs/mitwirken.md des Projekts unter „Beiträge annehmen“ und „Review“. Liegt `projekt.md` daneben, zusätzlich lesen. Er läuft nur für einen Maintainer oder einen Collaborator mit dessen Zustimmung.
+Der Skill ordnet und verteilt nur. Die Prüfung eines Pull Requests macht `beitrag-pruefen` mit `tdd-review`, `doku-pruefen` und bei sicherheitsrelevantem Code `sicherheit-pruefen`, den Push auf einen Fork `fork-pushen`. Die Regeln dafür stehen in docs/mitwirken.md des Projekts unter „Beiträge annehmen“ und „Review“. Liegt `projekt.md` daneben, zusätzlich lesen. Er läuft nur für einen Maintainer oder einen Collaborator mit dessen Zustimmung.
 
 ## 1. Lage erfassen
 
@@ -15,8 +15,8 @@ Der Skill ordnet und verteilt nur. Die Prüfung eines Pull Requests macht `beitr
 - CI auf dem Head: grün, rot (welcher Job, welcher Test) oder nicht gelaufen. Nicht gelaufen heißt bei einem Erstbeitrag meist, dass der Maintainer die CI in GitHub freigeben muss.
 - Wer zuletzt etwas getan hat: neue Commits oder Kommentare des Autors seit unserem letzten Kommentar? Wartet er auf uns oder wir auf ihn?
 - Migrationen im Diff mit ihrer Nummer, falls das Projekt welche hat
-- Heikel, also Pfade aus `heikel` in .github/werkbank.json oder fachlich heikel nach `beitrag-pruefen`, Schritt 2 (auch Migration auf bestehenden Daten)?
-- Prüfungen des Autors (nur bei Pull Requests von jemandem ohne Schreibrecht): Selbstprüfung nach `beitrag-pruefen` und unabhängiges Review (`tdd-review` für Code, `doku-pruefen` für Markdown) als Kommentare, die seinen letzten Commit nennen oder per Nachtrag bis zu ihm reichen?
+- Heikel (Pfade aus `heikel` in .github/werkbank.json oder fachlich heikel nach `beitrag-pruefen`, Schritt 2, auch Migration auf bestehenden Daten) und sicherheitsrelevant (Pfade aus `sicherheit`, Workflows, Container, neue Pakete, Eingänge/Rechte/Geheimnisse nach `sicherheit-pruefen`, Schritt 0; Hinweis „Sicherheitsrelevant“ im Kommentar von „PR-Regeln“)?
+- Prüfungen des Autors (nur bei Pull Requests von jemandem ohne Schreibrecht): Selbstprüfung nach `beitrag-pruefen` und unabhängiges Review (`tdd-review` für Code, `doku-pruefen` für Markdown, bei sicherheitsrelevantem Code auch `sicherheit-pruefen`) als Kommentare, die seinen letzten Commit nennen oder per Nachtrag bis zu ihm reichen?
 
 Ist auf `main` ein Check rot, kommt das vor allem anderen: Sonst ist er in jedem Pull Request rot. Den Fix legt der Maintainer direkt auf `main` an oder lässt ihn auf seine Anweisung anlegen, in den Grenzen von „Wer mergt was“ in docs/mitwirken.md des Projekts; ein fachlich heikler Fix geht als Pull Request.
 
@@ -46,7 +46,7 @@ Hat der Maintainer nur gefragt, endet der Skill hier. Sonst geht es nach der Tab
 
 ## 3. Von oben nach unten
 
-Platz 7 bekommt keinen Agenten, nur einmal eine freundliche Bitte mit Link auf Skill `beitrag`, Schritt 6. Sie nennt immer alle drei Prüfungen mit Stand: `beitrag-pruefen` (Selbstprüfung), `tdd-review` für Code und `doku-pruefen` für Markdown, je durch jemand anderen oder einen frischen Agenten und bis zum letzten Commit des Autors; was schon vorliegt oder nicht nötig ist, steht dabei. Je übrigem Pull Request einen frischen Agenten oder Subagenten mit `beitrag-pruefen` in der Rolle des Maintainers. Unabhängige Pull Requests laufen parallel. Der Auftrag an den Agenten:
+Platz 7 bekommt keinen Agenten, nur einmal eine freundliche Bitte mit Link auf Skill `beitrag`, Schritt 6. Sie nennt immer alle zutreffenden Prüfungen mit Stand: `beitrag-pruefen` (Selbstprüfung), `tdd-review` für Code, `doku-pruefen` für Markdown und bei sicherheitsrelevantem Code `sicherheit-pruefen`, je durch jemand anderen oder einen frischen Agenten und bis zum letzten Commit des Autors; was schon vorliegt oder nicht nötig ist, steht dabei. Je übrigem Pull Request einen frischen Agenten oder Subagenten mit `beitrag-pruefen` in der Rolle des Maintainers. Unabhängige Pull Requests laufen parallel. Der Auftrag an den Agenten:
 
 - eigener Worktree und eigene Testumgebung (Skill `checks`), nie die laufende Entwicklungsumgebung der Person
 - nichts posten, pushen oder mergen
