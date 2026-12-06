@@ -31,7 +31,7 @@ const TEXT = 1 / 8;
  * PNG from a third of the JPEG to eight times.
  */
 const PICTURE = 2 / 3;
-/** A JPEG holds no more pixels a side (libjpeg, JPEG_MAX_DIMENSION in jmorecfg.h): a longer one fails to be written */
+/** libjpeg writes no more pixels a side (JPEG_MAX_DIMENSION, jmorecfg.h; the format ends at 65,535): more fails */
 const JPEG_MAX_SIDE = 65500;
 /** Every eighth row gave the same share as all rows, to within half a percent */
 const ROW_STEP = 8;

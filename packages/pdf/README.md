@@ -29,13 +29,15 @@ is the app's.
 
 The image of a page is a PNG, or a JPEG where that is clearly the smaller file (a scan, a photo, a page with a photo on
 it): `type` says which, as `image/png` or `image/jpeg`. A PNG is exact, so the reader writes both and takes the JPEG
-only when the PNG has at least twice its size; of a scan in colour or grey it measured two to ten times the size, of a
-page of text it is the smaller file. Two shortcuts save writing the second file, by the share of pixels that differ from
-their left neighbour: above two thirds the page counts as a picture and becomes a JPEG, up to an eighth it counts as
-text and stays a PNG. They are right for scans, photos and text, not for every page: a scan with a white background and
-little text stays a PNG though its JPEG would be a half to a quarter of the size, and a fine pattern over the whole page
-can become a JPEG that is larger than its PNG. A picture with more than 65,500 pixels a side is a PNG, a JPEG does not
-hold it. The same page can be a JPEG in one width and a PNG in another: keep `type` with each image.
+only when the PNG has at least twice its size. Measured at 300 to 2400 pixels of width: of a scan in colour or grey the
+PNG had two to ten times the size of the JPEG (less where a scan of low resolution is enlarged), of a page of text
+mostly less than the JPEG and at most 1.7 times. Two shortcuts save writing the second file, by the share of pixels that
+differ from their left neighbour: above two thirds the page counts as a picture and becomes a JPEG, up to an eighth it
+counts as text and stays a PNG. They are right for scans, photos and text, not for every page: a scan with a white
+background and little text stays a PNG though its JPEG would be a half to a quarter of the size, and a fine pattern over
+the whole page can become a JPEG that is larger than its PNG. A picture with more than 65,500 pixels a side is a PNG:
+the JPEG writer (libjpeg) takes no more. The same page can be a JPEG in one width and a PNG in another: keep `type` with
+each image.
 
 A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
 the user:
@@ -70,7 +72,8 @@ The worker keeps the last two documents open. A job that hits the memory limit i
 runs once more in a new worker, with the time limit anew: `memory` means the document exceeds the limit on its own.
 
 The memory limit needs `/proc` (Linux) or `ps` on the server. Where neither answers, it does not apply and only the
-time limit ends a job.
+time limit ends a job. The reader looks at the memory every 100 ms: a job can pass the limit for a moment before the
+worker is killed or replaced, measured up to 750 MiB at the default of 512 MiB. Leave the server that room.
 
 Files that are not PDFs are refused even when they are handed in as one: MuPDF would also open HTML, images and e-books.
 
