@@ -5,7 +5,7 @@ description: "Eigene Commits auf den Branch eines Pull Requests an ein Projekt d
 
 # Auf einen fremden Fork pushen
 
-Voraussetzung: Im Pull Request ist „Allow edits by maintainers“ an; sonst darum bitten oder als letzten Ausweg einen eigenen Pull Request anlegen (docs/mitwirken.md des Projekts, „Review“). Commits der beitragenden Person nie umschreiben, nie Force.
+Voraussetzung: Im Pull Request ist „Allow edits by maintainers“ an; sonst darum bitten oder als letzten Ausweg einen eigenen Pull Request anlegen (docs/mitwirken.md des Projekts, „Review“). Commits der beitragenden Person nie umschreiben, nie Force. Liegt `projekt.md` daneben, zusätzlich lesen.
 
 **Lokal** (Agent auf dem eigenen Rechner): `git push` auf den Branch des Forks geht mit den eigenen Zugangsdaten, etwa `git push https://github.com/<owner>/<repo> HEAD:<branch-des-pr>`. Der Rest dieses Skills betrifft nur Cloud-Sessions.
 

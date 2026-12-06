@@ -5,7 +5,7 @@ description: "Unabhängige Prüfung der Markdown-Dateien eines Pull Requests in 
 
 # Doku prüfen
 
-Die Regel steht in docs/mitwirken.md des Projekts, „Review“, „Doku-Prüfung“, hier die Schritte. Ein Befund braucht keinen Test, aber ein Zitat aus dem Diff und einen Beleg dagegen: Datei und Zeile im Code, die Quelle oder die andere Stelle im Repo. Wortwahl und Satzbau sind kein Befund.
+Die Regel steht in docs/mitwirken.md des Projekts, „Review“, „Doku-Prüfung“, hier die Schritte. Liegt `projekt.md` daneben, zusätzlich lesen. Ein Befund braucht keinen Test, aber ein Zitat aus dem Diff und einen Beleg dagegen: Datei und Zeile im Code, die Quelle oder die andere Stelle im Repo. Wortwahl und Satzbau sind kein Befund.
 
 ## 0. Wer prüft?
 
@@ -50,7 +50,7 @@ Nicht streichen: Fakten, Zahlen, Paragraphen, Links, Befehle, Front Matter, Warn
 ## 5. Erzeugtes und Sonderfälle
 
 - Erzeugte Doku und erzeugte Skills (etwa die unter `erzeugteSkills` in .github/werkbank.json) schreibt ein Skript des Projekts; von Hand geändert ist ein Befund.
-- Die allgemeinen Skills unter `.agents/skills/`, die aus der Werkbank kommen, werden dort geändert, nicht im Projekt; eine Änderung im Projekt überschreibt der nächste Sync. Ein Befund, wenn der PR sie im Projekt ändert.
+- Die allgemeinen Skills unter `.agents/skills/`, die aus der Werkbank kommen, werden dort geändert, nicht im Projekt; eine Änderung im Projekt überschreibt der nächste Sync. Ausnahme: eine eigene `projekt.md` im Ordner eines Skills gehört dem Projekt und bleibt beim Sync erhalten. Ein Befund, wenn der PR gesyncte Dateien im Projekt ändert.
 - ADRs (Entscheidungen, falls das Projekt sie führt): nicht kürzen oder umschreiben; eine neue Entscheidung ist ein neues ADR.
 - Neue Seite in `docs/`: Front Matter (Titel, Beschreibung) und Eintrag im Inhaltsverzeichnis der Doku, wie das Projekt es verlangt.
 - Links im README zeigen auf die veröffentlichte Doku des Projekts, nicht auf `docs/*.md`, wenn das Projekt es so festlegt.

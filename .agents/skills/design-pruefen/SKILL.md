@@ -5,7 +5,7 @@ description: "Oberfläche eines Projekts der Speicherstadt mit zwei isolierten S
 
 # Design prüfen
 
-Verbindet zwei bewährte Prüfverfahren für Projekte der Speicherstadt – **Impeccable** (`critique` + `audit` + `craft-floor`, [pbakaus/impeccable](https://github.com/pbakaus/impeccable)) und **Web Interface Guidelines** ([vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines)) – mit den Gestaltungsregeln (`DESIGN.md`, Mockup) und dem Beitragsablauf des Projekts. Ergänzt `tdd-review` (Code-Fehler mit rotem Test) und `doku-pruefen` (Markdown).
+Verbindet zwei bewährte Prüfverfahren für Projekte der Speicherstadt – **Impeccable** (`critique` + `audit` + `craft-floor`, [pbakaus/impeccable](https://github.com/pbakaus/impeccable)) und **Web Interface Guidelines** ([vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines)) – mit den Gestaltungsregeln (`DESIGN.md`, Mockup) und dem Beitragsablauf des Projekts. Ergänzt `tdd-review` (Code-Fehler mit rotem Test) und `doku-pruefen` (Markdown). Liegt `projekt.md` daneben, zusätzlich lesen.
 
 Zwei Modi:
 

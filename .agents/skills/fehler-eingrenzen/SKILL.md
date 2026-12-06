@@ -5,7 +5,7 @@ description: "Einen Fehler oder eine Verlangsamung in einem Projekt der Speicher
 
 # Fehler eingrenzen
 
-Wer die Ursache sucht, bevor er den Fehler zuverlässig auslösen kann, rät. Dieser Skill dreht die Reihenfolge um: zuerst eine **rote Prüfung**, dann denken. Ein offensichtlicher Fehler (Tippfehler, Ursache in der Meldung) braucht ihn nicht; dann direkt mit dem roten Test beginnen, mit dem jeder Bugfix beginnt (docs/mitwirken.md des Projekts).
+Wer die Ursache sucht, bevor er den Fehler zuverlässig auslösen kann, rät. Dieser Skill dreht die Reihenfolge um: zuerst eine **rote Prüfung**, dann denken. Ein offensichtlicher Fehler (Tippfehler, Ursache in der Meldung) braucht ihn nicht; dann direkt mit dem roten Test beginnen, mit dem jeder Bugfix beginnt (docs/mitwirken.md des Projekts). Liegt `projekt.md` daneben, zusätzlich lesen.
 
 Geheimnisse (Tokens, Passwörter, Header mit Anmeldedaten) in allem, was gezeigt oder gepostet wird, durch `<GESCHWÄRZT>` ersetzen; Zugangsdaten bleiben in Umgebungsvariablen.
 

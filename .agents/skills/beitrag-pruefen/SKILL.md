@@ -5,7 +5,7 @@ description: "Einen Pull Request an ein Projekt der Speicherstadt vor dem TDD-Re
 
 # Beitrag prüfen
 
-Der Skill beantwortet vier Fragen, die das TDD-Review nicht stellt: **Wollen wir das im Projekt?** **Ist es nach den Quellen gebaut und fachlich richtig?** **Ist es die einfachste und beste Lösung?** **Ist es nach den Regeln gemacht?** Danach übernimmt `tdd-review`. Die Regeln stehen in docs/mitwirken.md des Projekts unter „Beiträge annehmen“, hier die Schritte. Zwei Rollen:
+Der Skill beantwortet vier Fragen, die das TDD-Review nicht stellt: **Wollen wir das im Projekt?** **Ist es nach den Quellen gebaut und fachlich richtig?** **Ist es die einfachste und beste Lösung?** **Ist es nach den Regeln gemacht?** Danach übernimmt `tdd-review`. Die Regeln stehen in docs/mitwirken.md des Projekts unter „Beiträge annehmen“, hier die Schritte. Liegt `projekt.md` daneben, zusätzlich lesen. Zwei Rollen:
 
 - **Selbstprüfung:** Der Beitragende prüft seinen eigenen Pull Request, bevor er auf „Ready for review“ geht und vor dem TDD-Review. Schritte 0 bis 4, dann „Selbstprüfung“ samt unabhängigem Review statt der Schritte 5 bis 7.
 - **Maintainer-Prüfung:** Ein Maintainer oder Collaborator (die prüfende Person) prüft einen fremden Pull Request, alle Schritte außer „Selbstprüfung“.

@@ -5,7 +5,7 @@ description: "Das Board (GitHub Project) eines Projekts der Speicherstadt pflege
 
 # Board pflegen
 
-Die Planung steht im Board aus `board` in .github/werkbank.json (`owner` und `nummer` des Projects; im Folgenden `<owner>` und `<nr>`, das Repository `<owner>/<repo>`). Ist dort `null` eingetragen, hat das Projekt kein Board, und der Skill hat nichts zu tun. Die Regeln stehen in docs/mitwirken.md des Projekts unter „Etwas übernehmen“ und „Vom Issue zum Release“, die Grundsätze und „Bewusst nicht“ in seiner Roadmap, falls es eine gibt. Was der Workflow „Board“ der Werkbank (`werkzeug/board/`) selbst schiebt, macht dieser Skill nicht noch einmal.
+Die Planung steht im Board aus `board` in .github/werkbank.json (`owner` und `nummer` des Projects; im Folgenden `<owner>` und `<nr>`, das Repository `<owner>/<repo>`). Bei `null` gibt es kein Board, nichts zu tun. Die Regeln stehen in docs/mitwirken.md des Projekts unter „Etwas übernehmen“ und „Vom Issue zum Release“, die Grundsätze und „Bewusst nicht“ in seiner Roadmap, falls es eine gibt. Was der Workflow „Board“ der Werkbank (`werkzeug/board/`) selbst schiebt, macht dieser Skill nicht noch einmal. Liegt `projekt.md` daneben, zusätzlich lesen.
 
 Befehle mit `gh`; mit MCP oder in der Web-Oberfläche geht dasselbe.
 

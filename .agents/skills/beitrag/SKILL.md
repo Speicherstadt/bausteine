@@ -5,7 +5,7 @@ description: "Eine Änderung an einem Projekt der Speicherstadt als Pull Request
 
 # Beitrag einreichen
 
-Die Regeln (was in einen Pull Request gehört, Branch, Titel, Commits, KI-Kennzeichnung) stehen in docs/mitwirken.md des Projekts. Hier die Schritte. Ohne ausdrücklichen Auftrag nichts pushen.
+Die Regeln (was in einen Pull Request gehört, Branch, Titel, Commits, KI-Kennzeichnung) stehen in docs/mitwirken.md des Projekts. Hier die Schritte. Liegt `projekt.md` daneben, zusätzlich lesen. Ohne ausdrücklichen Auftrag nichts pushen.
 
 Ist ein Werkzeug für GitHub da, egal unter welchem Namen (`gh`, MCP-Server, Plugin, Connector), damit Rechte prüfen und den Pull Request anlegen. Sonst geht alles mit `git` und der Person.
 

@@ -5,7 +5,7 @@ description: "Eine neue Version eines Projekts der Speicherstadt veröffentliche
 
 # Release
 
-Wie das Projekt veröffentlicht wird (Workflows, Artefakte, Release Candidates), steht in seiner Entwicklungs-Doku unter „Veröffentlichen“ (AGENTS.md sagt, wo); was mit den Issues passiert, in docs/mitwirken.md des Projekts unter „Vom Issue zum Release“. Artefakte, Tags, GitHub-Release und das Schließen der Issues machen die Workflows des Projekts, sobald der Tag da ist; das Schließen der Issues der wiederverwendbare Workflow der Werkbank (`werkzeug/board/release.ts`). Dieser Skill entscheidet, prüft und kontrolliert.
+Wie das Projekt veröffentlicht wird (Workflows, Artefakte, Release Candidates), steht in seiner Entwicklungs-Doku unter „Veröffentlichen“ (AGENTS.md sagt, wo); was mit den Issues passiert, in docs/mitwirken.md des Projekts unter „Vom Issue zum Release“. Artefakte, Tags, GitHub-Release und das Schließen der Issues machen die Workflows des Projekts, sobald der Tag da ist; das Schließen der Issues der wiederverwendbare Workflow der Werkbank (`werkzeug/board/release.ts`). Dieser Skill entscheidet, prüft und kontrolliert. Liegt `projekt.md` daneben, zusätzlich lesen.
 
 **Ausgelöst wird nur nach ausdrücklichem OK des Maintainers.** Ein Release geht an alle Nutzer, und ob ein RC stabil ist, entscheidet er nach seinem Test.
 

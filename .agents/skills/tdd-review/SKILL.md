@@ -5,7 +5,7 @@ description: "Unabhängiges Review eines Pull Requests in einem Projekt der Spei
 
 # TDD-Review
 
-Ein unabhängiger Reviewer prüft einen Pull Request und meldet **nur Fehler, die er mit einem fehlschlagenden Test beweisen kann**. Behauptungen ohne Test zählen nicht. Die Fehler werden nach Red-Green behoben; ist alles grün, mergt ein Maintainer oder mit dessen Zustimmung ein Collaborator. Der Ablauf für Menschen steht in docs/mitwirken.md des Projekts unter „Review“.
+Ein unabhängiger Reviewer prüft einen Pull Request und meldet **nur Fehler, die er mit einem fehlschlagenden Test beweisen kann**. Behauptungen ohne Test zählen nicht. Die Fehler werden nach Red-Green behoben; ist alles grün, mergt ein Maintainer oder mit dessen Zustimmung ein Collaborator. Der Ablauf für Menschen steht in docs/mitwirken.md des Projekts unter „Review“. Liegt `projekt.md` daneben, zusätzlich lesen.
 
 ## 0. Wer reviewt?
 
@@ -20,7 +20,7 @@ Unabhängig ist, wer den Code nicht selbst geschrieben hat. Gemeint ist der Agen
 
 - Diff holen (`git fetch origin main <branch>`, `git diff origin/main...<branch>`) und **sofort** reviewen. Vorher keine Test-Suite laufen lassen.
 - Mit `git merge-tree --write-tree origin/main <branch>` prüfen, ob der Branch noch konfliktfrei auf `main` passt.
-- Gesucht werden echte Fehler: falsche Logik, Randfälle (null, leer, Grenzwerte, Vorzeichen, Stornos), Fehlerbehandlung, Race Conditions, Sicherheitslücken, Regressionen gegenüber dem bisherigen Verhalten. Auch die anderen Stellen ansehen, die die geänderten Funktionen oder Daten nutzen.
+- Gesucht werden echte Fehler: falsche Logik, Randfälle (null, leer, Grenzwerte, Vorzeichen, Stornos), Fehlerbehandlung, Race Conditions, Sicherheitslücken, Regressionen gegenüber dem bisherigen Verhalten, neue oder geänderte Logik ohne Test (Gegenprobe, Schritt 2). Auch die anderen Stellen ansehen, die die geänderten Funktionen oder Daten nutzen.
 - Fachlich besonders: die Pfade aus `heikel` in .github/werkbank.json und die Regeln in docs/mitwirken.md des Projekts; alle Varianten, die das Projekt für Tests verlangt; Schutzmechanismen, die AGENTS.md des Projekts unter den Verboten nennt. Hängt ein Detail an Recht, Norm oder Format, die Quelle nennen.
 - Tests des PR, deren erwarteter Wert genauso berechnet wird wie im Code (`expect(steuer(x)).toBe(x * satz)`), bestehen immer und belegen nichts: Für diesen Fall gilt der Verdacht als ungeprüft und bekommt in Schritt 2 einen eigenen Test.
 - Keine Anmerkungen zu Stil, Namen oder Geschmack.
@@ -33,7 +33,10 @@ Unabhängig ist, wer den Code nicht selbst geschrieben hat. Gemeint ist der Agen
   - Was ein Nutzer klickt: End-to-End-Test, nur wenn es nicht anders geht.
 - Den erwarteten Wert unabhängig vom Code ermitteln: Beispiel aus Norm, Gesetz oder Referenzimplementierung, von Hand gerechneter Fall, bekannte gute Ausgabe.
 - **Nur ein Test, der auf dem Stand des PR rot ist, ist ein Finding.**
-- Bleibt der Test grün oder lässt sich der Verdacht nicht testen, wird er verworfen (höchstens als Notiz unter „Nicht belegt“).
+- **Gegenprobe**, ausnahmsweise ohne roten Test auf dem PR: beim Verdacht, dass eine neue oder geänderte Stelle, die schreibt, übernimmt, rechnet oder entscheidet, keinen Test hat. Nicht jede Zeile durchprobieren.
+  - Zeile probeweise entfernen oder verfälschen, die passenden Tests für diese Datei laufen lassen (nie die ganze Suite); übersprungene Tests zählen nicht. Bleibt alles grün, einen Test schreiben, der auf dem PR grün und mit der Probeänderung rot ist, mit Werten, die nicht null, 0 oder der Standard sind.
+  - Beleg im Finding („ungetestet“) ist die rote Ausgabe mit der Probeänderung. Danach die Probeänderung zurücksetzen.
+- Bleibt der Test zu einem vermuteten Fehler grün, wird bei der Gegenprobe schon ein vorhandener Test rot oder lässt sich der Verdacht nicht testen, wird er verworfen (höchstens als Notiz unter „Nicht belegt“).
 
 ## 3. Findings in den PR posten
 
@@ -43,7 +46,7 @@ Unabhängig ist, wer den Code nicht selbst geschrieben hat. Gemeint ist der Agen
 
 ## 4. Fixen (Red → Green)
 
-- Je Finding: Test committen, minimalen Fix, Test grün. Kleine Commits (`test: …`, `fix: …`, Beschreibung auf Deutsch).
+- Je Finding: Test committen, minimalen Fix, Test grün (bei der Gegenprobe nur der Test). Kleine Commits (`test: …`, `fix: …`, Beschreibung auf Deutsch).
 - Bestehende Tests nie abschwächen, überspringen oder löschen, Sperren und Schutzmechanismen nie lockern, um grün zu werden.
 - Fixes als neue Commits auf den Branch des Pull Requests, Commits von Beitragenden nie umschreiben; wie bei Forks und „Allow edits by maintainers“ vorzugehen ist, steht in docs/mitwirken.md des Projekts unter „Review“.
 - **PR aus einem fremden Fork:** pushen nach Skill `fork-pushen`.
@@ -54,7 +57,7 @@ Unabhängig ist, wer den Code nicht selbst geschrieben hat. Gemeint ist der Agen
   - Doku-Build nur, wenn `docs/` geändert ist;
   - breiter nur, wenn die Änderung viele Stellen trifft (Schema und Migrationen, viel genutzte gemeinsame Funktionen, globale Styles, Testkonfiguration, Abhängigkeiten): dann die Aufrufer mitprüfen.
 - Im Abschlusskommentar nennen, was lokal lief und was übersprungen wurde. Einen übersprungenen Test nie als bestanden melden.
-- Auf den PR-Branch pushen.
+- Alle Fixes der Runde mit einem Push auf den PR-Branch, nicht je Finding.
 
 ## 5. Grün prüfen
 

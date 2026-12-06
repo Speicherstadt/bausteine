@@ -5,7 +5,7 @@ description: "Die offenen Pull Requests an ein Projekt der Speicherstadt als Mai
 
 # Pull Requests abarbeiten
 
-Der Skill ordnet und verteilt nur. Die Prüfung eines Pull Requests macht `beitrag-pruefen` mit `tdd-review` und `doku-pruefen`, den Push auf einen Fork `fork-pushen`. Die Regeln dafür stehen in docs/mitwirken.md des Projekts unter „Beiträge annehmen“ und „Review“. Er läuft nur für einen Maintainer oder einen Collaborator mit dessen Zustimmung.
+Der Skill ordnet und verteilt nur. Die Prüfung eines Pull Requests macht `beitrag-pruefen` mit `tdd-review` und `doku-pruefen`, den Push auf einen Fork `fork-pushen`. Die Regeln dafür stehen in docs/mitwirken.md des Projekts unter „Beiträge annehmen“ und „Review“. Liegt `projekt.md` daneben, zusätzlich lesen. Er läuft nur für einen Maintainer oder einen Collaborator mit dessen Zustimmung.
 
 ## 1. Lage erfassen
 
