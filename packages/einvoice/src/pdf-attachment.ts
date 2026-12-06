@@ -194,7 +194,7 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
   const encoding = /^\s*<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)["']/i.exec(head)?.[1]?.toLowerCase();
   if (encoding && encoding !== "utf-8" && encoding !== "utf8") {
     try {
-      return new TextDecoder(encoding).decode(bytes);
+      return new TextDecoder(encoding as ConstructorParameters<typeof TextDecoder>[0]).decode(bytes);
     } catch {
       // Unknown encoding: fall back to UTF-8
     }
