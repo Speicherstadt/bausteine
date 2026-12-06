@@ -50,7 +50,7 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 - Login-Oberfläche, Rollen, DB-Schema, React-UI, DATEV, OCR: zu verschieden.
 - Design-Tokens: nur mit Umbenennen, `--accent` bedeutet je Repo etwas anderes.
 - Rust-Repos (fixpunkt, stellwerk) und verzweigt; abgeholt hat keine Anmeldung.
-- Zu klein oder zu app-spezifisch: TOTP (~40 Zeilen, höchstens Helfer in `auth-sicherheit`), QR-SVG auf `uqr` (~15 Zeilen), In-Memory-SSE-Hubs (eigenes Rechtemodell je App), PST-Import (`belegt`: `pst-extractor` → `.eml`, `kontext`: `readpst`-CLI → `.eml`/`.vcf`/`.ics`), XML-Helfer (ELSTER, DAV, KeePass, OOXML zu verschieden).
+- Zu klein oder zu app-spezifisch: TOTP (höchstens Helfer in `auth-sicherheit`), QR-SVG auf `uqr`, In-Memory-SSE-Hubs (eigenes Rechtemodell je App), PST-Import (`belegt`: `pst-extractor` → `.eml`, `kontext`: `readpst`-CLI → `.eml`/`.vcf`/`.ics`), XML-Helfer (ELSTER, DAV, KeePass, OOXML zu verschieden).
 
 ## Vor dem Teilen klären
 
