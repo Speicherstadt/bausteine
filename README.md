@@ -23,8 +23,8 @@ GoBD-Archiv und MCP. Was eine App gut gelöst hat, bekommen die anderen, und ein
 </div>
 
 > [!NOTE]
-> **Im Aufbau:** Die Pakete sind fertig, eingebunden ist bisher nur `auth-sicherheit` in Haben. Welche App wann
-> umgestellt wird, steht in [PLAN.md](PLAN.md).
+> **Im Aufbau:** Die ersten Pakete sind fertig und bereits in Haben eingebunden. Welche App wann umgestellt wird, steht
+> in [PLAN.md](PLAN.md).
 
 ## Warum Bausteine?
 

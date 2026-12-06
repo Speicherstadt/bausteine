@@ -26,7 +26,7 @@ const result = checkOrigin(request);
 if (!result.ok) return new Response("Cross-origin request rejected", { status: 403 });
 ```
 
-For state-changing requests only `Sec-Fetch-Site: same-origin` passes; without that header, a matching `Origin` or `Referer` is required. Routes that authenticate solely with a Bearer token are excluded by the app beforehand.
+For state-changing requests only `Sec-Fetch-Site: same-origin` passes; without that header, a present `Origin` or `Referer` must match (requests with none of those headers pass by default unless `withoutOrigin: "deny"` is set). Routes that authenticate solely with a Bearer token are excluded by the app beforehand.
 
 ## API tokens
 
