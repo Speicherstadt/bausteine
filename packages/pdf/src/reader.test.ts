@@ -310,6 +310,15 @@ describe("limits of the worker process", () => {
     }
   });
 
+  it("does not blame a document for the memory the worker holds from the documents before", async () => {
+    const read = fake({ maxMemoryBytes: 256 * MIB });
+    // Each of the two takes 150 MiB and keeps them, as the worker keeps a document open: alone below the limit, together above
+    const first = (await read.info(source("heavy 1"))).pages;
+    const second = (await read.info(source("heavy 2"))).pages;
+    // Answered by a process of its own
+    expect(second).not.toBe(first);
+  });
+
   it("Angriff: the worker inherits nothing from the environment of the app", async () => {
     process.env.PDF_TEST_DATABASE_URL = "postgres://app:geheim@db/app";
     try {

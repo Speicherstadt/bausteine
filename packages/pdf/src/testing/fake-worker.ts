@@ -27,6 +27,12 @@ process.on("message", (message) => {
     return;
   }
   if (request.key === "exit") process.exit(3);
+  // Takes memory and keeps it, like a document the worker holds open; the answer waits until the reader has looked
+  if (request.key.startsWith("heavy")) {
+    eaten.push(Buffer.alloc(150 * MIB, 1));
+    setTimeout(() => process.send?.(answer(request)), 300);
+    return;
+  }
   // Grows and still answers: the reader finds the memory above the limit when the answer is there
   if (request.key === "bloat") eaten.push(Buffer.alloc(400 * MIB, 1));
   process.send?.(answer(request));
