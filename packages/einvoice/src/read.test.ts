@@ -362,4 +362,22 @@ describe("embedded XML in PDFs", () => {
   it("throws on XML files that are not an e-invoice", async () => {
     await expect(readEInvoice({ bytes: Buffer.from("<a><b></a>"), mimeType: "text/xml", filename: "x.xml" })).rejects.toThrow(EInvoiceParseError);
   });
+
+  it("Angriff: rejects XML with internal DTD entities (<!DOCTYPE> with or without space) while allowing literal text in CDATA/comments", () => {
+    const base = fixture("ubl-default-ns.xml");
+    const withDtd = base
+      .replace("<Invoice", '<!DOCTYPE Invoice [ <!ENTITY f "Fake Corp"> ]>\n<Invoice')
+      .replace(/<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/, "<cbc:RegistrationName>&f;</cbc:RegistrationName>");
+    const withoutSpace = base
+      .replace("<Invoice", '<!DOCTYPEInvoice [ <!ENTITY f "Fake Corp"> ]>\n<Invoice')
+      .replace(/<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/, "<cbc:RegistrationName>&f;</cbc:RegistrationName>");
+    expect(() => parseEInvoiceXml(withDtd)).toThrow(EInvoiceParseError);
+    expect(() => parseEInvoiceXml(withoutSpace)).toThrow(EInvoiceParseError);
+    expect(tryParseEInvoiceXml(withoutSpace)).toMatchObject({ ok: false });
+
+    const withCommentAndCdata = base
+      .replace("<Invoice", "<!-- <!DOCTYPE ignored -->\n<Invoice")
+      .replace(/<cbc:Name>([^<]+)<\/cbc:Name>/, "<cbc:Name><![CDATA[<!DOCTYPE literal> $1]]></cbc:Name>");
+    expect(tryParseEInvoiceXml(withCommentAndCdata).ok).toBe(true);
+  });
 });
