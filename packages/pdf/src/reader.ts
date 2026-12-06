@@ -236,8 +236,13 @@ function close(state: State): void {
   clearTimeout(state.idleTimer);
 }
 
+/** JSON has no Infinity: the worker would get null and take it for zero. The largest number that survives the way */
+const finite = (limit: number): number => Math.min(limit, Number.MAX_SAFE_INTEGER);
+
 export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
-  const { maxPixels = 16_000_000, maxPages = 200, maxWords = 20_000 } = options;
+  const maxPixels = finite(options.maxPixels ?? 16_000_000);
+  const maxPages = finite(options.maxPages ?? 200);
+  const maxWords = finite(options.maxWords ?? 20_000);
   const state: State = {
     limits: {
       timeoutMs: options.timeoutMs ?? 20_000,
@@ -262,7 +267,7 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
     info: (source) => run(source, { op: "info", maxPages }) as Promise<PdfInfo>,
     pageImage: async (source, page, width): Promise<PageImage> => {
       if (!(width >= 1)) throw new RangeError("width must be at least 1 pixel");
-      const image = (await run(source, { op: "image", page, width, maxPixels })) as ImageResult;
+      const image = (await run(source, { op: "image", page, width: finite(width), maxPixels })) as ImageResult;
       return { png: new Uint8Array(Buffer.from(image.png, "base64")), width: image.width, height: image.height };
     },
     pageText: (source, page) => run(source, { op: "text", page, maxWords }) as Promise<PageText>,
