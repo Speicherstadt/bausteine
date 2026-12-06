@@ -29,13 +29,13 @@ is the app's.
 
 The image of a page is a PNG, or a JPEG where that is clearly the smaller file (a scan, a photo, a page with a photo on
 it): `type` says which, as `image/png` or `image/jpeg`. A PNG is exact, so the reader writes both and takes the JPEG
-only when the PNG has at least twice its size; of a scan it measured two to ten times the size, of a page of text it is
-the smaller file. Two shortcuts save writing the second file, by the share of pixels that differ from their left
-neighbour: above two thirds the page counts as a picture and becomes a JPEG, up to an eighth it counts as text and stays
-a PNG. They are right for scans, photos and text, not for every page: a scan with a white background and little text
-stays a PNG though its JPEG would be a half to a quarter of the size, and a fine pattern over the whole page can become
-a JPEG that is larger than its PNG. A picture with more than 65,500 pixels a side is a PNG, a JPEG does not hold it. The
-same page can be a JPEG in one width and a PNG in another: keep `type` with each image.
+only when the PNG has at least twice its size; of a scan in colour or grey it measured two to ten times the size, of a
+page of text it is the smaller file. Two shortcuts save writing the second file, by the share of pixels that differ from
+their left neighbour: above two thirds the page counts as a picture and becomes a JPEG, up to an eighth it counts as
+text and stays a PNG. They are right for scans, photos and text, not for every page: a scan with a white background and
+little text stays a PNG though its JPEG would be a half to a quarter of the size, and a fine pattern over the whole page
+can become a JPEG that is larger than its PNG. A picture with more than 65,500 pixels a side is a PNG, a JPEG does not
+hold it. The same page can be a JPEG in one width and a PNG in another: keep `type` with each image.
 
 A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
 the user:

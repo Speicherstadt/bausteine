@@ -1,10 +1,11 @@
 /*
- * PNG or JPEG for the image of a page. A PNG keeps text and lines exact and is small where pixels repeat. A scan and a
- * photo have noise in their pixels: there a PNG measured two to ten times the size of a JPEG (A4 pages built for the
- * measurement, 300 to 2400 pixels wide). So the JPEG is taken where it is clearly the smaller file. Judged by the two
- * files and not by what the page is made of: both are written and compared. Two shortcuts save writing the second file
- * where the pixels make the outcome likely: a page of text takes twice as long to write as JPEG as it does as PNG, a
- * scan four times as long as PNG as it does as JPEG. They are right for text, scans and photos, not for every page.
+ * PNG or JPEG for the image of a page. A PNG keeps text and lines exact and is small where pixels repeat. A scan in
+ * colour or grey and a photo have noise in their pixels: there a PNG measured two to ten times the size of a JPEG (A4
+ * pages built for the measurement, 300 to 2400 pixels wide). So the JPEG is taken where it is clearly the smaller file.
+ * Judged by the two files and not by what the page is made of: both are written and compared. Two shortcuts save
+ * writing the second file where the pixels make the outcome likely: a page of text takes twice as long to write as JPEG
+ * as it does as PNG, a scan four times as long as PNG as it does as JPEG. They are right for text, scans and photos,
+ * not for every page.
  */
 import type { ImageType } from "./types.ts";
 
