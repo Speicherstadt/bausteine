@@ -1,0 +1,110 @@
+# @speicherstadt/pdf
+
+Shows a PDF from outside (an upload, a mail attachment, a download) in the app's own interface instead of the browser's
+viewer: the server turns pages into images and words with their position, the browser lays the words invisibly over the
+image, so text can be selected, copied and clicked. The PDF itself never reaches the browser.
+
+The file is parsed by [MuPDF](https://mupdf.com) as WebAssembly in a worker process, never in the process of the app.
+The process is killed when a job exceeds its time or its memory, and it inherits nothing from the app's environment.
+One dependency, `mupdf` (AGPL-3.0-or-later).
+
+## Reading on the server
+
+```ts
+import { createPdfReader, PdfError } from "@speicherstadt/pdf";
+
+const reader = createPdfReader();
+// key identifies the bytes; load is called only when the worker does not hold the document
+const source = { key: file.sha256, load: () => store.read(file.sha256) };
+
+const { pages, sizes } = await reader.info(source); // sizes in points, one per page
+const { png, width, height } = await reader.pageImage(source, 1, 1200); // page 1, 1200 px wide
+const text = await reader.pageText(source, 1); // { width, height, lines: [{ rotation, words: [{ text, x, y, width, height }] }], truncated }
+```
+
+Pages count from 1. All lengths are PDF points from the top-left corner of the page as it is displayed, after the page's
+own rotation. A line is what MuPDF reads as one line; table cells next to each other are separate lines. A scan has no
+lines: OCR is the app's.
+
+A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
+the user:
+
+| `code` | Meaning |
+|---|---|
+| `unreadable` | Not a PDF, or damaged beyond repair |
+| `password` | Encrypted with a password |
+| `page` | The document has no such page |
+| `too-large` | More bytes than `maxBytes` |
+| `timeout`, `memory` | The job hit a limit and the worker was killed |
+| `crashed` | The worker ended or could not be started |
+| `closed` | `close()` was called while the job was waiting |
+
+### Limits
+
+| Option | Default | Against |
+|---|---|---|
+| `timeoutMs` | 20 s per job | A page that renders forever |
+| `maxMemoryBytes` | 512 MiB resident | A document that unpacks to gigabytes |
+| `maxBytes` | 64 MiB | A huge file |
+| `maxPixels` | 16 million per image | A page of 5 × 5 metres, a huge `width`; the image gets smaller instead |
+| `maxPages` | 200 sizes from `info` | A document of a million pages |
+| `maxWords` | 20,000 per page | A page of nothing but words; `truncated` says so |
+| `idleMs` | 60 s | The worker ends without work and frees its memory |
+
+Files that are not PDFs are refused even when they are handed in as one: MuPDF would also open HTML, images and e-books.
+
+### What the app adds
+
+- **Rights before `load`**: the reader does not know who asks.
+- **An upper bound for `width`** when it comes from a request, and headers for the image (`Cache-Control: private,
+  no-store`, `X-Content-Type-Options: nosniff`).
+- **A memory for results and failures**: jobs run one after the other in one worker, and a file that hit a limit will
+  hit it again.
+- **`reader.close()`** when the app ends; an idle reader does not keep the process alive.
+
+A server that is bundled into one file has no `worker.ts` next to it. Give the worker its own entry and name it:
+
+```ts
+// pdf-worker.ts, built as its own file; `mupdf` stays external, it loads its .wasm from its own folder
+import "@speicherstadt/pdf/worker";
+```
+
+```ts
+const reader = createPdfReader({ workerCommand: [process.execPath, "/app/pdf-worker.js"] });
+```
+
+## Text layer in the browser
+
+```ts
+import { createTextLayer } from "@speicherstadt/pdf/text-layer";
+
+const layer = createTextLayer(text); // the result of reader.pageText, as JSON from the server
+pageBox.append(layer.element); // pageBox holds the page image
+layer.element.addEventListener("click", (event) => {
+  const word = layer.wordAt(event.target); // { text, x, y, width, height } or null
+});
+```
+
+Plain DOM without a framework: in React and Solid, append `layer.element` in an effect and remove it with the page. The
+box around image and layer needs the proportions of the page; the selection gets its colour from the app:
+
+```css
+.page { position: relative; aspect-ratio: 595 / 842; } /* width / height of the page */
+.page img { display: block; width: 100%; height: 100%; }
+.pdf-text-layer ::selection { color: transparent; background: color-mix(in srgb, Highlight 40%, transparent); }
+```
+
+The layer is sized in container units, so it follows the box through zoom and CSS rotation without being built again.
+Text from the PDF is set as text only, never as markup. Styles go through the style object of each element, not through
+`style` attributes in markup: a Content Security Policy without `'unsafe-inline'` in `style-src` lets them pass.
+
+A copy reads like the page: every line ends with a line break, and lines that go on in the same row, like the cells of
+a table, are joined with a space. With forced colours (Windows contrast themes) the text stays transparent
+(`forced-color-adjust: none`); the browser would otherwise paint it over the image.
+
+`layoutLine` and `sameRow` are the arithmetic behind it, for apps that draw the layer themselves.
+
+## Not in this package
+
+Toolbar, paging, zoom and search belong to the interface of the app. Writing, signing and merging PDFs, and the PDF of
+an e-invoice (`@speicherstadt/einvoice`), are other tasks.

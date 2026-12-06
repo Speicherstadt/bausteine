@@ -1,0 +1,134 @@
+/*
+ * Entry of the worker process that reader.ts starts: the only place where a PDF from outside is parsed. MuPDF runs as
+ * WebAssembly, so a broken or hostile file cannot reach the memory of the app; the process around it gives the time
+ * and memory limits that WebAssembly alone does not (reader.ts kills it).
+ */
+import type * as MuPdf from "mupdf";
+import { imageWidth } from "./image-size.ts";
+import type { ImageResult, InfoResult, WorkerErrorCode, WorkerRequest, WorkerResponse } from "./protocol.ts";
+import type { PageText } from "./types.ts";
+import { collectLines } from "./words.ts";
+
+type Document = MuPdf.Document;
+
+/** Documents kept open: paging through one file and switching between two does not parse them again */
+const MAX_OPEN = 2;
+/**
+ * MuPDF goes by the content, not by the type it is told: it would open an HTML page, an image or an e-book as well and
+ * run their parsers. So the file must start like a PDF ("%PDF-" within the first bytes, where viewers accept it), and
+ * what MuPDF made of it must be a PDF.
+ */
+const HEADER_WITHIN = 1024;
+
+// Listen first, load MuPDF second: MuPDF loads its WebAssembly with a top-level await, and a request that arrives
+// before a listener exists is lost
+const loading = import("mupdf");
+const open = new Map<string, Document>();
+process.on("message", (request) => {
+  void answer(request as WorkerRequest);
+});
+
+const failure = (code: WorkerErrorCode): Error => Object.assign(new Error(code), { code });
+
+async function answer(request: WorkerRequest): Promise<void> {
+  let response: WorkerResponse;
+  try {
+    response = { id: request.id, ok: true, result: run(await loading, request) };
+  } catch (error) {
+    // Whatever MuPDF throws while reading: the file is not readable
+    const code = (error as { code?: WorkerErrorCode }).code;
+    response = { id: request.id, ok: false, code: code ?? "unreadable" };
+  }
+  process.send?.(response);
+}
+
+function run(mupdf: typeof MuPdf, request: WorkerRequest): InfoResult | ImageResult | PageText {
+  const doc = documentFor(mupdf, request);
+  if (request.op === "info") return info(doc, request.maxPages);
+  if (request.op === "image") return image(mupdf, doc, request.page, request.width, request.maxPixels);
+  return text(doc, request.page, request.maxWords);
+}
+
+function documentFor(mupdf: typeof MuPdf, request: WorkerRequest): Document {
+  const held = open.get(request.key);
+  if (held) {
+    // Most recently used last
+    open.delete(request.key);
+    open.set(request.key, held);
+    return held;
+  }
+  if (request.pdf === undefined) throw failure("missing");
+  const bytes = Buffer.from(request.pdf, "base64");
+  if (!bytes.subarray(0, HEADER_WITHIN).includes("%PDF-", 0, "latin1")) throw failure("unreadable");
+  const doc = mupdf.Document.openDocument(bytes, "application/pdf");
+  const refused = !doc.isPDF() ? "unreadable" : doc.needsPassword() ? "password" : undefined;
+  if (refused) {
+    doc.destroy();
+    throw failure(refused);
+  }
+  open.set(request.key, doc);
+  for (const [key, oldest] of open) {
+    if (open.size <= MAX_OPEN) break;
+    open.delete(key);
+    oldest.destroy();
+  }
+  return doc;
+}
+
+/** Pages count from 1, as people and the page labels of a viewer do */
+function loadPage(doc: Document, page: number) {
+  if (!Number.isInteger(page) || page < 1 || page > doc.countPages()) throw failure("page");
+  return doc.loadPage(page - 1);
+}
+
+function info(doc: Document, maxPages: number): InfoResult {
+  const pages = doc.countPages();
+  if (pages < 1) throw failure("unreadable");
+  const sizes = [];
+  for (let number = 1; number <= Math.min(pages, maxPages); number++) {
+    const page = loadPage(doc, number);
+    const [x0, y0, x1, y1] = page.getBounds();
+    page.destroy();
+    sizes.push({ width: x1 - x0, height: y1 - y0 });
+  }
+  return { pages, sizes };
+}
+
+function image(mupdf: typeof MuPdf, doc: Document, number: number, width: number, maxPixels: number): ImageResult {
+  const page = loadPage(doc, number);
+  try {
+    const [x0, y0, x1, y1] = page.getBounds();
+    const pixels = imageWidth({ width: x1 - x0, height: y1 - y0 }, width, maxPixels);
+    if (pixels === null) throw failure("unreadable");
+    const scale = pixels / (x1 - x0);
+    const pixmap = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
+    try {
+      return { png: Buffer.from(pixmap.asPNG()).toString("base64"), width: pixmap.getWidth(), height: pixmap.getHeight() };
+    } finally {
+      pixmap.destroy();
+    }
+  } finally {
+    page.destroy();
+  }
+}
+
+function text(doc: Document, number: number, maxWords: number): PageText {
+  const page = loadPage(doc, number);
+  try {
+    const [x0, y0, x1, y1] = page.getBounds();
+    const structured = page.toStructuredText("");
+    try {
+      const lines = collectLines({ x: x0, y: y0 }, maxWords);
+      structured.walk({
+        beginLine: (_bbox, _wmode, direction) => lines.beginLine(direction),
+        onChar: (char, _origin, _font, _size, quad) => lines.char(char, quad),
+        endLine: () => lines.endLine(),
+      });
+      return { width: x1 - x0, height: y1 - y0, ...lines.result() };
+    } finally {
+      structured.destroy();
+    }
+  } finally {
+    page.destroy();
+  }
+}

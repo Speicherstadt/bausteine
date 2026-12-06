@@ -1,0 +1,86 @@
+/*
+ * Builds words from the characters MuPDF reports line by line. MuPDF puts a space wherever the PDF leaves a gap between
+ * glyphs, also where the file itself has no space character, so splitting at whitespace gives the words a reader sees.
+ */
+import type { Line, LineRotation, Word } from "./types.ts";
+
+/** Corners of a glyph as MuPDF gives them: upper left, upper right, lower left, lower right, each x then y */
+export type GlyphQuad = readonly [number, number, number, number, number, number, number, number];
+
+export interface LineCollector {
+  beginLine: (direction: readonly [number, number]) => void;
+  char: (char: string, quad: GlyphQuad) => void;
+  endLine: () => void;
+  result: () => { lines: Line[]; truncated: boolean };
+}
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Hundredths of a point are finer than any screen shows and keep the JSON short */
+const round = (value: number): number => Math.round(value * 100) / 100;
+
+/** Writing direction as the nearest quarter turn; y grows downwards, so (0, 1) reads top to bottom */
+export function lineRotation([dx, dy]: readonly [number, number]): LineRotation {
+  const quarter = Math.round(Math.atan2(dy, dx) / (Math.PI / 2));
+  return ((((quarter % 4) + 4) % 4) * 90) as LineRotation;
+}
+
+/**
+ * Collects lines and their words. `origin` is the upper left corner of the page box: MuPDF reports positions in the
+ * coordinates of the document, and a page whose box does not start at 0 would otherwise be shifted.
+ */
+export function collectLines(origin: { x: number; y: number }, maxWords: number): LineCollector {
+  const lines: Line[] = [];
+  let count = 0;
+  let truncated = false;
+  let line: Line | undefined;
+  let text = "";
+  let box: Box | undefined;
+
+  const endWord = () => {
+    if (box && line) {
+      if (count < maxWords) {
+        const word: Word = {
+          text,
+          x: round(box.left - origin.x),
+          y: round(box.top - origin.y),
+          width: round(box.right - box.left),
+          height: round(box.bottom - box.top),
+        };
+        line.words.push(word);
+        count++;
+      } else truncated = true;
+    }
+    text = "";
+    box = undefined;
+  };
+
+  return {
+    beginLine: (direction) => {
+      line = { rotation: lineRotation(direction), words: [] };
+    },
+    char: (char, quad) => {
+      if (char.trim() === "") return endWord();
+      const xs = [quad[0], quad[2], quad[4], quad[6]];
+      const ys = [quad[1], quad[3], quad[5], quad[7]];
+      box = {
+        left: Math.min(box?.left ?? Number.POSITIVE_INFINITY, ...xs),
+        top: Math.min(box?.top ?? Number.POSITIVE_INFINITY, ...ys),
+        right: Math.max(box?.right ?? Number.NEGATIVE_INFINITY, ...xs),
+        bottom: Math.max(box?.bottom ?? Number.NEGATIVE_INFINITY, ...ys),
+      };
+      text += char;
+    },
+    endLine: () => {
+      endWord();
+      if (line && line.words.length > 0) lines.push(line);
+      line = undefined;
+    },
+    result: () => ({ lines, truncated }),
+  };
+}
