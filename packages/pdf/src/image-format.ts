@@ -2,9 +2,9 @@
  * PNG or JPEG for the image of a page. A PNG keeps text and lines exact and is small where pixels repeat. A scan and a
  * photo have noise in their pixels: there a PNG measured two to ten times the size of a JPEG (A4 pages built for the
  * measurement, 300 to 2400 pixels wide). So the JPEG is taken where it is clearly the smaller file. Judged by the two
- * files and not by what the page is made of: both are written and compared. Only where the pixels settle it beforehand,
- * one file is written: a page of text takes twice as long to write as JPEG as it does as PNG, a scan four times as long
- * as PNG as it does as JPEG.
+ * files and not by what the page is made of: both are written and compared. Two shortcuts save writing the second file
+ * where the pixels make the outcome likely: a page of text takes twice as long to write as JPEG as it does as PNG, a
+ * scan four times as long as PNG as it does as JPEG. They are right for text, scans and photos, not for every page.
  */
 import type { ImageType } from "./types.ts";
 
@@ -14,15 +14,20 @@ export const JPEG_QUALITY = 85;
 /** The JPEG is taken when the PNG has at least this many times its size: the PNG is exact, the JPEG is not */
 const CLEARLY = 2;
 /**
- * Share of pixels that differ from their left neighbour up to which the page is text: a PNG, the JPEG is not written.
- * Measured up to there (text of 10 pt and more, scans in black and white): a PNG of at most 1.1 times the JPEG.
+ * Share of pixels that differ from their left neighbour up to which the page counts as text: a PNG, the JPEG is not
+ * written. Pages of text and scans in black and white measured there a PNG of at most 1.1 times the JPEG. A scan whose
+ * background the scanner made white and that has little text lies there too and stays a PNG, though its JPEG measured
+ * a half to a quarter of the size: the share does not tell it from a page of text (2 to 10 % against 3 to 12 %), and
+ * writing the JPEG of every page of text as well would take three times as long.
  */
 const TEXT = 1 / 8;
 /**
- * Share above which the page is a picture: a JPEG, the PNG is not written. Measured above (scans in colour or grey,
- * photos): a PNG of four to ten times the JPEG; text of 5 pt in 300 pixels of width lay there too, its PNG 1.7 times
- * the JPEG. In between lie small print, a page with a photo on part of it and a scan whose background the scanner made
- * white, with a PNG from a third of the JPEG to eight times.
+ * Share above which the page counts as a picture: a JPEG, the PNG is not written. Scans in colour or grey and photos
+ * measured there a PNG of four to ten times the JPEG. Not every page there has a JPEG of half the size: of text of 5 pt
+ * in 300 pixels of width and of a scan in black and white with dithered grey the PNG was 1.5 to 1.8 times the JPEG, and
+ * of a fine pattern over the whole page (hatching, a raster of dots) the JPEG was the larger file in some widths. In
+ * between lie small print, a page with a photo on part of it and a scan with a white background and much text, with a
+ * PNG from a third of the JPEG to eight times.
  */
 const PICTURE = 2 / 3;
 /** A JPEG holds no more pixels a side (libjpeg, JPEG_MAX_DIMENSION in jmorecfg.h): a longer one fails to be written */
