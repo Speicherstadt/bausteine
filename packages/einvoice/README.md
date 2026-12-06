@@ -82,7 +82,7 @@ Totals, taxes, and rounding are computed by the app; this package serializes wha
 
 ## Reading
 
-`readEInvoice` takes an uploaded file. A PDF without invoice XML, an image, or any other file returns `null`; XML that is not an e-invoice or misses a required field throws `EInvoiceParseError`.
+`readEInvoice` takes an uploaded file. A PDF without invoice XML, an image, or any other file returns `null`; XML that is not an e-invoice, contains a `<!DOCTYPE>` declaration, or misses a required field throws `EInvoiceParseError`.
 
 ```ts
 import { tryParseEInvoiceXml } from "@speicherstadt/einvoice/read";
