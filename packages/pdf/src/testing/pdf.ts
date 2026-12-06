@@ -54,6 +54,36 @@ function file(objects: string[], catalog: number): Uint8Array {
 }
 
 /**
+ * A page that is one image, as a scanner writes it. "colour": every pixel differs from the next like the noise of a
+ * sensor, from a fixed seed, so the file is the same every time. "black and white": one bit per pixel, bars like lines
+ * of text on white paper.
+ */
+export function scanPdf(kind: "colour" | "black and white"): Uint8Array {
+  const [width, height] = [240, 340];
+  let seed = 4711;
+  const noise = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return 215 + ((seed >>> 24) % 32);
+  };
+  // In one bit per pixel 1 is white: 30 bytes a row, the bar from byte 3 to 26 in four of twenty rows
+  const row = (y: number): number[] =>
+    kind === "colour" ? Array.from({ length: width * 3 }, noise) : Array.from({ length: width / 8 }, (_, x) => (y % 20 < 4 && x >= 3 && x < 27 ? 0 : 255));
+  const data = Array.from({ length: height }, (_, y) => String.fromCharCode(...row(y))).join("");
+  const format = kind === "colour" ? "/ColorSpace /DeviceRGB /BitsPerComponent 8" : "/ColorSpace /DeviceGray /BitsPerComponent 1";
+  const content = `q ${A4[2]} 0 0 ${A4[3]} 0 0 cm /Im Do Q`;
+  return file(
+    [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      `<< /Type /Page /Parent 2 0 R /MediaBox [${A4.join(" ")}] /Resources << /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>`,
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+      `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} ${format} /Length ${data.length} >>\nstream\n${data}\nendstream`,
+    ],
+    1,
+  );
+}
+
+/**
  * A page that never finishes, in a file of three kilobytes: ten forms, each drawing the next one ten times, the last
  * a dot. Ten thousand million dots take a renderer days.
  */

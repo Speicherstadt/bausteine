@@ -287,7 +287,7 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
     pageImage: async (source, page, width): Promise<PageImage> => {
       if (!(width >= 1)) throw new RangeError("width must be at least 1 pixel");
       const image = (await run(source, { op: "image", page, width: finite(width), maxPixels })) as ImageResult;
-      return { png: new Uint8Array(Buffer.from(image.png, "base64")), width: image.width, height: image.height };
+      return { ...image, bytes: new Uint8Array(Buffer.from(image.bytes, "base64")) };
     },
     pageText: (source, page) => run(source, { op: "text", page, maxWords }) as Promise<PageText>,
     close: () => close(state),

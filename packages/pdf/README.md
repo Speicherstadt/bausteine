@@ -18,7 +18,7 @@ const reader = createPdfReader();
 const source = { key: file.sha256, load: () => store.read(file.sha256) };
 
 const { pages, sizes } = await reader.info(source); // sizes in points, one per page up to maxPages
-const { png, width, height } = await reader.pageImage(source, 1, 1200); // page 1, 1200 px wide
+const { bytes, type, width, height } = await reader.pageImage(source, 1, 1200); // page 1, 1200 px wide, PNG or JPEG
 const text = await reader.pageText(source, 1); // { width, height, lines: [{ rotation, words: [{ text, x, y, width, height }] }], truncated }
 ```
 
@@ -26,6 +26,11 @@ Pages count from 1. All lengths are PDF points from the top-left corner of the p
 own rotation. A line is what MuPDF reads as one line; table cells next to each other are separate lines. A line that runs
 diagonally (a watermark across the page) is left out: its box would cover the lines beneath it. A scan has no lines: OCR
 is the app's.
+
+The image of a page is a PNG, or a JPEG when the page is a picture (a scan in colour or grey, a photo): `type` says
+which, as `image/png` or `image/jpeg`. A PNG of such a page measured four to ten times the size of the JPEG. The reader
+tells them apart by the pixels: where more than a third differ from their neighbour, the page is a picture. A scan in
+black and white stays a PNG.
 
 A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
 the user:
@@ -68,8 +73,8 @@ Files that are not PDFs are refused even when they are handed in as one: MuPDF w
 
 - **Rights before the call**, not inside `load`: the reader does not know who asks, and `load` does not run while the
   worker holds the document.
-- **An upper bound for `width`** when it comes from a request, and headers for the image (`Cache-Control: private,
-  no-store`, `X-Content-Type-Options: nosniff`).
+- **An upper bound for `width`** when it comes from a request, and headers for the image (`Content-Type` from `type`,
+  `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`).
 - **A memory for results and failures**: the reader keeps none. A page that hit a limit will hit it again, and how
   long to remember that belongs with the images and texts the app keeps anyway, under its own keys and for as long as
   it sees fit.

@@ -1,6 +1,6 @@
 import * as mupdf from "mupdf";
 import { describe, expect, it } from "vitest";
-import { FIRST_BASELINE, FONT_SIZE, LEFT, textPdf } from "./testing/pdf.ts";
+import { FIRST_BASELINE, FONT_SIZE, LEFT, scanPdf, textPdf } from "./testing/pdf.ts";
 import { closingReaders, codeOf, counted, FAKE_WORKER, MIB, source } from "./testing/readers.ts";
 
 /** Widths of Helvetica in thousandths of the font size (Adobe font metrics); the test PDF sets its text in it */
@@ -16,6 +16,16 @@ function encrypted(bytes: Uint8Array): Uint8Array {
   } finally {
     doc.destroy();
   }
+}
+
+/** Width and height from the frame header of a JPEG (SOF0 or SOF2); the segments before it each say their length */
+function jpegSize(bytes: Uint8Array): [number, number] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 2; at + 9 <= bytes.length; at += 2 + view.getUint16(at + 2)) {
+    const marker = view.getUint16(at);
+    if (marker === 0xffc0 || marker === 0xffc2) return [view.getUint16(at + 7), view.getUint16(at + 5)];
+  }
+  throw new Error("no frame header");
 }
 
 const invoice = textPdf([{ lines: ["Rechnung Nr. 2026-0042", "Netto 100,00"] }, { lines: ["Seite 2"], box: [0, 0, 300, 400] }]);
@@ -37,13 +47,28 @@ describe("reading a PDF", () => {
 
   it("renders a page as PNG in the wanted width", async () => {
     const image = await reader().pageImage(source("invoice", invoice), 1, 400);
-    expect([...image.png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(image.type).toBe("image/png");
+    expect([...image.bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(image.width).toBe(400);
     expect(image.height).toBeGreaterThanOrEqual(566);
     expect(image.height).toBeLessThanOrEqual(567);
     // What the reader reports is what the file says (IHDR: width and height from byte 16)
-    const header = new DataView(image.png.buffer, image.png.byteOffset);
+    const header = new DataView(image.bytes.buffer, image.bytes.byteOffset);
     expect([header.getUint32(16), header.getUint32(20)]).toEqual([image.width, image.height]);
+  });
+
+  it("renders a page that is a picture, like a scan in colour, as JPEG: a PNG of it would be several times the size", async () => {
+    const image = await reader().pageImage(source("scan", scanPdf("colour")), 1, 240);
+    expect(image.type).toBe("image/jpeg");
+    expect([...image.bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    expect(image.width).toBe(240);
+    expect(jpegSize(image.bytes)).toEqual([image.width, image.height]);
+  });
+
+  it("keeps a scan in black and white a PNG: there it is the smaller file", async () => {
+    const image = await reader().pageImage(source("fax", scanPdf("black and white")), 1, 240);
+    expect(image.type).toBe("image/png");
+    expect([...image.bytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
   });
 
   it("gives the words of a line with their place on the page", async () => {
@@ -211,8 +236,11 @@ describe("files the reader refuses", () => {
 
   it("Angriff: an image handed in as PDF is not opened as another format", async () => {
     const read = reader();
-    const { png } = await read.pageImage(source("invoice", invoice), 1, 100);
-    expect(await codeOf(read.info(source("png", png)))).toBe("unreadable");
+    const png = await read.pageImage(source("invoice", invoice), 1, 100);
+    const jpeg = await read.pageImage(source("scan", scanPdf("colour")), 1, 100);
+    expect([png.type, jpeg.type]).toEqual(["image/png", "image/jpeg"]);
+    expect(await codeOf(read.info(source("png", png.bytes)))).toBe("unreadable");
+    expect(await codeOf(read.info(source("jpeg", jpeg.bytes)))).toBe("unreadable");
   });
 
   it("Angriff: a PDF with a password is refused as such", async () => {

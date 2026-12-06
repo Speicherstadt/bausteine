@@ -16,8 +16,14 @@ export interface PdfInfo {
   sizes: PageSize[];
 }
 
+/** A JPEG for a page that is a picture (a scan in colour or grey, a photo), a PNG for every other */
+export type ImageType = "image/png" | "image/jpeg";
+
 export interface PageImage {
-  png: Uint8Array;
+  /** The image file */
+  bytes: Uint8Array;
+  /** What `bytes` are, for the `Content-Type` of a response */
+  type: ImageType;
   /** Pixels; smaller than requested when the page would exceed `maxPixels` */
   width: number;
   height: number;

@@ -2,7 +2,7 @@
  * Messages between reader.ts and the worker process, as JSON over the IPC channel. The PDF travels as Base64 and only
  * when the worker does not hold the document: it keeps the last ones open under the key of the caller.
  */
-import type { PageSize, PageText } from "./types.ts";
+import type { ImageType, PageSize, PageText } from "./types.ts";
 
 /**
  * Documents the worker keeps open: paging through one file and switching between two does not parse them again. The
@@ -29,7 +29,8 @@ export interface InfoResult {
 
 export interface ImageResult {
   /** Base64 */
-  png: string;
+  bytes: string;
+  type: ImageType;
   width: number;
   height: number;
 }

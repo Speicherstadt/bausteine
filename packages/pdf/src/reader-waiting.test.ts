@@ -20,6 +20,14 @@ describe("jobs that wait", () => {
     expect((await read.info(late.source)).pages).toBeGreaterThan(0);
   });
 
+  it("lets a hundred jobs wait when nothing else is said, and refuses one more", async () => {
+    const read = fake();
+    const running = read.info(source("heavy"));
+    const waiting = Array.from({ length: 100 }, (_, i) => read.info(source(`waiting ${i}`)));
+    expect(await codeOf(read.info(source("one more")))).toBe("busy");
+    expect((await Promise.all([running, ...waiting])).every((info) => info.pages > 0)).toBe(true);
+  });
+
   it("lets a job run with `maxWaiting: 0` and refuses the next while it runs", async () => {
     const read = fake({ maxWaiting: 0 });
     const running = read.info(source("heavy"));

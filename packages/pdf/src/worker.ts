@@ -5,6 +5,7 @@
  */
 import { Worker } from "node:worker_threads";
 import type * as MuPdf from "mupdf";
+import { imageType, JPEG_QUALITY } from "./image-format.ts";
 import { imageWidth } from "./image-size.ts";
 import { type ImageResult, type InfoResult, MAX_OPEN, type WorkerErrorCode, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
 import type { PageText } from "./types.ts";
@@ -122,7 +123,11 @@ function image(mupdf: typeof MuPdf, doc: Document, number: number, width: number
     const scale = pixels / (x1 - x0);
     const pixmap = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
     try {
-      return { png: Buffer.from(pixmap.asPNG()).toString("base64"), width: pixmap.getWidth(), height: pixmap.getHeight() };
+      const [pixels, stride, components] = [pixmap.getPixels(), pixmap.getStride(), pixmap.getNumberOfComponents()];
+      const size = { width: pixmap.getWidth(), height: pixmap.getHeight() };
+      const type = imageType({ pixels, stride, components, ...size });
+      const bytes = type === "image/jpeg" ? pixmap.asJPEG(JPEG_QUALITY, false) : pixmap.asPNG();
+      return { bytes: Buffer.from(bytes).toString("base64"), type, ...size };
     } finally {
       pixmap.destroy();
     }
