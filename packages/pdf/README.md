@@ -39,6 +39,8 @@ the user:
 | `crashed` | The worker ended or could not be started |
 | `closed` | `close()` was called while the job was waiting |
 
+Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 is a `RangeError`.
+
 ### Limits
 
 | Option | Default | Against |
