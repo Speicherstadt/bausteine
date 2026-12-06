@@ -10,6 +10,11 @@ const eaten: Buffer[] = [];
 function answer(request: WorkerRequest): WorkerResponse {
   if (request.key === "lost") return { id: request.id, ok: false, code: "missing" };
   if (request.key === "strange") return { id: request.id, ok: false, code: "<b>from the document</b>" as "unreadable" };
+  // An image of a type the protocol does not have, as only a worker that was taken over would name it
+  if (request.key === "html") {
+    const bytes = Buffer.from("<script>alert(1)</script>").toString("base64");
+    return { id: request.id, ok: true, result: { bytes, type: "text/html" as "image/png", width: 1, height: 1 } };
+  }
   // Whether the document came with the request
   if (request.key.startsWith("sent?")) return { id: request.id, ok: true, result: { pages: request.pdf === undefined ? 0 : 1, sizes: [] } };
   if (request.op !== "text") return { id: request.id, ok: true, result: { pages: process.pid, sizes: [] } };

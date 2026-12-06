@@ -163,6 +163,10 @@ describe("limits of the worker process", () => {
     await expect(fake().info(source("strange"))).rejects.toMatchObject({ code: "crashed", message: "The PDF worker ended unexpectedly" });
   });
 
+  it("Angriff: an image type the protocol does not know never reaches the app, which would send it as Content-Type", async () => {
+    await expect(fake().pageImage(source("html"), 1, 100)).rejects.toMatchObject({ code: "crashed", message: "The PDF worker ended unexpectedly" });
+  });
+
   it("ends the worker after the idle time and starts a new one with the next call", async () => {
     const read = fake({ idleMs: 100 });
     const before = (await read.info(source("a"))).pages;
