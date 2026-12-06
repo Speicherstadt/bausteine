@@ -166,6 +166,20 @@ describe("reading a PDF", () => {
     expect(page.lines[0]?.words[0]?.text).toBe("Anlage");
   });
 
+  it("takes Infinity as no limit: all sizes, all words, and the largest image the pixels allow", async () => {
+    const pdf = source("invoice", invoice);
+    const unlimited = reader({ maxPages: Number.POSITIVE_INFINITY, maxWords: Number.POSITIVE_INFINITY, maxPixels: Number.POSITIVE_INFINITY });
+    expect((await unlimited.info(pdf)).sizes).toHaveLength(2);
+    const page = await unlimited.pageText(pdf, 1);
+    expect(page.lines.flatMap((line) => line.words.map((word) => word.text))).toEqual(["Rechnung", "Nr.", "2026-0042", "Netto", "100,00"]);
+    expect(page.truncated).toBe(false);
+    expect((await unlimited.pageImage(pdf, 2, 150)).width).toBe(150);
+    // A4 within 250,000 pixels is about 420 wide
+    const image = await reader({ maxPixels: 250_000 }).pageImage(pdf, 1, Number.POSITIVE_INFINITY);
+    expect(image.width * image.height).toBeLessThanOrEqual(250_000);
+    expect(image.width).toBeGreaterThan(400);
+  });
+
   it("serves calls made at the same time one after the other", async () => {
     const read = reader();
     const both = source("invoice", invoice);
