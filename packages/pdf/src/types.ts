@@ -16,7 +16,7 @@ export interface PdfInfo {
   sizes: PageSize[];
 }
 
-/** A JPEG for a page that is a picture (a scan in colour or grey, a photo), a PNG for every other */
+/** A JPEG where it is clearly the smaller file (a scan, a photo, a page with a photo on it), a PNG for every other page */
 export type ImageType = "image/png" | "image/jpeg";
 
 export interface PageImage {
