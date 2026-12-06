@@ -11,9 +11,9 @@
         "vitest": "5.1.2",
       },
     },
-    "packages/auth-grundlage": {
-      "name": "@speicherstadt/auth-grundlage",
-      "version": "0.1.0",
+    "packages/auth-baseline": {
+      "name": "@speicherstadt/auth-baseline",
+      "version": "0.2.0",
       "devDependencies": {
         "@types/node": "^26.0.0",
         "better-auth": "1.7.29",
@@ -182,7 +182,7 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.1", "", {}, "sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA=="],
 
-    "@speicherstadt/auth-grundlage": ["@speicherstadt/auth-grundlage@workspace:packages/auth-grundlage"],
+    "@speicherstadt/auth-baseline": ["@speicherstadt/auth-baseline@workspace:packages/auth-baseline"],
 
     "@speicherstadt/auth-security": ["@speicherstadt/auth-security@workspace:packages/auth-security"],
 
