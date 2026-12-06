@@ -5,7 +5,7 @@ description: "Schreibt ein Issue für ein Projekt der Speicherstadt in der Glied
 
 # Issue schreiben
 
-Ein Issue ist so gebaut, dass ein Maintainer oder Agent daraus ohne Rückfrage arbeiten kann. Die Gliederung und der Rahmen stehen in docs/mitwirken.md des Projekts unter „Issues schreiben“; die Formulare in `.github/ISSUE_TEMPLATE/` fragen, falls vorhanden, dieselben Punkte in Alltagssprache ab.
+Ein Issue ist so gebaut, dass ein Maintainer oder Agent daraus ohne Rückfrage arbeiten kann. Die Gliederung und der Rahmen stehen in docs/mitwirken.md des Projekts unter „Issues schreiben“; die Formulare in `.github/ISSUE_TEMPLATE/` fragen, falls vorhanden, dieselben Punkte in Alltagssprache ab. Liegt `projekt.md` daneben, zusätzlich lesen.
 
 ## Vorgehen
 

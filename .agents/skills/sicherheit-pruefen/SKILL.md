@@ -5,7 +5,7 @@ description: "Unabhängige Sicherheitsprüfung in einem Projekt der Speicherstad
 
 # Sicherheit prüfen
 
-Ein unabhängiger Prüfer sucht Lücken, die ein Angreifer ausnutzen kann, und meldet **nur, was ein Angriffstest beweist**: ein Test, der den Angriff ausführt und auf dem geprüften Stand fehlschlägt, weil der Angriff gelingt. Ein Verdacht ohne solchen Test zählt nicht. Für Ablauf, Runden, Fixes und Merge gilt Skill `tdd-review`; dieser Skill ergänzt nur, wo und wie nach Lücken gesucht wird.
+Ein unabhängiger Prüfer sucht Lücken, die ein Angreifer ausnutzen kann, und meldet **nur, was ein Angriffstest beweist**: ein Test, der den Angriff ausführt und auf dem geprüften Stand fehlschlägt, weil der Angriff gelingt. Ein Verdacht ohne solchen Test zählt nicht. Für Ablauf, Runden, Fixes und Merge gilt Skill `tdd-review`; dieser Skill ergänzt nur, wo und wie nach Lücken gesucht wird. Liegt `projekt.md` daneben, zusätzlich lesen.
 
 ## 0. Wann und wer?
 
