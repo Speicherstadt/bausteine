@@ -17,7 +17,7 @@ const reader = createPdfReader();
 // key identifies the bytes; load is called only when the worker does not hold the document
 const source = { key: file.sha256, load: () => store.read(file.sha256) };
 
-const { pages, sizes } = await reader.info(source); // sizes in points, one per page
+const { pages, sizes } = await reader.info(source); // sizes in points, one per page up to maxPages
 const { png, width, height } = await reader.pageImage(source, 1, 1200); // page 1, 1200 px wide
 const text = await reader.pageText(source, 1); // { width, height, lines: [{ rotation, words: [{ text, x, y, width, height }] }], truncated }
 ```
