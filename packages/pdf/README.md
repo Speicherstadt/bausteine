@@ -39,6 +39,7 @@ the user:
 | `timeout`, `memory` | The job hit a limit and the worker was killed |
 | `crashed` | The worker ended or could not be started |
 | `closed` | `close()` was called before the job finished |
+| `busy` | Too many jobs wait already; the next try can succeed |
 
 Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 is a `RangeError`.
 
@@ -53,9 +54,18 @@ Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 
 | `maxPages` | 200 sizes from `info` | A document of a million pages |
 | `maxWords` | 20,000 per page | A page of nothing but words; `truncated` says so |
 | `idleMs` | 60 s | The worker ends without work and frees its memory |
+| `maxWaiting` | 100 jobs | More jobs than one worker gets through: one more than may wait is refused with `busy` |
+| `maxFailures` | 1000 jobs | A page that failed and is asked for again and again; see below |
+| `retryTimeoutMs` | 10 min | A `timeout` is tried again after this time: the machine may only have been busy |
 
 The worker keeps the last two documents open. A job that hits the memory limit in a worker that served others before
 runs once more in a new worker, with the time limit anew: `memory` means the document exceeds the limit on its own.
+
+The reader remembers jobs that failed and refuses them with the same code, before `load` and without the worker: a
+page that hit a limit would hit it again and hold up everyone for that long. `password` and `too-large` count for the
+whole document, every other code for the job (the page, for an image its width). `crashed`, `closed` and `busy` say
+nothing about the document and are not remembered. The list lives in the process of the app: after a restart each
+failure happens once more.
 
 The memory limit needs `/proc` (Linux) or `ps` on the server. Where neither answers, it does not apply and only the
 time limit ends a job.
@@ -68,12 +78,12 @@ Files that are not PDFs are refused even when they are handed in as one: MuPDF w
   worker holds the document.
 - **An upper bound for `width`** when it comes from a request, and headers for the image (`Cache-Control: private,
   no-store`, `X-Content-Type-Options: nosniff`).
-- **A memory for results and failures**: the reader keeps none. A page that hit a limit will hit it again, and how
-  long to remember that belongs with the images and texts the app keeps anyway, under its own keys and for as long as
-  it sees fit.
-- **A bound for those who wait**: jobs run one after the other in one worker, and the reader takes every job it is
-  given. A page that runs into the time limit holds up all behind it for that long. How many may wait, and how many of
-  one user, is the app's to say: it knows who asks.
+- **A memory for results**: the reader keeps no image and no text, only what failed. The same page asked for twice
+  is rendered twice.
+- **A bound per user**: jobs run one after the other in one worker, and a page that runs into the time limit holds up
+  all behind it for that long. `maxWaiting` bounds how many wait in all; how many of one user may wait is the app's to
+  say, it knows who asks.
+- **An answer to `busy`** that lets the user try again, such as status 503: it is not a fault of the document.
 - **`reader.close()`** when the app ends: it rejects what is still waiting. The worker itself does not keep the app from
   ending, only a running job does, and without the app the worker ends by itself, within a second also when the app
   was killed in the middle of a job.

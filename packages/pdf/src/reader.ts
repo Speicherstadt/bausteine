@@ -3,16 +3,17 @@
  * A worker process (worker.ts) runs MuPDF as WebAssembly and is killed when a job exceeds its time or the process its
  * memory: a file that renders forever or eats memory costs one job, not the server. One warm process, jobs one after
  * the other, hard kill, restart with the next job. A process and not a worker thread: a thread that eats memory takes
- * the server with it.
+ * the server with it. A job that failed is refused from then on (failures.ts), and only so many jobs may wait.
  */
 import type { ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createFailures, type Failures } from "./failures.ts";
 import { type ImageResult, type InfoResult, type Job, MAX_OPEN, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
 import type { PageImage, PageText, PdfInfo } from "./types.ts";
 import { residentBytes, spawnWorker, watchWorker } from "./worker-process.ts";
 
-export type PdfErrorCode = "unreadable" | "password" | "page" | "too-large" | "timeout" | "memory" | "crashed" | "closed";
+export type PdfErrorCode = "unreadable" | "password" | "page" | "too-large" | "timeout" | "memory" | "crashed" | "closed" | "busy";
 
 const MESSAGES: Record<PdfErrorCode, string> = {
   unreadable: "The PDF could not be read",
@@ -23,6 +24,7 @@ const MESSAGES: Record<PdfErrorCode, string> = {
   memory: "Reading the PDF exceeded the memory limit",
   crashed: "The PDF worker ended unexpectedly",
   closed: "The PDF reader was closed",
+  busy: "The PDF reader has too many jobs waiting",
 };
 
 /** The message never quotes the document; `code` says what to tell the user */
@@ -57,6 +59,12 @@ export interface PdfReaderOptions {
   maxPages?: number;
   /** `pageText` returns this many words per page. Default 20,000 */
   maxWords?: number;
+  /** Jobs that may wait behind the running one; one more is refused with `busy`. Default 100 */
+  maxWaiting?: number;
+  /** Failed jobs the reader remembers and refuses with the same code, the oldest is forgotten first; 0 remembers none. Default 1000 */
+  maxFailures?: number;
+  /** A job that hit the time limit is tried again after this time: the machine may only have been busy. Default 10 min */
+  retryTimeoutMs?: number;
   /** Starts the worker; default is this runtime with worker.ts of this package. An app that bundles its server names its own copy */
   workerCommand?: readonly string[];
 }
@@ -97,6 +105,9 @@ interface Running extends Pending {
 interface State {
   readonly limits: Required<Pick<PdfReaderOptions, "timeoutMs" | "idleMs" | "maxMemoryBytes" | "maxBytes" | "workerCommand">>;
   readonly queue: Pending[];
+  /** How many may wait in `queue` behind the running job */
+  readonly maxWaiting: number;
+  readonly failures: Failures;
   worker: ChildProcess | undefined;
   running: Running | undefined;
   idleTimer: NodeJS.Timeout | undefined;
@@ -130,7 +141,11 @@ function finish(state: State, job: Running, settle: (job: Running) => void): voi
   next(state);
 }
 
-const fail = (state: State, job: Running, error: Error): void => finish(state, job, (failed) => failed.reject(error));
+/** What `load` threw is not a PdfError and says nothing about the document; the rest is remembered (failures.ts) */
+function fail(state: State, job: Running, error: Error): void {
+  if (error instanceof PdfError && state.running === job) state.failures.note(job.source.key, job.job, error.code);
+  finish(state, job, (failed) => failed.reject(error));
+}
 
 /**
  * Ends the worker with the job: what it is doing cannot be stopped from outside. A worker that served others before
@@ -224,10 +239,20 @@ async function send(state: State, job: Running): Promise<void> {
   });
 }
 
+/** The next job that waits. One that failed while it waited is refused: asked for many times at once, it still runs once */
+function shift(state: State): Pending | undefined {
+  for (let pending = state.queue.shift(); pending; pending = state.queue.shift()) {
+    const known = state.failures.find(pending.source.key, pending.job);
+    if (!known) return pending;
+    pending.reject(new PdfError(known));
+  }
+  return undefined;
+}
+
 function next(state: State): void {
   if (state.running) return;
   clearTimeout(state.idleTimer);
-  const pending = state.queue.shift();
+  const pending = shift(state);
   if (!pending) {
     // Frees the memory of the last documents. An idle reader does not keep the app from ending: neither this timer nor the worker (spawnWorker)
     state.idleTimer = setTimeout(() => stop(state), state.limits.idleMs);
@@ -262,17 +287,24 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
       workerCommand: options.workerCommand ?? [process.execPath, WORKER_PATH],
     },
     queue: [],
+    maxWaiting: options.maxWaiting ?? 100,
+    failures: createFailures(options.maxFailures ?? 1000, options.retryTimeoutMs ?? 600_000),
     worker: undefined,
     running: undefined,
     idleTimer: undefined,
     nextId: 1,
     held: new Set(),
   };
-  const run = (source: PdfSource, job: Job) =>
-    new Promise<Result>((resolve, reject) => {
+  const run = (source: PdfSource, job: Job): Promise<Result> => {
+    // Both before `load` and before the worker: what is refused here costs nothing
+    const known = state.failures.find(source.key, job);
+    if (known) return Promise.reject(new PdfError(known));
+    if (state.running && state.queue.length >= state.maxWaiting) return Promise.reject(new PdfError("busy"));
+    return new Promise<Result>((resolve, reject) => {
       state.queue.push({ job, source, resolve, reject });
       next(state);
     });
+  };
   return {
     info: (source) => run(source, { op: "info", maxPages }) as Promise<PdfInfo>,
     pageImage: async (source, page, width): Promise<PageImage> => {
