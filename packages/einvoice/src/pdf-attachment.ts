@@ -1,4 +1,3 @@
-import { inflateSync } from "node:zlib";
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, type PDFContext, type PDFObject } from "pdf-lib";
 
 // Well-known invoice XML filenames in hybrid PDFs, preferred in this order
@@ -33,7 +32,7 @@ export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: s
     if (!stream || tried.has(stream)) continue;
     if (tried.size >= MAX_EMBEDDED_ATTEMPTS) break;
     tried.add(stream);
-    const bytes = embeddedBytes(stream, doc.context);
+    const bytes = await embeddedBytes(stream, doc.context);
     if (!bytes) continue;
     const xml = decodeXmlBytes(bytes);
     if (xml.trimStart().startsWith("<")) return { filename: attachment.filename, xml };
@@ -105,7 +104,48 @@ export const MAX_EMBEDDED_BYTES = 32 * 1024 * 1024;
 /** Maximum number of distinct attachments inflated before giving up */
 export const MAX_EMBEDDED_ATTEMPTS = 8;
 
-function embeddedBytes(stream: PDFRawStream, context: PDFContext): Uint8Array | null {
+function concatChunks(chunks: Uint8Array[], total: number): Uint8Array {
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/** Inflates a zlib/deflate stream using the Web Streams API (runs in browsers, Bun, and Node) with a hard byte cap */
+async function inflateCapped(compressed: Uint8Array, limit: number): Promise<Uint8Array | null> {
+  const stream = new DecompressionStream("deflate");
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  const writing = writer
+    .write(new Uint8Array(compressed))
+    .then(() => writer.close())
+    .catch(() => {});
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    return concatChunks(chunks, total);
+  } catch {
+    await reader.cancel().catch(() => {});
+    return null;
+  } finally {
+    await writing;
+  }
+}
+
+async function embeddedBytes(stream: PDFRawStream, context: PDFContext): Promise<Uint8Array | null> {
   const filter = stream.dict.lookup(PDFName.of("Filter"));
   const filters = filter instanceof PDFArray ? filter.asArray().map((f) => context.lookup(f)) : filter ? [filter] : [];
   if (filters.length === 0) return stream.contents;
@@ -120,17 +160,13 @@ function embeddedBytes(stream: PDFRawStream, context: PDFContext): Uint8Array | 
         if (total > MAX_EMBEDDED_BYTES) return null;
         chunks.push(chunk as Uint8Array);
       }
-      return Buffer.concat(chunks);
+      return concatChunks(chunks, total);
     } catch {
       // Malformed filter entry: fall back to Flate
     }
   }
-  // Flate via zlib with output cap (pdf-lib's decoder has none); predictors do not occur on XML attachments
-  try {
-    return inflateSync(stream.contents, { maxOutputLength: MAX_EMBEDDED_BYTES });
-  } catch {
-    return null;
-  }
+  // Flate via Web DecompressionStream with output cap (pdf-lib's decoder has none); predictors do not occur on XML attachments
+  return inflateCapped(stream.contents, MAX_EMBEDDED_BYTES);
 }
 
 /** Decodes UTF-8 (with or without BOM), UTF-16 with BOM, or declared encoding such as ISO-8859-1 */
