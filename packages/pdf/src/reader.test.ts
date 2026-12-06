@@ -319,6 +319,16 @@ describe("limits of the worker process", () => {
     expect(second).not.toBe(first);
   });
 
+  it("Angriff: a job that eats memory in a worker that served others before is refused after one try in a worker of its own", async () => {
+    const read = fake({ maxMemoryBytes: 256 * MIB, timeoutMs: 60_000 });
+    await read.info(source("a"));
+    const hog = counted("hog");
+    expect(await codeOf(read.info(hog.source))).toBe("memory");
+    // Sent a second time to the new worker, and not again after that
+    expect(hog.loads()).toBe(2);
+    expect((await read.info(source("a"))).pages).toBeGreaterThan(0);
+  });
+
   it("Angriff: the worker inherits nothing from the environment of the app", async () => {
     process.env.PDF_TEST_DATABASE_URL = "postgres://app:geheim@db/app";
     try {

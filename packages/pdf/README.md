@@ -53,6 +53,9 @@ Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 
 | `maxWords` | 20,000 per page | A page of nothing but words; `truncated` says so |
 | `idleMs` | 60 s | The worker ends without work and frees its memory |
 
+The worker keeps the last documents open. A job that hits the memory limit in a worker that served others before runs
+once more in a new worker: `memory` means the document exceeds the limit on its own.
+
 Files that are not PDFs are refused even when they are handed in as one: MuPDF would also open HTML, images and e-books.
 
 ### What the app adds

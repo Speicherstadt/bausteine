@@ -87,6 +87,8 @@ interface Running extends Pending {
   id: number;
   /** The worker answered "missing" and got the document again */
   resent: boolean;
+  /** The worker was started for this job: the memory it takes, it takes for this document alone */
+  alone: boolean;
   /** The worker that has the job; none while the document is still being loaded */
   sentTo: ChildProcess | undefined;
   stopWatching: () => void;
@@ -120,10 +122,21 @@ function finish(state: State, job: Running, settle: (job: Running) => void): voi
 
 const fail = (state: State, job: Running, error: Error): void => finish(state, job, (failed) => failed.reject(error));
 
-/** Ends the worker with the job: what it is doing cannot be stopped from outside */
+/**
+ * Ends the worker with the job: what it is doing cannot be stopped from outside. A worker that served others before
+ * carries their memory, so a job that exceeds the memory limit there gets one more try in a worker of its own: only a
+ * document that exceeds the limit alone is blamed for it.
+ */
 function abort(state: State, job: Running, code: PdfErrorCode): void {
   stop(state);
-  fail(state, job, new PdfError(code));
+  if (code !== "memory" || job.alone || state.running !== job) {
+    fail(state, job, new PdfError(code));
+    return;
+  }
+  job.stopWatching();
+  // No longer the worker of this job: its end must not fail the job
+  job.sentTo = undefined;
+  void send(state, job);
 }
 
 function onMessage(state: State, response: WorkerResponse): void {
@@ -189,6 +202,7 @@ async function send(state: State, job: Running): Promise<void> {
   }
   // Closed while the document was loading
   if (state.running !== job) return;
+  job.alone = state.worker === undefined;
   state.worker ??= start(state);
   const worker = state.worker;
   job.sentTo = worker;
@@ -210,7 +224,7 @@ function next(state: State): void {
     state.idleTimer.unref();
     return;
   }
-  state.running = { ...pending, id: state.nextId++, resent: false, sentTo: undefined, stopWatching: () => {} };
+  state.running = { ...pending, id: state.nextId++, resent: false, alone: false, sentTo: undefined, stopWatching: () => {} };
   void send(state, state.running);
 }
 
