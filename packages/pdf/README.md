@@ -54,8 +54,11 @@ Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 
 | `maxWords` | 20,000 per page | A page of nothing but words; `truncated` says so |
 | `idleMs` | 60 s | The worker ends without work and frees its memory |
 
-The worker keeps the last documents open. A job that hits the memory limit in a worker that served others before runs
-once more in a new worker: `memory` means the document exceeds the limit on its own.
+The worker keeps the last two documents open. A job that hits the memory limit in a worker that served others before
+runs once more in a new worker, with the time limit anew: `memory` means the document exceeds the limit on its own.
+
+The memory limit needs `/proc` (Linux) or `ps` on the server. Where neither answers, it does not apply and only the
+time limit ends a job.
 
 Files that are not PDFs are refused even when they are handed in as one: MuPDF would also open HTML, images and e-books.
 
@@ -65,8 +68,12 @@ Files that are not PDFs are refused even when they are handed in as one: MuPDF w
   worker holds the document.
 - **An upper bound for `width`** when it comes from a request, and headers for the image (`Cache-Control: private,
   no-store`, `X-Content-Type-Options: nosniff`).
-- **A memory for results and failures**: jobs run one after the other in one worker, and a file that hit a limit will
-  hit it again.
+- **A memory for results and failures**: the reader keeps none. A page that hit a limit will hit it again, and how
+  long to remember that belongs with the images and texts the app keeps anyway, under its own keys and for as long as
+  it sees fit.
+- **A bound for those who wait**: jobs run one after the other in one worker, and the reader takes every job it is
+  given. A page that runs into the time limit holds up all behind it for that long. How many may wait, and how many of
+  one user, is the app's to say: it knows who asks.
 - **`reader.close()`** when the app ends: it rejects what is still waiting. The worker itself does not keep the app from
   ending, only a running job does, and without the app the worker ends by itself, within a second also when the app
   was killed in the middle of a job.
@@ -83,6 +90,9 @@ import "@speicherstadt/pdf/worker";
 ```ts
 const reader = createPdfReader({ workerCommand: [process.execPath, "/app/pdf-worker.js"] });
 ```
+
+With Bun, `mupdf` must be installed where the worker finds it, or the worker started with `--no-install`: where no
+`node_modules` folder exists at all, Bun fetches a missing package from the registry at the moment it is imported.
 
 ## Text layer in the browser
 
@@ -106,14 +116,14 @@ box around image and layer needs the proportions of the page; the selection gets
 ```
 
 The layer is sized in container units, so it follows the box through zoom and CSS rotation without being built again.
-Text from the PDF is set as text only, never as markup. Styles go through the style object of each element, not through
-`style` attributes in markup: a Content Security Policy without `'unsafe-inline'` in `style-src` lets them pass.
+Text from the PDF is set as text only, never as markup. Styles are set one property at a time through the style object
+of each element, without `style` attributes and without `cssText`: a
+[Content Security Policy](https://www.w3.org/TR/CSP3/#directive-style-src) without `'unsafe-inline'` and
+`'unsafe-eval'` in `style-src` lets them pass.
 
 A copy reads like the page: every line ends with a line break, and lines that go on in the same row, like the cells of
 a table, are joined with a space. With forced colours (Windows contrast themes) the text stays transparent
 (`forced-color-adjust: none`); the browser would otherwise paint it over the image.
-
-`layoutLine` and `sameRow` are the arithmetic behind it, for apps that draw the layer themselves.
 
 ## Not in this package
 

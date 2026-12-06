@@ -43,10 +43,10 @@ export function alongAxis([dx, dy]: readonly [number, number]): boolean {
 }
 
 /**
- * Collects lines and their words. `origin` is the upper left corner of the page box: MuPDF reports positions in the
- * coordinates of the document, and a page whose box does not start at 0 would otherwise be shifted.
+ * Collects lines and their words. The positions are those of the page as it is displayed: MuPDF has turned it by its
+ * /Rotate and moved the corner of its box to 0/0 before (pdf_page_obj_transform_box in source/pdf/pdf-page.c).
  */
-export function collectLines(origin: { x: number; y: number }, maxWords: number): LineCollector {
+export function collectLines(maxWords: number): LineCollector {
   const lines: Line[] = [];
   let count = 0;
   let truncated = false;
@@ -59,8 +59,8 @@ export function collectLines(origin: { x: number; y: number }, maxWords: number)
       if (count < maxWords) {
         const word: Word = {
           text,
-          x: round(box.left - origin.x),
-          y: round(box.top - origin.y),
+          x: round(box.left),
+          y: round(box.top),
           width: round(box.right - box.left),
           height: round(box.bottom - box.top),
         };

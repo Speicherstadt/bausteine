@@ -121,32 +121,44 @@ function measureWithCanvas(): (text: string) => number {
   return canvasMeasure;
 }
 
+type Styles = ReadonlyArray<readonly [property: string, value: string]>;
+
+/**
+ * One property at a time through the style object. Not a `style` attribute: a Content Security Policy without
+ * 'unsafe-inline' in style-src blocks it. Not `cssText` either: it parses a declaration block, which the same directive
+ * ties to 'unsafe-eval' (CSP Level 3, 6.1.13 style-src: https://www.w3.org/TR/CSP3/#directive-style-src; browsers do
+ * not enforce that part yet).
+ */
+function setStyles(element: HTMLElement, styles: Styles): void {
+  for (const [property, value] of styles) element.style.setProperty(property, value);
+}
+
 /*
  * `font` resets what the page around would hand down (weight, style, variant, size), the properties after it what the
  * shorthand leaves: each of them would change the width the stretch was computed for.
  */
-const LAYER_STYLE = [
-  "position:absolute",
-  "inset:0",
-  "overflow:hidden",
-  "container-type:size",
-  "color:transparent",
+const LAYER_STYLE: Styles = [
+  ["position", "absolute"],
+  ["inset", "0"],
+  ["overflow", "hidden"],
+  ["container-type", "size"],
+  ["color", "transparent"],
   // Forced colours (high contrast) would paint the text over the image
-  "forced-color-adjust:none",
-  "font:400 16px/1 sans-serif",
-  "letter-spacing:normal",
-  "word-spacing:normal",
-  "text-transform:none",
-  "text-indent:0",
-  "text-align:left",
-  "user-select:text",
-  "cursor:text",
-].join(";");
+  ["forced-color-adjust", "none"],
+  ["font", "400 16px/1 sans-serif"],
+  ["letter-spacing", "normal"],
+  ["word-spacing", "normal"],
+  ["text-transform", "none"],
+  ["text-indent", "0"],
+  ["text-align", "left"],
+  ["user-select", "text"],
+  ["cursor", "text"],
+];
 
 /** Percent of the layer's width (cqw) or height (cqh) */
 const unit = (fraction: number, of: "cqw" | "cqh"): string => `${Math.round(fraction * 100_000) / 1000}${of}`;
 
-function lineStyle(layout: LineLayout): string {
+function lineStyle(layout: LineLayout): Styles {
   const turned = vertical(layout.rotation);
   // A turned line is laid out lying and rotated around its centre into the box
   const length = turned ? unit(layout.height, "cqh") : unit(layout.width, "cqw");
@@ -154,23 +166,22 @@ function lineStyle(layout: LineLayout): string {
   const centreX = unit(layout.x + layout.width / 2, "cqw");
   const centreY = unit(layout.y + layout.height / 2, "cqh");
   return [
-    "position:absolute",
-    "display:block",
-    "white-space:pre",
-    `left:calc(${centreX} - ${length} / 2)`,
-    `top:calc(${centreY} - ${thickness} / 2)`,
-    `width:${length}`,
-    `height:${thickness}`,
-    `font-size:${thickness}`,
+    ["position", "absolute"],
+    ["display", "block"],
+    ["white-space", "pre"],
+    ["left", `calc(${centreX} - ${length} / 2)`],
+    ["top", `calc(${centreY} - ${thickness} / 2)`],
+    ["width", length],
+    ["height", thickness],
+    ["font-size", thickness],
     // Only the three quarter turns by value: nothing else from the data may reach the style
-    ...(layout.rotation === 90 || layout.rotation === 180 || layout.rotation === 270 ? [`transform:rotate(${layout.rotation}deg)`] : []),
-  ].join(";");
+    ...(layout.rotation === 90 || layout.rotation === 180 || layout.rotation === 270 ? ([["transform", `rotate(${layout.rotation}deg)`]] as const) : []),
+  ];
 }
 
 /**
- * Builds the layer for one page. Text from the PDF is set as text only, never as markup. Styles go through the style
- * object, not the attribute: a Content-Security-Policy without 'unsafe-inline' for styles blocks the attribute. The layer
- * is not attached: the app appends `element` to its page box and removes it with the page.
+ * Builds the layer for one page. Text from the PDF is set as text only, never as markup; the styles go through
+ * setStyles. The layer is not attached: the app appends `element` to its page box and removes it with the page.
  *
  * A copy reads like the page: a line ends with a line break, and with a space when the next line goes on in the same
  * row. Positioned blocks alone give neither.
@@ -181,18 +192,27 @@ export function createTextLayer(page: PageText, options: TextLayerOptions = {}):
   const words = new WeakMap<object, Word>();
   const layer = doc.createElement("div");
   layer.className = TEXT_LAYER_CLASS;
-  layer.style.cssText = LAYER_STYLE;
+  setStyles(layer, LAYER_STYLE);
   const layouts = page.lines.map((line) => layoutLine(line, page, measure)).filter((layout) => layout !== null);
   layouts.forEach((layout, index) => {
     const row = doc.createElement("span");
     row.className = TEXT_LINE_CLASS;
-    row.style.cssText = lineStyle(layout);
+    setStyles(row, lineStyle(layout));
     for (const cell of layout.cells) {
       const box = doc.createElement("span");
       box.className = TEXT_WORD_CLASS;
-      box.style.cssText = `display:inline-block;width:${Math.round(cell.length * 100_000) / 1000}%;height:100%;vertical-align:top`;
+      setStyles(box, [
+        ["display", "inline-block"],
+        ["width", `${Math.round(cell.length * 100_000) / 1000}%`],
+        ["height", "100%"],
+        ["vertical-align", "top"],
+      ]);
       const text = doc.createElement("span");
-      text.style.cssText = `display:inline-block;transform-origin:0 50%;transform:scaleX(${Math.round(cell.stretch * 10_000) / 10_000})`;
+      setStyles(text, [
+        ["display", "inline-block"],
+        ["transform-origin", "0 50%"],
+        ["transform", `scaleX(${Math.round(cell.stretch * 10_000) / 10_000})`],
+      ]);
       text.textContent = cell.text;
       box.append(text);
       row.append(box);

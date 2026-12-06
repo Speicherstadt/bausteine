@@ -6,18 +6,25 @@
 import { Worker } from "node:worker_threads";
 import type * as MuPdf from "mupdf";
 import { imageWidth } from "./image-size.ts";
-import type { ImageResult, InfoResult, WorkerErrorCode, WorkerRequest, WorkerResponse } from "./protocol.ts";
+import { type ImageResult, type InfoResult, MAX_OPEN, type WorkerErrorCode, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
 import type { PageText } from "./types.ts";
 import { collectLines } from "./words.ts";
 
 type Document = MuPdf.Document;
 
-/** Documents kept open: paging through one file and switching between two does not parse them again */
-const MAX_OPEN = 2;
+// Only as the child of a reader. Loaded into an app instead, this file would load MuPDF there and end the app as soon
+// as the parent of the app goes (the watch below)
+if (!process.send) {
+  console.error("@speicherstadt/pdf/worker is the entry of the worker process: createPdfReader starts it");
+  process.exit(1);
+}
+
 /**
- * MuPDF goes by the content, not by the type it is told: it would open an HTML page, an image or an e-book as well and
- * run their parsers. So the file must start like a PDF ("%PDF-" within the first bytes, where viewers accept it), and
- * what MuPDF made of it must be a PDF.
+ * MuPDF goes by the content, not by the type it is told (do_recognize_document_stream_and_dir_content in
+ * source/fitz/document.c): it would open an HTML page, an image or an e-book as well and run their parsers. So the file
+ * must start like a PDF, and what MuPDF made of it must be a PDF. "%PDF-" may stand anywhere in the first 1024 bytes:
+ * there viewers accept it (PDF Reference 1.7, Appendix H, implementation note 13), and there MuPDF looks for it
+ * (pdf_load_version in source/pdf/pdf-xref.c).
  */
 const HEADER_WITHIN = 1024;
 
@@ -125,7 +132,7 @@ function text(doc: Document, number: number, maxWords: number): PageText {
     const [x0, y0, x1, y1] = page.getBounds();
     const structured = page.toStructuredText("");
     try {
-      const lines = collectLines({ x: x0, y: y0 }, maxWords);
+      const lines = collectLines(maxWords);
       structured.walk({
         beginLine: (_bbox, _wmode, direction) => lines.beginLine(direction),
         onChar: (char, _origin, _font, _size, quad) => lines.char(char, quad),

@@ -4,6 +4,12 @@
  */
 import type { PageSize, PageText } from "./types.ts";
 
+/**
+ * Documents the worker keeps open: paging through one file and switching between two does not parse them again. The
+ * reader counts along, so it knows without asking which ones the worker has dropped.
+ */
+export const MAX_OPEN = 2;
+
 export type Job =
   | { op: "info"; maxPages: number }
   | { op: "image"; page: number; width: number; maxPixels: number }

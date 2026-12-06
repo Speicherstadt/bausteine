@@ -12,10 +12,12 @@ const word = (text: string, x: number, y: number, width: number, height: number)
 interface FakeElement {
   tag: string;
   className: string;
-  style: { cssText: string };
+  /** What setProperty was called with */
+  styles: Record<string, string>;
+  style: { setProperty: (property: string, value: string) => void };
   textContent: string;
   children: FakeElement[];
-  /** A style attribute would be blocked by a strict Content-Security-Policy */
+  /** A style attribute would be blocked by a strict Content Security Policy */
   setAttribute: (name: string) => never;
   append: (child: FakeElement) => void;
 }
@@ -23,10 +25,17 @@ interface FakeElement {
 function fakeDocument() {
   const created: FakeElement[] = [];
   const createElement = (tag: string): FakeElement => {
+    const styles: Record<string, string> = {};
     const element: FakeElement = {
       tag,
       className: "",
-      style: { cssText: "" },
+      styles,
+      // Nothing but setProperty: an assignment to cssText would go unnoticed here, the test on the source catches it
+      style: {
+        setProperty: (property, value) => {
+          styles[property] = value;
+        },
+      },
       textContent: "",
       children: [],
       setAttribute: (name) => {
@@ -143,36 +152,32 @@ describe("createTextLayer", () => {
   it("builds one block per line and one cell per word, sized in units of the layer", () => {
     const { root } = build(page);
     expect(root).toMatchObject({ tag: "div", className: TEXT_LAYER_CLASS });
-    expect(root.style.cssText).toContain("container-type:size");
-    expect(root.style.cssText).toContain("color:transparent");
     // Windows high contrast would otherwise paint the words over the image
-    expect(root.style.cssText).toContain("forced-color-adjust:none");
+    expect(root.styles).toMatchObject({ "container-type": "size", color: "transparent", "forced-color-adjust": "none" });
     expect(root.children.map((line) => [line.tag, line.className])).toEqual([
       ["span", TEXT_LINE_CLASS],
       ["span", TEXT_LINE_CLASS],
     ]);
     const [first, second] = root.children;
     // Line 60 to 132 pt of 600 wide, 100 to 110 pt of 800 high: centre at 16 % and 13.125 %
-    expect(first?.style.cssText).toContain("left:calc(16cqw - 12cqw / 2)");
-    expect(first?.style.cssText).toContain("top:calc(13.125cqh - 1.25cqh / 2)");
-    expect(first?.style.cssText).toContain("width:12cqw;height:1.25cqh;font-size:1.25cqh");
-    expect(first?.style.cssText).not.toContain("rotate");
+    expect(first?.styles).toMatchObject({ left: "calc(16cqw - 12cqw / 2)", top: "calc(13.125cqh - 1.25cqh / 2)" });
+    expect(first?.styles).toMatchObject({ width: "12cqw", height: "1.25cqh", "font-size": "1.25cqh" });
+    expect(first?.styles.transform).toBeUndefined();
     expect(first?.children.map((cell) => [cell.tag, cell.className])).toEqual([
       ["span", TEXT_WORD_CLASS],
       ["span", TEXT_WORD_CLASS],
       ["br", ""],
     ]);
-    expect(first?.children[0]?.style.cssText).toContain("width:50%");
+    expect(first?.children[0]?.styles.width).toBe("50%");
     // A turned line lies along the height of the page and is rotated around its centre
-    expect(second?.style.cssText).toContain("width:5cqh;height:1.667cqw;font-size:1.667cqw");
-    expect(second?.style.cssText).toContain("transform:rotate(90deg)");
+    expect(second?.styles).toMatchObject({ width: "5cqh", height: "1.667cqw", "font-size": "1.667cqw", transform: "rotate(90deg)" });
   });
 
   it("separates the words with a space and stretches each to its cell", () => {
     const { root } = build(page);
     const texts = root.children.map((line) => line.children.filter((cell) => cell.className === TEXT_WORD_CLASS).map((cell) => cell.children[0]?.textContent));
     expect(texts).toEqual([["Summe ", "119,00"], ["Rand"]]);
-    expect(root.children[0]?.children[0]?.children[0]?.style.cssText).toContain("scaleX(1.2)");
+    expect(root.children[0]?.children[0]?.children[0]?.styles.transform).toBe("scaleX(1.2)");
   });
 
   it("ends a line with a line break and joins the cells of a row with a space, so copied text reads like the page", () => {
@@ -209,21 +214,23 @@ describe("createTextLayer", () => {
     const { root, created } = build({ ...PAGE, truncated: false, lines: [{ rotation: 0, words: [word(hostile, 10, 10, 100, 10)] }] });
     expect(root.children[0]?.children[0]?.children[0]?.textContent).toBe(hostile);
     expect([...new Set(created.map((element) => element.tag))]).toEqual(["div", "span", "br"]);
-    for (const element of created) expect(element.style.cssText).not.toContain("alert");
+    for (const element of created) expect(Object.values(element.styles).join(" ")).not.toContain("alert");
     expect(readFileSync(new URL("./text-layer.ts", import.meta.url), "utf8")).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
   });
 
-  it("sets no style attribute, which a Content-Security-Policy without 'unsafe-inline' would block", () => {
-    // The fake element throws on setAttribute; the styles arrive through the style object
+  it("sets every style as a single property: no style attribute and no declaration block, which a Content Security Policy can block", () => {
+    // The fake element throws on setAttribute and knows nothing but setProperty
     const { root } = build(page);
-    expect(root.children[0]?.children[0]?.style.cssText).toContain("display:inline-block");
-    expect(readFileSync(new URL("./text-layer.ts", import.meta.url), "utf8")).not.toContain("setAttribute");
+    expect(root.children[0]?.children[0]?.styles.display).toBe("inline-block");
+    // Without the comments, which name both
+    const code = readFileSync(new URL("./text-layer.ts", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+    expect(code).not.toMatch(/setAttribute|cssText/);
   });
 
   it("Angriff: a rotation that is no quarter turn does not reach the styles", () => {
     const rotation = "0deg);background:url(//example.org/" as unknown as 0;
     const { root } = build({ ...PAGE, truncated: false, lines: [{ rotation, words: [word("x", 10, 10, 10, 10)] }] });
-    expect(root.children[0]?.style.cssText).not.toMatch(/rotate|url|example/);
+    expect(Object.values(root.children[0]?.styles ?? {}).join(" ")).not.toMatch(/rotate|url|example/);
   });
 
   it("Angriff: sizes from the PDF that are no numbers do not reach the styles", () => {

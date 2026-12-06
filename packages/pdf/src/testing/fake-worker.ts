@@ -10,6 +10,8 @@ const eaten: Buffer[] = [];
 function answer(request: WorkerRequest): WorkerResponse {
   if (request.key === "lost") return { id: request.id, ok: false, code: "missing" };
   if (request.key === "strange") return { id: request.id, ok: false, code: "<b>from the document</b>" as "unreadable" };
+  // Whether the document came with the request
+  if (request.key.startsWith("sent?")) return { id: request.id, ok: true, result: { pages: request.pdf === undefined ? 0 : 1, sizes: [] } };
   if (request.op !== "text") return { id: request.id, ok: true, result: { pages: process.pid, sizes: [] } };
   // The names of the environment as words: a test sees what the process inherited
   const words = Object.keys(process.env).map((text) => ({ text, x: 0, y: 0, width: 1, height: 1 }));
@@ -32,6 +34,11 @@ process.on("message", (message) => {
     eaten.push(Buffer.alloc(150 * MIB, 1));
     setTimeout(() => process.send?.(answer(request)), 300);
     return;
+  }
+  // Prints as MuPDF warns about a broken file, quoting from it
+  if (request.key === "loud") {
+    process.stdout.write("geheim-4711 on stdout\n");
+    process.stderr.write("geheim-4711 on stderr\n");
   }
   // Grows and still answers: the reader finds the memory above the limit when the answer is there
   if (request.key === "bloat") eaten.push(Buffer.alloc(400 * MIB, 1));

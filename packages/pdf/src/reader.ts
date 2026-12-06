@@ -8,7 +8,7 @@
 import type { ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ImageResult, InfoResult, Job, WorkerRequest, WorkerResponse } from "./protocol.ts";
+import { type ImageResult, type InfoResult, type Job, MAX_OPEN, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
 import type { PageImage, PageText, PdfInfo } from "./types.ts";
 import { residentBytes, spawnWorker, watchWorker } from "./worker-process.ts";
 
@@ -101,8 +101,18 @@ interface State {
   running: Running | undefined;
   idleTimer: NodeJS.Timeout | undefined;
   nextId: number;
-  /** Documents the worker presumably holds; its answer "missing" corrects a wrong guess */
+  /** Documents the worker presumably holds, the one used last at the end; its answer "missing" corrects a wrong guess */
   held: Set<string>;
+}
+
+/** The worker has the document now and has dropped the oldest ones for it (MAX_OPEN) */
+function hold(state: State, key: string): void {
+  state.held.delete(key);
+  state.held.add(key);
+  for (const oldest of state.held) {
+    if (state.held.size <= MAX_OPEN) break;
+    state.held.delete(oldest);
+  }
 }
 
 function stop(state: State): void {
@@ -160,7 +170,7 @@ function onMessage(state: State, response: WorkerResponse): void {
  */
 function succeed(state: State, job: Running, result: Result): void {
   const worker = job.sentTo;
-  state.held.add(job.source.key);
+  hold(state, job.source.key);
   job.stopWatching();
   job.sentTo = undefined;
   void residentBytes(worker?.pid).then((bytes) => {
