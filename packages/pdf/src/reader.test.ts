@@ -28,6 +28,39 @@ function jpegSize(bytes: Uint8Array): [number, number] {
   throw new Error("no frame header");
 }
 
+/** The page as the worker renders it, written as PNG by MuPDF itself: what the image of the reader is measured against */
+function pngOf(bytes: Uint8Array, width: number): Uint8Array {
+  const doc = mupdf.Document.openDocument(bytes, "application/pdf");
+  try {
+    const page = doc.loadPage(0);
+    const [x0, , x1] = page.getBounds();
+    const scale = width / (x1 - x0);
+    return page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true).asPNG();
+  } finally {
+    doc.destroy();
+  }
+}
+
+const WORDS =
+  "Rechnung Betrag Leistung Kunde Vertrag Haftung Zahlung Frist Lieferung und der die das von mit bei nach Absatz Satz Nummer gilt nicht wenn soweit 14 30 2026 19 % EUR";
+
+/** A page filled with text from a fixed seed, no line like another. textPdf sets 11 pt: on a page larger than A4 by 11 / 8 that is 8 pt on A4 */
+function smallPrint(): Uint8Array {
+  const words = WORDS.split(" ");
+  let seed = 2155;
+  const word = (): string => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return words[(seed >>> 16) % words.length] ?? "und";
+  };
+  const [width, height] = [Math.round((595 * 11) / 8), Math.round((842 * 11) / 8)];
+  const line = (): string => {
+    let text = "";
+    while (text.length < (width - 100) / 5.3) text += `${word()} `;
+    return text.trim();
+  };
+  return textPdf([{ box: [0, 0, width, height], lines: Array.from({ length: Math.floor((height - 100) / 14) }, line) }]);
+}
+
 const invoice = textPdf([{ lines: ["Rechnung Nr. 2026-0042", "Netto 100,00"] }, { lines: ["Seite 2"], box: [0, 0, 300, 400] }]);
 
 describe("reading a PDF", () => {
@@ -75,6 +108,27 @@ describe("reading a PDF", () => {
     // The upper quarter is white, and so is the first row: the rows of the bitmap are read as long as they are
     const image = await reader().pageImage(source("picture below", scanPdf("colour", 0.75)), 1, 240);
     expect(image.type).toBe("image/jpeg");
+  });
+
+  it("keeps a page full of small print a PNG: its JPEG would be the larger file, and not exact", async () => {
+    const page = smallPrint();
+    const image = await reader().pageImage(source("small print", page), 1, 600);
+    expect(image.type).toBe("image/png");
+    expect(image.bytes.length).toBeLessThanOrEqual(pngOf(page, 600).length);
+  });
+
+  it("makes a page half covered by a picture a JPEG: it is less than half the size of the PNG", async () => {
+    const page = scanPdf("colour", 0.5);
+    const image = await reader().pageImage(source("half picture", page), 1, 240);
+    expect(image.type).toBe("image/jpeg");
+    expect(image.bytes.length * 2).toBeLessThanOrEqual(pngOf(page, 240).length);
+  });
+
+  it("renders a picture with more pixels a side than a JPEG holds as PNG", async () => {
+    // 2 × 14400 pt in 10 pixels of width are 72000 pixels of height
+    const image = await reader().pageImage(source("strip", scanPdf("colour", 1, [0, 0, 2, 14400])), 1, 10);
+    expect(image.type).toBe("image/png");
+    expect(image.height).toBeGreaterThan(65500);
   });
 
   it("gives the words of a line with their place on the page", async () => {

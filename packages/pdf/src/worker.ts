@@ -5,7 +5,7 @@
  */
 import { Worker } from "node:worker_threads";
 import type * as MuPdf from "mupdf";
-import { imageType, JPEG_QUALITY } from "./image-format.ts";
+import { encodeImage, JPEG_QUALITY } from "./image-format.ts";
 import { imageWidth } from "./image-size.ts";
 import { type ImageResult, type InfoResult, MAX_OPEN, type WorkerErrorCode, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
 import type { PageText } from "./types.ts";
@@ -123,10 +123,9 @@ function image(mupdf: typeof MuPdf, doc: Document, number: number, width: number
     const scale = pixels / (x1 - x0);
     const pixmap = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
     try {
-      const [pixels, stride, components] = [pixmap.getPixels(), pixmap.getStride(), pixmap.getNumberOfComponents()];
       const size = { width: pixmap.getWidth(), height: pixmap.getHeight() };
-      const type = imageType({ pixels, stride, components, ...size });
-      const bytes = type === "image/jpeg" ? pixmap.asJPEG(JPEG_QUALITY, false) : pixmap.asPNG();
+      const bitmap = { pixels: pixmap.getPixels(), stride: pixmap.getStride(), components: pixmap.getNumberOfComponents(), ...size };
+      const { bytes, type } = encodeImage(bitmap, { png: () => pixmap.asPNG(), jpeg: () => pixmap.asJPEG(JPEG_QUALITY, false) });
       return { bytes: Buffer.from(bytes).toString("base64"), type, ...size };
     } finally {
       pixmap.destroy();

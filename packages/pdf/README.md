@@ -27,10 +27,13 @@ own rotation. A line is what MuPDF reads as one line; table cells next to each o
 diagonally (a watermark across the page) is left out: its box would cover the lines beneath it. A scan has no lines: OCR
 is the app's.
 
-The image of a page is a PNG, or a JPEG when the page is a picture (a scan in colour or grey, a photo): `type` says
-which, as `image/png` or `image/jpeg`. A PNG of such a page measured four to ten times the size of the JPEG. The reader
-tells them apart by the pixels: where more than a third differ from their neighbour, the page is a picture. A scan in
-black and white stays a PNG. The same page can be a JPEG in one width and a PNG in another: keep `type` with each image.
+The image of a page is a PNG, or a JPEG where that is clearly the smaller file (a scan, a photo, a page with a photo on
+it): `type` says which, as `image/png` or `image/jpeg`. A PNG is exact, so the JPEG is taken only when the PNG has at
+least twice its size; of a scan it measured two to ten times the size, of a page of text it is the smaller file. To tell,
+the reader writes both and compares them. It writes one alone where the pixels settle it: where more than two thirds
+differ from their left neighbour the page is a picture and becomes a JPEG, where at most an eighth do it is text and
+stays a PNG. A picture with more than 65,500 pixels a side is a PNG, a JPEG does not hold it. The same page can be a JPEG
+in one width and a PNG in another: keep `type` with each image.
 
 A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
 the user:
