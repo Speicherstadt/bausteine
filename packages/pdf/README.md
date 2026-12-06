@@ -57,7 +57,8 @@ Files that are not PDFs are refused even when they are handed in as one: MuPDF w
 
 ### What the app adds
 
-- **Rights before `load`**: the reader does not know who asks.
+- **Rights before the call**, not inside `load`: the reader does not know who asks, and `load` does not run while the
+  worker holds the document.
 - **An upper bound for `width`** when it comes from a request, and headers for the image (`Cache-Control: private,
   no-store`, `X-Content-Type-Options: nosniff`).
 - **A memory for results and failures**: jobs run one after the other in one worker, and a file that hit a limit will
