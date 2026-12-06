@@ -36,6 +36,9 @@ const open = new Map<string, Document>();
 process.on("message", (request) => {
   void answer(request as WorkerRequest);
 });
+// Without the app nobody waits for an answer. This also ends a worker whose app was gone before the watch below was up:
+// the page the app had sent arrives all the same, and the watch would take the process that adopted this one for the app
+process.on("disconnect", () => process.exit());
 
 // The limits are the reader's: when the app is killed or crashes in the middle of a job, nobody is left to end this
 // process, and a page that never finishes would go on for ever. MuPDF blocks this thread, so a second one watches
