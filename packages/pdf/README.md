@@ -112,8 +112,12 @@ box around image and layer needs the proportions of the page; the selection gets
 ```css
 .page { position: relative; aspect-ratio: 595 / 842; } /* width / height of the page */
 .page img { display: block; width: 100%; height: 100%; }
-.pdf-text-layer ::selection { color: transparent; background: color-mix(in srgb, Highlight 40%, transparent); }
+.pdf-text-layer ::selection { color: transparent; background: rgb(0 0 255 / 0.25); }
 ```
+
+The selection is translucent so the text of the image shows through, and a fixed blue as in pdf.js
+(`web/text_layer_builder.css`): the system colour `Highlight` is so pale on macOS that nothing of it is left at that
+strength.
 
 The layer is sized in container units, so it follows the box through zoom and CSS rotation without being built again.
 Text from the PDF is set as text only, never as markup. Styles are set one property at a time through the style object
