@@ -21,8 +21,8 @@ export function spawnWorker(command: readonly string[]): ChildProcess {
     cwd: "/",
   });
   // The worker alone never keeps the app from ending; a job does, by the timers that watch it (watchWorker). Without
-  // the app the channel is gone and the worker ends by itself. Node counts the channel apart from the process, Bun
-  // counts both as one and has no unref on the channel
+  // the app the channel is gone and the worker ends by itself (in a job, which blocks it: worker.ts). Node counts the
+  // channel apart from the process, Bun counts both as one and has no unref on the channel
   worker.unref();
   (worker.channel as { unref?: () => void } | null | undefined)?.unref?.();
   return worker;

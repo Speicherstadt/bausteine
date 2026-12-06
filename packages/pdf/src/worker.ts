@@ -3,6 +3,7 @@
  * WebAssembly, so a broken or hostile file cannot reach the memory of the app; the process around it gives the time
  * and memory limits that WebAssembly alone does not (reader.ts kills it).
  */
+import { Worker } from "node:worker_threads";
 import type * as MuPdf from "mupdf";
 import { imageWidth } from "./image-size.ts";
 import type { ImageResult, InfoResult, WorkerErrorCode, WorkerRequest, WorkerResponse } from "./protocol.ts";
@@ -28,6 +29,11 @@ const open = new Map<string, Document>();
 process.on("message", (request) => {
   void answer(request as WorkerRequest);
 });
+
+// The limits are the reader's: when the app is killed or crashes in the middle of a job, nobody is left to end this
+// process, and a page that never finishes would go on for ever. MuPDF blocks this thread, so a second one watches
+// for the parent to change, which it does when the app is gone
+new Worker('const app = process.ppid; setInterval(() => process.ppid === app || process.kill(process.pid, "SIGKILL"), 1000);', { eval: true }).unref();
 
 const failure = (code: WorkerErrorCode): Error => Object.assign(new Error(code), { code });
 
