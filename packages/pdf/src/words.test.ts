@@ -55,6 +55,35 @@ describe("collectLines", () => {
     expect(lines[1]?.words[0]?.y).toBe(68);
   });
 
+  it("leaves out a diagonal line: boxed along the axes, a watermark would lie over the lines beneath it", () => {
+    const lines = collectLines({ x: 0, y: 0 }, 100);
+    lines.beginLine([1, 0]);
+    for (const [column, char] of [..."Summe"].entries()) lines.char(char, glyph(100 + column * 6, 300));
+    lines.endLine();
+    // „ENTWURF“ from the lower left to the upper right across the page
+    lines.beginLine([Math.SQRT1_2, -Math.SQRT1_2]);
+    for (const [step, char] of [..."ENTWURF"].entries()) lines.char(char, glyph(100 + step * 60, 600 - step * 60));
+    lines.endLine();
+    lines.beginLine([1, 0]);
+    for (const [column, char] of [..."119,00"].entries()) lines.char(char, glyph(100 + column * 6, 314));
+    lines.endLine();
+    expect(lines.result().lines.map((line) => line.words.map((word) => word.text))).toEqual([["Summe"], ["119,00"]]);
+  });
+
+  it("keeps the line of a skewed scan and of a stamp that is a little off the axis", () => {
+    const lines = collectLines({ x: 0, y: 0 }, 100);
+    for (const direction of [
+      [0.998, 0.06],
+      [0.966, -0.259],
+      [0.259, 0.966],
+    ] as const) {
+      lines.beginLine(direction);
+      lines.char("a", glyph(100, 50));
+      lines.endLine();
+    }
+    expect(lines.result().lines.map((line) => line.rotation)).toEqual([0, 0, 90]);
+  });
+
   it("measures from the corner of the page box, not of the document", () => {
     const { lines } = collect("Ort", { origin: { x: 40, y: 15 } });
     expect(lines[0]?.words[0]).toMatchObject({ x: 60, y: 25 });

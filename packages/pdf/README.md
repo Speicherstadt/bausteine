@@ -23,8 +23,9 @@ const text = await reader.pageText(source, 1); // { width, height, lines: [{ rot
 ```
 
 Pages count from 1. All lengths are PDF points from the top-left corner of the page as it is displayed, after the page's
-own rotation. A line is what MuPDF reads as one line; table cells next to each other are separate lines. A scan has no
-lines: OCR is the app's.
+own rotation. A line is what MuPDF reads as one line; table cells next to each other are separate lines. A line that runs
+diagonally (a watermark across the page) is left out: its box would cover the lines beneath it. A scan has no lines: OCR
+is the app's.
 
 A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
 the user:

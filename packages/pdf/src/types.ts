@@ -35,7 +35,7 @@ export interface Word {
 /** Clockwise angle of the writing direction: 0 reads left to right, 90 top to bottom */
 export type LineRotation = 0 | 90 | 180 | 270;
 
-/** Words on one line in reading order; table cells next to each other are separate lines */
+/** Words on one line in reading order; table cells next to each other are separate lines. A diagonal line (a watermark) is left out */
 export interface Line {
   rotation: LineRotation;
   words: Word[];

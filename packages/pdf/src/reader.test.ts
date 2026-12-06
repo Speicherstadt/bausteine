@@ -423,16 +423,21 @@ describe("limits of the worker process", () => {
   });
 
   it("keeps the app alive for a job but not while it is idle, and the worker ends with the app", async () => {
-    const pidFile = join(mkdtempSync(join(tmpdir(), "pdf-idle-")), "pid");
-    const started = Date.now();
-    const { stdout } = await promisify(execFile)(process.execPath, [IDLE_APP, pidFile], { timeout: 25_000 });
-    // The second read came after an idle moment and was still waited for
-    expect(stdout.trim().split("\n")).toEqual(["1", "1"]);
-    // The app did not wait for the idle time of the reader (60 s) to pass
-    expect(Date.now() - started).toBeLessThan(20_000);
-    const worker = Number(readFileSync(pidFile, "utf8"));
-    expect(worker).toBeGreaterThan(0);
-    await expect.poll(() => runs(worker), { timeout: 10_000 }).toBe(false);
+    const folder = mkdtempSync(join(tmpdir(), "pdf-idle-"));
+    try {
+      const pidFile = join(folder, "pid");
+      const started = Date.now();
+      const { stdout } = await promisify(execFile)(process.execPath, [IDLE_APP, pidFile], { timeout: 25_000 });
+      // The second read came after an idle moment and was still waited for
+      expect(stdout.trim().split("\n")).toEqual(["1", "1"]);
+      // The app did not wait for the idle time of the reader (60 s) to pass
+      expect(Date.now() - started).toBeLessThan(20_000);
+      const worker = Number(readFileSync(pidFile, "utf8"));
+      expect(worker).toBeGreaterThan(0);
+      await expect.poll(() => runs(worker), { timeout: 10_000 }).toBe(false);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   }, 40_000);
 
   it("Angriff: a worker in a page that never finishes does not outlive an app that was killed", async () => {

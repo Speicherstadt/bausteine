@@ -30,6 +30,18 @@ export function lineRotation([dx, dy]: readonly [number, number]): LineRotation 
   return ((((quarter % 4) + 4) % 4) * 90) as LineRotation;
 }
 
+/** So many degrees off a quarter turn a line is still placed along it: a skewed scan, a stamp a little askew */
+const MAX_SKEW = 20;
+
+/**
+ * Whether a line runs close enough to an axis to be boxed along it. A diagonal one (a watermark across the page) is
+ * left out: its box would cover the lines beneath it, and nobody could mark them.
+ */
+export function alongAxis([dx, dy]: readonly [number, number]): boolean {
+  const degrees = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return Math.abs(degrees - Math.round(degrees / 90) * 90) <= MAX_SKEW;
+}
+
 /**
  * Collects lines and their words. `origin` is the upper left corner of the page box: MuPDF reports positions in the
  * coordinates of the document, and a page whose box does not start at 0 would otherwise be shifted.
@@ -62,7 +74,7 @@ export function collectLines(origin: { x: number; y: number }, maxWords: number)
 
   return {
     beginLine: (direction) => {
-      line = { rotation: lineRotation(direction), words: [] };
+      line = alongAxis(direction) ? { rotation: lineRotation(direction), words: [] } : undefined;
     },
     char: (char, quad) => {
       if (char.trim() === "") return endWord();
