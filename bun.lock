@@ -22,9 +22,9 @@
         "better-auth": "^1.7.14",
       },
     },
-    "packages/auth-sicherheit": {
-      "name": "@speicherstadt/auth-sicherheit",
-      "version": "0.1.0",
+    "packages/auth-security": {
+      "name": "@speicherstadt/auth-security",
+      "version": "0.2.0",
       "devDependencies": {
         "@types/node": "^26.0.0",
       },
@@ -184,7 +184,7 @@
 
     "@speicherstadt/auth-grundlage": ["@speicherstadt/auth-grundlage@workspace:packages/auth-grundlage"],
 
-    "@speicherstadt/auth-sicherheit": ["@speicherstadt/auth-sicherheit@workspace:packages/auth-sicherheit"],
+    "@speicherstadt/auth-security": ["@speicherstadt/auth-security@workspace:packages/auth-security"],
 
     "@speicherstadt/erechnung": ["@speicherstadt/erechnung@workspace:packages/erechnung"],
 
