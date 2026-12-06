@@ -223,10 +223,19 @@ async function send(state: State, job: Running): Promise<void> {
   job.sentTo = worker;
   job.stopWatching = watchWorker(worker, state.limits, (code) => abort(state, job, code));
   const request: WorkerRequest = { ...job.job, id: job.id, key: job.source.key, pdf };
-  worker.send(request, (error) => {
-    // The worker ended in this moment
-    if (error && state.running === job && job.sentTo === worker) abort(state, job, "crashed");
-  });
+  const lost = (): void => {
+    if (state.running === job && job.sentTo === worker) abort(state, job, "crashed");
+  };
+  try {
+    // An error here: the worker ended in this moment
+    worker.send(request, (error) => {
+      if (error) lost();
+    });
+  } catch {
+    // Thrown instead: JSON cannot carry the request (a page number that is a BigInt), or the worker could not be started
+    // and has no channel. Uncaught, the job would hold up all behind it until the time limit and end as `timeout`
+    lost();
+  }
 }
 
 function next(state: State): void {
