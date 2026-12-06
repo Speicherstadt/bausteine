@@ -198,6 +198,25 @@ describe("limits of the worker process", () => {
     }
   }, 30_000);
 
+  it("Angriff: a worker that was still starting when the app was killed does not begin the page that never finishes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pdf-killed-"));
+    const pidFile = join(dir, "pid");
+    let worker = 0;
+    try {
+      // The app kills itself in the moment it has started the worker and sent the page
+      const app = spawn(process.execPath, [KILLED_APP, pidFile, "at once"], { stdio: "ignore" });
+      const signal = await new Promise((resolve) => app.on("exit", (_code, by) => resolve(by)));
+      expect(signal).toBe("SIGKILL");
+      await expect.poll(() => existsSync(pidFile) && Number(readFileSync(pidFile, "utf8")), { timeout: 10_000 }).toBeGreaterThan(0);
+      worker = Number(readFileSync(pidFile, "utf8"));
+      // The page arrives all the same, and the parent the worker finds is no longer the app
+      await expect.poll(() => runs(worker), { timeout: 5000 }).toBe(false);
+    } finally {
+      if (worker > 0 && runs(worker)) process.kill(worker, "SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("refuses to run without the channel of a reader: loaded into an app it would end the app when the parent of the app goes", async () => {
     await expect(promisify(execFile)(process.execPath, [WORKER], { timeout: 25_000 })).rejects.toMatchObject({ code: 1, stdout: "" });
   });
