@@ -5,5 +5,5 @@
   "uebernehmen": "https://github.com/Speicherstadt/bausteine/blob/main/docs/mitwirken.md#etwas-übernehmen",
   "konventionen": "AGENTS.md, Arbeitsweise",
   "heikel": ["^packages/gobd-kern/src/", "^packages/erechnung/src/(cii|ubl|zugferd|codelisten|pdf-anhang)\\.ts$"],
-  "sicherheit": ["^packages/auth-sicherheit/src/", "^packages/auth-grundlage/src/", "^packages/mail/src/"]
+  "sicherheit": ["^packages/auth-security/src/", "^packages/auth-grundlage/src/", "^packages/mail/src/"]
 }

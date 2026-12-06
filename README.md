@@ -47,7 +47,7 @@ TypeScript für Bun und Bundler wie Vite.
 
 | Paket | Inhalt |
 |---|---|
-| 🛡️ [`auth-sicherheit`](packages/auth-sicherheit) | Client-Adresse hinter vertrauten Proxys, Schutz vor Anfragen fremder Seiten (CSRF), API-Tokens, Einrichtungscode |
+| 🛡️ [`auth-security`](packages/auth-security) | Client-Adresse hinter vertrauten Proxys, Schutz vor Anfragen fremder Seiten (CSRF), API-Tokens, Einrichtungscode |
 | 🔐 [`auth-grundlage`](packages/auth-grundlage) | Mindestwerte für Better Auth: Rate-Limits, Passwortlänge, gesperrte Kontopfade, keine Tokens der Anbieter, OIDC-Konto aus Issuer und `sub` |
 | ✉️ [`mail`](packages/mail) | SMTP und IMAP mit TLS-Pflicht, SMTP-Zugang aus einer URL, gezieltes Löschen per IMAP, RFC 2047 und Base64 |
 | 🧾 [`erechnung`](packages/erechnung) | E-Rechnung nach EN 16931: XRechnung und Factur-X als CII, UBL, ZUGFeRD im PDF einbetten, eingehende E-Rechnungen lesen |
@@ -77,7 +77,7 @@ Jedes Paket hat eigene Releases. Die URL der aktuellen Version steht unter
 [Releases](https://github.com/Speicherstadt/bausteine/releases), etwa:
 
 ```bash
-bun add https://github.com/Speicherstadt/bausteine/releases/download/auth-sicherheit-v0.1.3/auth-sicherheit.tgz
+bun add https://github.com/Speicherstadt/bausteine/releases/download/auth-security-v0.2.1/auth-security.tgz
 ```
 
 `bun.lock` hält den Hash der Datei fest, ein späteres Release ändert also nichts an deiner App, bis du die URL
@@ -86,7 +86,7 @@ umstellst. Die Pakete enthalten TypeScript-Quellen und werden von Bun oder vom B
 **Ein Paket zusammen mit einer App ändern:** dieses Repo neben die App klonen und das Paket von dort einbinden.
 
 ```bash
-bun add file:../bausteine/packages/auth-sicherheit
+bun add file:../bausteine/packages/auth-security
 ```
 
 Zuerst den Pull Request hier mergen, dann in der App die URL des neuen Releases eintragen.
