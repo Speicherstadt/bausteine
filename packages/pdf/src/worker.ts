@@ -42,8 +42,10 @@ process.on("disconnect", () => process.exit());
 
 // The limits are the reader's: when the app is killed or crashes in the middle of a job, nobody is left to end this
 // process, and a page that never finishes would go on for ever. MuPDF blocks this thread, so a second one watches
-// for the parent to change, which it does when the app is gone
-new Worker('const app = process.ppid; setInterval(() => process.ppid === app || process.kill(process.pid, "SIGKILL"), 1000);', { eval: true }).unref();
+// for the parent to change, which it does when the app is gone. The parent is read here and not in the thread, which
+// starts later: was the app gone before this line, the channel is closed and "disconnect" above ends the process
+// before MuPDF has loaded
+new Worker(`setInterval(() => process.ppid === ${process.ppid} || process.kill(process.pid, "SIGKILL"), 1000);`, { eval: true }).unref();
 
 const failure = (code: WorkerErrorCode): Error => Object.assign(new Error(code), { code });
 
