@@ -10,6 +10,7 @@ import type { PdfReaderOptions } from "./reader.ts";
 import { textPdf } from "./testing/pdf.ts";
 import { closingReaders, codeOf, counted, FAKE_WORKER, MIB, runs, source } from "./testing/readers.ts";
 
+const ENV_APP = fileURLToPath(new URL("./testing/env-app.ts", import.meta.url));
 const IDLE_APP = fileURLToPath(new URL("./testing/idle-app.ts", import.meta.url));
 const KILLED_APP = fileURLToPath(new URL("./testing/killed-app.ts", import.meta.url));
 const LOUD_APP = fileURLToPath(new URL("./testing/loud-app.ts", import.meta.url));
@@ -81,6 +82,21 @@ describe("limits of the worker process", () => {
       expect(names.filter((name) => !["PATH", "PWD", "OLDPWD", "SHLVL", "_", "NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE"].includes(name))).toEqual([]);
     } finally {
       delete process.env.PDF_TEST_DATABASE_URL;
+    }
+  });
+
+  it("Angriff: the keys in the .env of the directory the app runs in do not reach the worker", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pdf-app-"));
+    try {
+      writeFileSync(join(dir, ".env"), "PDF_TEST_API_KEY=geheim\n");
+      const { stdout } = await promisify(execFile)(process.execPath, [ENV_APP], { cwd: dir, timeout: 25_000 });
+      const names = JSON.parse(stdout) as { app: string[]; worker: string[] };
+      // Bun reads .env from the directory it is started in: that is how the app got the key, and a worker started there would too
+      expect(names.app).toContain("PDF_TEST_API_KEY");
+      expect(names.worker).toContain("PATH");
+      expect(names.worker).not.toContain("PDF_TEST_API_KEY");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
