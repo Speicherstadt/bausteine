@@ -1,7 +1,8 @@
 # Plan: Pakete herauslösen
 
-Grundlage: Bestandsaufnahme vom 04.12.2026 über alle Repos der Speicherstadt. Die Vorlage ist die App, deren Umsetzung
-am weitesten ist. Das ist nicht immer Haben. „(prüfen)“ heißt: aus der Bestandsaufnahme, im Code noch nicht nachgesehen.
+Grundlage: Bestandsaufnahme vom 04.12.2026 (ergänzt am 05.12.2026 über alle 9 öffentlichen TS-Repos) der Speicherstadt.
+Die Vorlage ist die App, deren Umsetzung am weitesten ist. Das ist nicht immer Haben. „(prüfen)“ heißt: aus der
+Bestandsaufnahme, im Code noch nicht nachgesehen.
 
 ## Vorgehen je Paket
 
@@ -19,12 +20,17 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 |---|---|---|---|---|---|---|
 | 1 | `auth-sicherheit` | Client-IP hinter vertrauten Proxys, CSRF, API-Tokens, Einrichtungscode | haben (CSRF, Code, Tokens), belegt (Client-IP) | im Paket | haben (Speicherstadt/haben#2530) | belegt, soll, schreibzeug, kennwort, steuerzentrale, kontext, entech-erp |
 | 2 | `auth-grundlage` | better-auth mit Mindestwerten: Rate-Regeln, IP aus `auth-sicherheit`, Passwort 12–128, `update-user` gesperrt, keine Tokens der Anbieter, Konto aus `[issuer, sub]` | haben, belegt | im Paket | haben (Speicherstadt/haben#2534) | soll zuerst (kein Rate-Limit, kein 2FA), dann die übrigen 7 mit better-auth |
-| 3 | `mail` | SMTP mit TLS-Pflicht, IMAP, RFC 2047, Base64 | belegt (TLS-Pflicht), haben (IMAP-Eingang) | im Paket | haben (Speicherstadt/haben#2534) | soll zuerst (kein TLS erzwungen), dann belegt (IMAP ohne STARTTLS-Pflicht), steuerzentrale (eigener Client, nur `kodierung`) |
-| 4 | `betrieb` | Health mit DB-Ping, Migrations-Runner, Backup (`VACUUM INTO`), Logger mit Schwärzen | soll (Runner mit Schutz der Fremdschlüssel), haben und kennwort (Health), Logger (prüfen, welche 3 Repos) | offen | – | steuerzentrale zuerst (Runner ohne Schutz der Fremdschlüssel), dann alle TS-Apps; Vertrag zum Manifest der Steuerzentrale |
-| 5 | `webhooks` | Signatur mit Zeitstempel, Schutz vor Zielen im eigenen Netz, Wiederholen | steuerzentrale (Stripe-Muster) | offen | – | belegt zuerst (HMAC ohne Zeitstempel, prüft keine internen Ziele), dann abgeholt |
+| 3 | `mail` | SMTP mit TLS-Pflicht, IMAP, RFC 2047, Base64; später ggf. DNS-Pinning für nutzerkonfigurierte Server (aus `webhooks`/`kontext`) und OAuth2/XOAUTH2, sobald eine zweite App es neben `belegt` braucht | belegt (TLS-Pflicht), haben (IMAP-Eingang) | im Paket | haben (Speicherstadt/haben#2534) | soll zuerst (kein TLS erzwungen), dann belegt (IMAP ohne STARTTLS-Pflicht), kontext (`server/external/smtp.ts`), abgeholt (`src/server/smtp.ts`, `mail.ts`), steuerzentrale (eigener Client, nur `kodierung`) |
+| 4 | `betrieb` | Health mit DB-Ping, Migrations-Runner, Backup (`VACUUM INTO`), Logger mit Schwärzen, TLS-Prüfung `X25519MLKEM768` (#13); ggf. statische SPA-Auslieferung ohne Framework (Path-Traversal-Schutz, `immutable`/`no-cache`) | soll (Runner mit Schutz der Fremdschlüssel, URL-Logger), haben und kennwort (Health), kennwort (JSON-Logger mit Feld-Schwärzen, `static-files.ts`), haben (`console`-Logger), schreibzeug/soll (`web.ts`) | offen | – | steuerzentrale zuerst (Runner ohne Schutz der Fremdschlüssel), dann alle TS-Apps; Vertrag zum Manifest der Steuerzentrale |
+| 5 | `webhooks` | Signatur mit Zeitstempel, SSRF-sicherer `fetch` mit DNS-Pinning und IPv6-Prüfung (einzeln nutzbar, auch für nicht-Webhook-Ziele), Wiederholen | steuerzentrale (Stripe-Muster, `oeffentlich.ts`), kontext (`internet-host.ts`, `private-address.ts`) | offen | – | belegt zuerst (HMAC ohne Zeitstempel, prüft keine internen Ziele), dann abgeholt; SSRF-Pinning auch für kontext (`server/smime/net.ts` löst noch ohne Pinning auf) |
 | 6 | `erechnung` | EN 16931: Modell, CII, UBL, ZUGFeRD einbetten, eingehende lesen | haben (`packages/erechnung`, mit Historie übernommen) | im Paket | haben (Speicherstadt/haben#2534) | entech-erp (noch Release von Haben, 0.1.0); schreibzeug (alte Kopie), belegt (liest selbst) |
-| 7 | `gobd-kern` | Dateispeicher, Prüfwert, Beschreibungsstandard, SQL-Vorlage, Sperren, Verfahrensdoku; später Hash-Kette für SQLite, RFC 3161 aus belegt | haben (`packages/gobd-kern`, mit Historie übernommen), belegt (RFC 3161) | im Paket | haben (Speicherstadt/haben#2534) | belegt (noch Release von Haben, 0.2.1), entech-erp (0.3.0); soll (Kopie) |
+| 7 | `gobd-kern` | Dateispeicher, Prüfwert, Beschreibungsstandard, SQL-Vorlage, Sperren, Verfahrensdoku; später Hash-Kette für SQLite inkl. kanonischem JSON, RFC 3161 aus belegt (erneuerbar, #14) | haben (`packages/gobd-kern`, mit Historie übernommen), belegt (RFC 3161), soll (`audit/hash.ts`), kennwort (`audit/store.ts`) | im Paket | haben (Speicherstadt/haben#2534) | belegt (noch Release von Haben, 0.2.1), entech-erp (0.3.0); soll (Kopie von `pruefwert.ts`), kennwort (Audit-Kette) |
 | 8 | `mcp` | Endpunkt auf dem SDK v2 (2026-07-28 und 2025-11-25 bis 2024-10-07 ohne Sitzung), Origin exakt, JSON statt Stream, Werkzeuge ohne interne Fehlermeldungen | SDK v2 statt eigener Kerne (Speicherstadt/bausteine#16); haben (Test gegen den SDK-Client), soll (2026-07-28) | im Paket | – | belegt zuerst (nur bis 2025-06-18, kein Origin), dann haben und haben-at, soll (eigene Kerne), abgeholt, kontext, schreibzeug (SDK v1, `elicitInput` geht in 2026-07-28 über MRTR); stellwerk ist Rust |
+| 9 | `geheim` | Symmetrische Verschlüsselung von Geheimnissen in der DB (AES-256-GCM mit Version, AAD aus Zweck/Spalte, Schlüssel-ID für Rotation, Start-Prüfwert); optional Dateischlüssel mit Modus `0600` | steuerzentrale (`modules/geheim/verschluesseln.ts`, `db/schluessel.ts`), abgeholt/schreibzeug (Dateischlüssel) | offen | – | haben, belegt, kontext, abgeholt zuerst (alle ohne AAD und Rotation), dann soll (AAD ohne Rotation) und steuerzentrale |
+| 10 | `zip` | Sicheres ZIP-Lesen und -Schreiben nach PKWARE APPNOTE: Schutz vor Zip-Bomb (Einträge, Byte-Budget, Kompressionsverhältnis), Zip-Slip, doppelten Namen, CRC-32; ohne ZIP64 und Verschlüsselung | kennwort (`packages/core/src/import/zip.ts`, Lesen ohne Abhängigkeit), kontext (`src/lib/zip.ts`, Stored-Writer), schreibzeug/soll (Chunk-Budget) | offen | – | kennwort, schreibzeug, soll, belegt, haben, kontext |
+| 11 | `webpush` | Web Push nach RFC 8030, `aes128gcm`-Verschlüsselung (RFC 8291/8188), VAPID (RFC 8292) und strikte Push-Host-Allowlist gegen SSRF (inkl. Port- und Userinfo-Prüfung) | soll (`erinnerungen/webpush.ts`), kontext (`push/webpush.ts`), kennwort (`notifications/push.ts`, Host-Prüfung) | offen | – | kontext zuerst (erlaubt ganz `googleapis.com`, prüft Port/Userinfo nicht), dann soll und kennwort |
+| 12 | `http-sicherheit` | Sicherheits-Header und CSP auf reinem `Headers`/`Response`: App- und API-CSP, `Permissions-Policy`, `X-Frame-Options`, `Cache-Control: private, no-store`, Download-Härtung (`sandbox`, `nosniff`, MIME-Whitelist) | kennwort (`packages/core/src/headers/security-headers.ts`), haben (`server/security-headers.ts`), kontext (`server/headers.ts`, `hardenDownload`) | offen | – | kennwort, haben, kontext, schreibzeug; verzweigt (falls umgestellt) |
+| 13 | `csv` | RFC-4180-Leser mit Zeichensatz- (UTF-16/UTF-8/Windows-1252) und Trennzeichen-Erkennung; Excel-DE-Schreiber (UTF-8-BOM, Semikolon, CRLF) mit OWASP-Schutz gegen CSV-Formula-Injection | kennwort/soll/kontext (Lesen), haben/soll (Schreiben mit Formelschutz, negative Zahlen ausgenommen) | offen | – | haben, soll, kennwort, kontext, schreibzeug |
 
 „Eingebaut“ heißt: die App nimmt das Paket aus bausteine. 6 und 7 stammen vom Stand von Haben `main` am 05.12.2026 (`63291b0a`). Haben hat beide Pakete und ihre Releases gelöscht; Änderungen daran kommen nur noch hier. Die alten Releases von Haben bleiben stehen, bis belegt und entech-erp umgestellt sind.
 
@@ -36,6 +42,7 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 | `oidc-kontext` | Erst wenn SSO über Kontext kommt (`steuerzentrale/docs/plan.md:228`) | – | alle Apps |
 | `solid-ui` | Zwei APIs zusammenführen; Solid 2 ist noch RC | kennwort | steuerzentrale, soll, abgeholt |
 | `pq-schutz` (Speicherstadt/bausteine#5) | Erst, wenn eine zweite App Ende-zu-Ende oder mit öffentlichem Schlüssel verschlüsselt; die übrigen verschlüsseln symmetrisch (AES-256), das ist schon quantensicher (Einordnung im Issue). Offen dafür: TLS mit `X25519MLKEM768` je App (`betrieb`), erneuerbare Zeitstempel in `gobd-kern` | kennwort (`packages/crypto`, Stand `e6e0af06`: X-Wing = X25519 + ML-KEM-768); Labels `kennwort/…` als Parameter herauslösen, Format beibehalten | – (kennwort hat es schon) |
+| `der` | Eigenes Mini-Paket für X.690-DER-Codierung/-Decodierung oder Teil von `gobd-kern`, sobald RFC 3161 dort einzieht? | belegt (`zeitstempel/der.ts`), kontext (`smime/der.ts`), steuerzentrale (`agent/beitritt/der.ts`) | belegt, kontext, steuerzentrale |
 
 ## Nicht hier
 
@@ -43,6 +50,7 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 - Login-Oberfläche, Rollen, DB-Schema, React-UI, DATEV, OCR: zu verschieden.
 - Design-Tokens: nur mit Umbenennen, `--accent` bedeutet je Repo etwas anderes.
 - Rust-Repos (fixpunkt, stellwerk) und verzweigt; abgeholt hat keine Anmeldung.
+- Zu klein oder zu app-spezifisch: TOTP (~40 Zeilen, höchstens Helfer in `auth-sicherheit`), QR-SVG auf `uqr` (~15 Zeilen), In-Memory-SSE-Hubs (eigenes Rechtemodell je App), PST-Import (`belegt`: `pst-extractor` → `.eml`, `kontext`: `readpst`-CLI → `.eml`/`.vcf`/`.ics`), XML-Helfer (ELSTER, DAV, KeePass, OOXML zu verschieden).
 
 ## Vor dem Teilen klären
 
