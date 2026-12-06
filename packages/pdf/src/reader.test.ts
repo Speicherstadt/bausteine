@@ -131,6 +131,12 @@ describe("reading a PDF", () => {
     expect(image.height).toBeGreaterThan(65500);
   });
 
+  it("renders it as PNG too where the picture takes half of the page: there both files would be written, and the JPEG would fail", async () => {
+    const image = await reader().pageImage(source("half strip", scanPdf("colour", 0.5, [0, 0, 2, 14400])), 1, 10);
+    expect(image.type).toBe("image/png");
+    expect(image.height).toBeGreaterThan(65500);
+  });
+
   it("gives the words of a line with their place on the page", async () => {
     const page = await reader().pageText(source("invoice", invoice), 1);
     expect(page).toMatchObject({ width: 595, height: 842, truncated: false });

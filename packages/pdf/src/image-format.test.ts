@@ -75,6 +75,9 @@ describe("PNG or JPEG for a page image", () => {
     expect(encode(bitmap(65501, 1, noise))).toMatchObject(PNG);
     expect(encode(bitmap(2, 65500, noise))).toMatchObject(JPEG);
     expect(encode(bitmap(2, 65501, noise))).toMatchObject(PNG);
+    // Half of the pixels differ, where both files are written: the JPEG is not, writing it would fail
+    expect(encode(bitmap(65501, 1, (x) => Math.floor(x / 2)))).toMatchObject(PNG);
+    expect(encode(bitmap(3, 65501, (x) => (x < 2 ? 0 : 1)))).toMatchObject(PNG);
   });
 
   it("sees a difference in one colour channel alone", () => {
