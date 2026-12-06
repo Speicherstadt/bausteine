@@ -1,57 +1,57 @@
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { ImapFlow } from "imapflow";
 import { afterEach, describe, expect, it } from "vitest";
-import { gezieltMoeglich, imapOptionen } from "./imap.ts";
+import { imapOptions, supportsTargeted } from "./imap.ts";
 
-describe("IMAP-Optionen", () => {
-  it("verlangt STARTTLS auf 143 und setzt es auf 993 nicht", () => {
-    expect(imapOptionen({ host: "h", port: 143, sicherheit: "starttls" })).toMatchObject({ secure: false, doSTARTTLS: true });
-    expect(imapOptionen({ host: "h", port: 993, sicherheit: "tls" })).not.toHaveProperty("doSTARTTLS");
-    expect(imapOptionen({ host: "h", port: 143, sicherheit: "keine" })).toMatchObject({ secure: false, doSTARTTLS: false });
-    expect(imapOptionen({ host: "h", port: 993, sicherheit: "tls", benutzer: "u", accessToken: "t" }).auth).toEqual({ user: "u", accessToken: "t" });
+describe("IMAP options", () => {
+  it("requires STARTTLS on 143 and omits it on 993", () => {
+    expect(imapOptions({ host: "h", port: 143, security: "starttls" })).toMatchObject({ secure: false, doSTARTTLS: true });
+    expect(imapOptions({ host: "h", port: 993, security: "tls" })).not.toHaveProperty("doSTARTTLS");
+    expect(imapOptions({ host: "h", port: 143, security: "none" })).toMatchObject({ secure: false, doSTARTTLS: false });
+    expect(imapOptions({ host: "h", port: 993, security: "tls", user: "u", accessToken: "t" }).auth).toEqual({ user: "u", accessToken: "t" });
   });
 
-  it("löscht und verschiebt nur, wenn der Server es für eine einzelne Mail kann", () => {
-    expect(gezieltMoeglich(new Set(["UIDPLUS"]), "loeschen")).toBe(true);
-    expect(gezieltMoeglich(new Set(["MOVE"]), "loeschen")).toBe(false);
-    expect(gezieltMoeglich(new Map([["MOVE", true]]), "verschieben")).toBe(true);
-    expect(gezieltMoeglich(new Set(), "verschieben")).toBe(false);
+  it("deletes and moves only when the server can target a single message", () => {
+    expect(supportsTargeted(new Set(["UIDPLUS"]), "delete")).toBe(true);
+    expect(supportsTargeted(new Set(["MOVE"]), "delete")).toBe(false);
+    expect(supportsTargeted(new Map([["MOVE", true]]), "move")).toBe(true);
+    expect(supportsTargeted(new Set(), "move")).toBe(false);
   });
 });
 
-describe("Anmeldung gegen einen IMAP-Server ohne STARTTLS", () => {
+describe("Sign-in against an IMAP server without STARTTLS", () => {
   let server: Server | undefined;
-  afterEach(() => new Promise<void>((fertig) => (server ? server.close(() => fertig()) : fertig())));
+  afterEach(() => new Promise<void>((done) => (server ? server.close(() => done()) : done())));
 
-  /** Bietet kein STARTTLS an, wie nach einem Eingriff auf dem Netzweg; merkt sich jede Zeile des Clients */
-  async function ohneStarttls() {
-    const zeilen: string[] = [];
+  /** Does not advertise STARTTLS, as after a network downgrade; records every client line */
+  async function withoutStarttls() {
+    const lines: string[] = [];
     server = createServer((socket) => {
-      socket.write("* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] bereit\r\n");
-      socket.on("data", (daten) => {
-        for (const zeile of daten.toString().split("\r\n").filter(Boolean)) {
-          zeilen.push(zeile);
-          const [tag, befehl] = zeile.split(" ");
-          if (befehl?.toUpperCase() === "CAPABILITY") socket.write(`* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n${tag} OK fertig\r\n`);
-          else socket.write(`${tag} NO nein\r\n`);
+      socket.write("* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n");
+      socket.on("data", (data) => {
+        for (const line of data.toString().split("\r\n").filter(Boolean)) {
+          lines.push(line);
+          const [tag, command] = line.split(" ");
+          if (command?.toUpperCase() === "CAPABILITY") socket.write(`* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n${tag} OK done\r\n`);
+          else socket.write(`${tag} NO nope\r\n`);
         }
       });
       socket.on("error", () => {});
     });
-    await new Promise<void>((fertig) => server!.listen(0, "127.0.0.1", fertig));
-    return { port: (server.address() as AddressInfo).port, zeilen };
+    await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done));
+    return { port: (server.address() as AddressInfo).port, lines };
   }
 
-  const anmeldung = (zeilen: string[]) => zeilen.filter((z) => /\b(LOGIN|AUTHENTICATE)\b/i.test(z));
+  const authCommands = (lines: string[]) => lines.filter((line) => /\b(LOGIN|AUTHENTICATE)\b/i.test(line));
 
-  it("Angriff: gestrichenes STARTTLS, das Passwort geht nicht im Klartext raus", async () => {
-    const { port, zeilen } = await ohneStarttls();
-    const zugang = { host: "127.0.0.1", port, sicherheit: "starttls" as const, benutzer: "u", passwort: "geheim" };
-    await expect(new ImapFlow(imapOptionen(zugang, { verbindenMs: 2000 })).connect()).rejects.toThrow();
-    expect(anmeldung(zeilen)).toEqual([]);
-    // Gegenprobe: imapflow ohne doSTARTTLS meldet sich im Klartext an
-    const offen = new ImapFlow({ host: "127.0.0.1", port, secure: false, auth: { user: "u", pass: "geheim" }, logger: false });
-    await offen.connect().catch(() => {});
-    expect(anmeldung(zeilen).length).toBeGreaterThan(0);
+  it("Angriff: stripped STARTTLS does not send the password in plaintext", async () => {
+    const { port, lines } = await withoutStarttls();
+    const access = { host: "127.0.0.1", port, security: "starttls" as const, user: "u", password: "secret" };
+    await expect(new ImapFlow(imapOptions(access, { connectMs: 2000 })).connect()).rejects.toThrow();
+    expect(authCommands(lines)).toEqual([]);
+    // Control check: imapflow without doSTARTTLS authenticates in plaintext
+    const plain = new ImapFlow({ host: "127.0.0.1", port, secure: false, auth: { user: "u", pass: "secret" }, logger: false });
+    await plain.connect().catch(() => {});
+    expect(authCommands(lines).length).toBeGreaterThan(0);
   });
 });
