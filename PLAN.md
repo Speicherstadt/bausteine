@@ -1,8 +1,8 @@
 # Plan: Pakete herauslösen
 
-Grundlage: Bestandsaufnahme vom 04.12.2026 (ergänzt am 05.12.2026 über alle 9 öffentlichen TS-Repos) der Speicherstadt.
-Die Vorlage ist die App, deren Umsetzung am weitesten ist. Das ist nicht immer Haben. „(prüfen)“ heißt: aus der
-Bestandsaufnahme, im Code noch nicht nachgesehen.
+Grundlage: Bestandsaufnahme vom 04.12.2026 über alle Repos der Speicherstadt (ergänzt am 05.12.2026). Die Vorlage ist
+die App, deren Umsetzung am weitesten ist. Das ist nicht immer Haben. „(prüfen)“ heißt: aus der Bestandsaufnahme, im
+Code noch nicht nachgesehen.
 
 ## Vorgehen je Paket
 
