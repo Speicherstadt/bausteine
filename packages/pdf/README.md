@@ -37,7 +37,7 @@ the user:
 | `too-large` | More bytes than `maxBytes` |
 | `timeout`, `memory` | The job hit a limit and the worker was killed |
 | `crashed` | The worker ended or could not be started |
-| `closed` | `close()` was called while the job was waiting |
+| `closed` | `close()` was called before the job finished |
 
 Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 is a `RangeError`.
 
