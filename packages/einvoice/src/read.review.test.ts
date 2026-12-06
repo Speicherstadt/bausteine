@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EInvoiceParseError, parseEInvoiceXml } from "./lesen.ts";
-import { readEInvoice } from "./lesen-pdf.ts";
+import { EInvoiceParseError, parseEInvoiceXml } from "./read.ts";
+import { readEInvoice } from "./read-pdf.ts";
 
 const ubl = (sellerName: string, issueDate = "2026-10-01") => `<?xml version="1.0" encoding="UTF-8"?>
 <Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
@@ -23,15 +23,15 @@ const ubl = (sellerName: string, issueDate = "2026-10-01") => `<?xml version="1.
 </Invoice>`;
 
 describe("parseEInvoiceXml (Review)", () => {
-  it("weist ein Kalenderdatum zurück, das es nicht gibt (30.02.)", () => {
+  it("rejects a non-existent calendar date (Feb 30)", () => {
     expect(() => parseEInvoiceXml(ubl("Lieferant GmbH", "2026-02-30"))).toThrow(EInvoiceParseError);
   });
 });
 
 describe("readEInvoice (Review)", () => {
-  it("liest eine als XML hochgeladene Datei als XML, auch wenn im Text „%PDF-“ vorkommt", async () => {
+  it("parses an XML-declared upload as XML even when its text contains '%PDF-'", async () => {
     const xml = ubl("Scan %PDF-Service GmbH");
-    const read = await readEInvoice({ bytes: Buffer.from(xml), mimeType: "application/xml", filename: "rechnung.xml" });
+    const read = await readEInvoice({ bytes: Buffer.from(xml), mimeType: "application/xml", filename: "invoice.xml" });
     expect(read?.invoice.seller.name).toBe("Scan %PDF-Service GmbH");
   });
 });

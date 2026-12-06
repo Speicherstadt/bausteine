@@ -1,12 +1,12 @@
 /*
- * Rechnungsmodell nach EN 16931, wie cii.ts und ubl.ts es schreiben (in Haben baut es toEInvoiceData in @haben/dokumente):
- * nur die Felder, die Haben füllt. Die Namen sind die der UBL-Elemente (EN 16931-3-2), Attribute stehen als „Element@Attribut“;
- * so lässt sich ubl.ts ohne Zuordnungstabelle schreiben. Beträge sind fertig formatierte Zahlen ("1234.56").
+ * EN 16931 invoice model written by cii.ts and ubl.ts (built by toEInvoiceData in Haben's @haben/dokumente):
+ * only the fields populated by Haben. Keys use UBL element names (EN 16931-3-2), attributes use "Element@Attribute",
+ * allowing ubl.ts to serialize without a mapping table. Amounts are pre-formatted decimal strings ("1234.56").
  */
 
 export interface Address {
   "cbc:StreetName": string;
-  /** Zweite Zeile der Anschrift (BT-36, BT-51, BT-76), nur wenn es einen Adresszusatz gibt */
+  /** Second address line (BT-36, BT-51, BT-76), only if an additional street line exists */
   "cbc:AdditionalStreetName"?: string;
   "cbc:CityName": string;
   "cbc:PostalZone": string;
@@ -18,7 +18,7 @@ export interface TaxScheme {
 }
 
 export interface TaxCategory {
-  /** Steuerkategorie nach UNTDID 5305 (BT-151, BT-118, BT-95) */
+  /** Tax category per UNTDID 5305 (BT-151, BT-118, BT-95) */
   "cbc:ID": string;
   "cbc:Percent"?: string;
   "cbc:TaxExemptionReasonCode"?: string;
@@ -28,7 +28,7 @@ export interface TaxCategory {
 
 export interface PartyIdentification {
   "cbc:ID": string;
-  /** SEPA: Gläubiger-ID (BT-90), steht im CII nicht beim Verkäufer */
+  /** SEPA: creditor identifier (BT-90), placed outside seller in CII */
   "cbc:ID@schemeID"?: "SEPA";
 }
 
@@ -53,7 +53,7 @@ export interface Allowance {
   "cbc:BaseAmount@currencyID"?: string;
 }
 
-/** Abzug auf Belegebene (BG-20) mit Steuerkategorie */
+/** Document-level allowance (BG-20) with tax category */
 export interface DocumentAllowance extends Allowance {
   "cac:TaxCategory": TaxCategory;
 }
@@ -89,7 +89,7 @@ export interface TaxTotal {
 }
 
 export interface PaymentMeans {
-  /** UNTDID 4461: 58 SEPA-Überweisung, 59 SEPA-Lastschrift, 1 nicht festgelegt */
+  /** UNTDID 4461: 58 SEPA credit transfer, 59 SEPA direct debit, 1 instrument not defined */
   "cbc:PaymentMeansCode": string;
   "cbc:PaymentID"?: string;
   "cac:PayeeFinancialAccount"?: { "cbc:ID": string; "cbc:Name": string; "cac:FinancialInstitutionBranch"?: { "cbc:ID": string } };
@@ -98,16 +98,16 @@ export interface PaymentMeans {
 
 export interface Delivery {
   "cbc:ActualDeliveryDate"?: string;
-  /** BG-15 Lieferanschrift */
+  /** BG-15 delivery address */
   "cac:DeliveryLocation"?: { "cac:Address": Address };
-  /** BT-70 Name des Empfängers der Lieferung */
+  /** BT-70 deliver-to party name */
   "cac:DeliveryParty"?: { "cac:PartyName": { "cbc:Name": string } };
 }
 
 /**
- * Rechnungsbegründende Unterlage (BG-24) mit eingebetteter Datei: Kennung (BT-122), Beschreibung (BT-123), Datei als Base64
- * (BT-125) mit MIME-Code und Dateinamen. Zulässige MIME-Codes nach EN 16931-1, Abschnitt „Binary Object“ (BR-CL-24):
- * application/pdf, image/png, image/jpeg, text/csv, xlsx und ods; der Dateiname ist in XRechnung je Rechnung eindeutig (BR-DE-22).
+ * Additional supporting document (BG-24) with embedded file: identifier (BT-122), description (BT-123), Base64 file
+ * (BT-125) with MIME code and filename. Allowed MIME codes per EN 16931-1, "Binary Object" (BR-CL-24):
+ * application/pdf, image/png, image/jpeg, text/csv, xlsx, and ods; filenames must be unique per invoice in XRechnung (BR-DE-22).
  */
 export interface AdditionalDocumentReference {
   "cbc:ID": string;
@@ -123,7 +123,7 @@ export interface Invoice {
   "cbc:ID": string;
   "cbc:IssueDate": string;
   "cbc:DueDate"?: string;
-  /** UNTDID 1001: 380 Rechnung, 326 Teilrechnung, 381 Gutschrift */
+  /** UNTDID 1001: 380 commercial invoice, 326 partial invoice, 381 credit note */
   "cbc:InvoiceTypeCode": string;
   "cbc:Note"?: string[];
   "cbc:DocumentCurrencyCode": string;

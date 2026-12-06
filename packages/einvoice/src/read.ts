@@ -1,20 +1,20 @@
 import { XMLParser, XMLValidator } from "fast-xml-parser";
-import { EInvoiceParseError } from "./lesen-baum.ts";
-import { parseCii } from "./lesen-cii.ts";
-import type { IncomingInvoice } from "./lesen-typen.ts";
-import { parseUbl } from "./lesen-ubl.ts";
+import { parseCii } from "./read-cii.ts";
+import { EInvoiceParseError } from "./read-tree.ts";
+import type { IncomingInvoice } from "./read-types.ts";
+import { parseUbl } from "./read-ubl.ts";
 
 /*
- * Eingehende E-Rechnungen aus XML lesen: XRechnung als CII oder UBL, das CII von ZUGFeRD 1/2 und Factur-X. Ohne Node-Module,
- * damit es auch im Browser läuft (lesen-browser.test.ts prüft das); Dateien und PDFs liest lesen-pdf.ts. Das Ergebnis enthält,
- * was eine Buchhaltung für einen Beleg braucht (Verkäufer, Nummer, Daten, Beträge je Steuersatz, Positionen), nicht alle
- * Felder der EN 16931. Beträge exakt in Cent; mehr als zwei Nachkommastellen bei Summen sind ein Fehler.
+ * Reads incoming e-invoices from XML: XRechnung as CII or UBL, plus CII from ZUGFeRD 1/2 and Factur-X. Uses no Node
+ * built-ins so it runs in browsers too (verified by read-browser.test.ts); files and PDFs are handled by read-pdf.ts.
+ * Returns the fields accounting needs for a voucher (seller, number, dates, totals per tax rate, lines), not every
+ * EN 16931 field. Amounts are exact cents; more than two decimal places on totals throw an error.
  */
 
-export { EInvoiceParseError } from "./lesen-baum.ts";
-export type * from "./lesen-typen.ts";
+export { EInvoiceParseError } from "./read-tree.ts";
+export type * from "./read-types.ts";
 
-/** Ergebnis von tryParseEInvoiceXml: die Rechnung oder die Meldung, warum sie sich nicht lesen ließ */
+/** Result of tryParseEInvoiceXml: parsed invoice or error message */
 export type EInvoiceReadResult = { ok: true; value: IncomingInvoice } | { ok: false; error: string };
 
 const parser = new XMLParser({
@@ -26,25 +26,25 @@ const parser = new XMLParser({
   ignoreDeclaration: true,
   ignorePiTags: true,
   trimValues: true,
-  // dekodiert auch numerische Zeichenreferenzen (&#252;)
+  // also decodes numeric character references (&#252;)
   htmlEntities: true,
 });
 
 /**
- * Liest eine E-Rechnung im Format CII (ZUGFeRD 1/2, Factur-X, XRechnung) oder UBL (Invoice, CreditNote).
- * EInvoiceParseError: kein XML, keine E-Rechnung, Pflichtangabe fehlt oder Betrag unlesbar.
+ * Parses an e-invoice in CII (ZUGFeRD 1/2, Factur-X, XRechnung) or UBL (Invoice, CreditNote) format.
+ * Throws EInvoiceParseError on invalid XML, unknown document type, missing required field, or invalid amount.
  */
 export function parseEInvoiceXml(xml: string): IncomingInvoice {
-  const source = xml.replace(/^﻿/, "");
+  const source = xml.replace(/^\uFEFF/, "");
   const valid = XMLValidator.validate(source);
   if (valid !== true) {
-    throw new EInvoiceParseError(`Kein gültiges XML (Zeile ${valid.err.line}): ${valid.err.msg}`);
+    throw new EInvoiceParseError(`Invalid XML (line ${valid.err.line}): ${valid.err.msg}`);
   }
   let tree: Record<string, unknown>;
   try {
     tree = parser.parse(source) as Record<string, unknown>;
   } catch (error) {
-    throw new EInvoiceParseError(`XML konnte nicht gelesen werden: ${(error as Error).message}`);
+    throw new EInvoiceParseError(`Failed to parse XML: ${(error as Error).message}`);
   }
   const rootName = Object.keys(tree).find((key) => !key.startsWith("?") && !key.startsWith("#"));
   const root = rootName ? tree[rootName] : undefined;
@@ -56,11 +56,11 @@ export function parseEInvoiceXml(xml: string): IncomingInvoice {
     case "CreditNote":
       return finish(parseUbl(root, rootName === "CreditNote"));
     default:
-      throw new EInvoiceParseError(rootName ? `Unbekanntes XML-Format <${rootName}>: keine E-Rechnung (CII oder UBL)` : "Leeres XML-Dokument");
+      throw new EInvoiceParseError(rootName ? `Unknown XML format <${rootName}>: not an e-invoice (CII or UBL)` : "Empty XML document");
   }
 }
 
-/** Wie parseEInvoiceXml, aber die Meldung eines EInvoiceParseError als Wert statt als Ausnahme */
+/** Like parseEInvoiceXml, returning an EInvoiceParseError message as a value instead of throwing */
 export function tryParseEInvoiceXml(xml: string): EInvoiceReadResult {
   try {
     return { ok: true, value: parseEInvoiceXml(xml) };
@@ -70,7 +70,7 @@ export function tryParseEInvoiceXml(xml: string): EInvoiceReadResult {
   }
 }
 
-/** Gutschriften negativ */
+/** Negates amounts on credit notes */
 function finish(invoice: IncomingInvoice): IncomingInvoice {
   if (!invoice.isCreditNote) return invoice;
   const neg = (value: number) => -value || 0;

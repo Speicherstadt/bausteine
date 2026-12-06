@@ -1,13 +1,13 @@
-import { parseEInvoiceXml } from "./lesen.ts";
-import type { IncomingInvoice } from "./lesen-typen.ts";
-import { decodeXmlBytes, extractEmbeddedXml } from "./pdf-anhang.ts";
+import { decodeXmlBytes, extractEmbeddedXml } from "./pdf-attachment.ts";
+import { parseEInvoiceXml } from "./read.ts";
+import type { IncomingInvoice } from "./read-types.ts";
 
 /*
- * Eingehende E-Rechnungen aus Dateien lesen, auch aus ZUGFeRD- und Factur-X-PDFs. Braucht node:zlib und Buffer (Bun oder
- * Node), deshalb getrennt von lesen.ts, das XML auch im Browser liest.
+ * Reads incoming e-invoices from uploaded files, including ZUGFeRD and Factur-X PDFs. Requires node:zlib and Buffer
+ * (Bun or Node), therefore separated from read.ts which also runs in browsers.
  */
 
-export { extractEmbeddedXml } from "./pdf-anhang.ts";
+export { extractEmbeddedXml } from "./pdf-attachment.ts";
 
 function looksLikePdf(bytes: Uint8Array): boolean {
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 1024));
@@ -15,9 +15,9 @@ function looksLikePdf(bytes: Uint8Array): boolean {
 }
 
 /**
- * Liest eine hochgeladene Datei als E-Rechnung.
- * null: PDF ohne eingebettete Rechnungs-XML, Bild oder sonstige Datei.
- * EInvoiceParseError: XML, das sich nicht als E-Rechnung lesen lässt.
+ * Reads an uploaded file as an e-invoice.
+ * Returns null for a PDF without embedded invoice XML, an image, or any other non-invoice file.
+ * Throws EInvoiceParseError for XML that cannot be parsed as an e-invoice.
  */
 export async function readEInvoice(file: {
   bytes: Uint8Array;
@@ -25,7 +25,7 @@ export async function readEInvoice(file: {
   filename: string;
 }): Promise<{ invoice: IncomingInvoice; xml: string; source: "zugferd" | "xrechnung" } | null> {
   const mime = file.mimeType.toLowerCase();
-  // Als XML angegeben: der Inhalt entscheidet nicht, sonst wäre „%PDF-“ im Text ein PDF
+  // Declared as XML: do not sniff content, otherwise "%PDF-" in text would be treated as PDF
   if (mime === "application/pdf" || (!mime.includes("xml") && looksLikePdf(file.bytes))) {
     const embedded = await extractEmbeddedXml(file.bytes);
     if (!embedded) return null;

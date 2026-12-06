@@ -17,36 +17,36 @@ import {
   text,
   textAt,
   textsAt,
-} from "./lesen-baum.ts";
-import type { IncomingBuyer, IncomingInvoice, IncomingLine, IncomingSeller, IncomingTax, PrecedingInvoice } from "./lesen-typen.ts";
+} from "./read-tree.ts";
+import type { IncomingBuyer, IncomingInvoice, IncomingLine, IncomingSeller, IncomingTax, PrecedingInvoice } from "./read-types.ts";
 
 /*
- * CII (UN/CEFACT Cross Industry Invoice) für ZUGFeRD 2, Factur-X und XRechnung CII; ZUGFeRD 1.0 (CrossIndustryDocument)
- * benennt Kopf, Handelsdaten und Positionen anders, deshalb je Stelle beide Pfade über first().
+ * CII (UN/CEFACT Cross Industry Invoice) for ZUGFeRD 2, Factur-X, and XRechnung CII; ZUGFeRD 1.0 (CrossIndustryDocument)
+ * names header, trade transaction, and line items differently, so each lookup tries both paths via first().
  */
 
-/** Liest den Wurzelknoten eines CII-Dokuments; Gutschriften noch mit den Vorzeichen aus dem XML */
+/** Parses the root node of a CII document; credit notes still carry the XML's original signs */
 export function parseCii(root: unknown): IncomingInvoice {
   const header = first(root, ["ExchangedDocument"], ["HeaderExchangedDocument"]);
   const transaction = first(root, ["SupplyChainTradeTransaction"], ["SpecifiedSupplyChainTradeTransaction"]);
-  if (!header || !transaction) throw new EInvoiceParseError("CII-Dokument ohne Kopf oder Handelsdaten");
+  if (!header || !transaction) throw new EInvoiceParseError("CII document missing header or trade transaction");
   const agreement = first(transaction, ["ApplicableHeaderTradeAgreement"], ["ApplicableSupplyChainTradeAgreement"]);
   const delivery = first(transaction, ["ApplicableHeaderTradeDelivery"], ["ApplicableSupplyChainTradeDelivery"]);
   const settlement = first(transaction, ["ApplicableHeaderTradeSettlement"], ["ApplicableSupplyChainTradeSettlement"]);
   const sums = first(settlement, ["SpecifiedTradeSettlementHeaderMonetarySummation"], ["SpecifiedTradeSettlementMonetarySummation"]);
 
   const typeCode = textAt(header, "TypeCode") ?? "380";
-  const currency = required(textAt(settlement, "InvoiceCurrencyCode"), "Währung");
+  const currency = required(textAt(settlement, "InvoiceCurrencyCode"), "currency");
   const iban = compact(textAt(settlement, "SpecifiedTradeSettlementPaymentMeans", "PayeePartyCreditorFinancialAccount", "IBANID"));
-  // Die Reihenfolge entscheidet, welchen Mangel der Fehler nennt: erst Parteien, Steuern und Positionen, dann Summen und Kopf
+  // Order determines which missing field is reported first: parties, taxes, and lines, then totals and header
   const seller = ciiSeller(one(agreement, "SellerTradeParty"), iban);
   const buyer = ciiBuyer(one(agreement, "BuyerTradeParty"));
   const taxes = ciiTaxes(settlement);
   const lines = all(transaction, "IncludedSupplyChainTradeLineItem").map(ciiLine);
 
-  const net = cents(required(textAt(sums, "TaxBasisTotalAmount"), "Nettosumme"));
+  const net = cents(required(textAt(sums, "TaxBasisTotalAmount"), "net total"));
   const taxText = amountIn(all(sums, "TaxTotalAmount"), currency);
-  const gross = cents(required(textAt(sums, "GrandTotalAmount"), "Gesamtbetrag"));
+  const gross = cents(required(textAt(sums, "GrandTotalAmount"), "gross total"));
   const dueText = textAt(sums, "DuePayableAmount");
   const deliveryDate = isoDate(textAt(delivery, "ActualDeliverySupplyChainEvent", "OccurrenceDateTime", "DateTimeString"));
   const period = one(settlement, "BillingSpecifiedPeriod");
@@ -55,8 +55,8 @@ export function parseCii(root: unknown): IncomingInvoice {
     syntax: "cii",
     typeCode,
     isCreditNote: CREDIT_NOTE_CODES.has(typeCode),
-    number: required(textAt(header, "ID"), "Rechnungsnummer"),
-    issueDate: required(isoDate(textAt(header, "IssueDateTime", "DateTimeString")), "Rechnungsdatum"),
+    number: required(textAt(header, "ID"), "invoice number"),
+    issueDate: required(isoDate(textAt(header, "IssueDateTime", "DateTimeString")), "issue date"),
     dueDate: isoDate(textAt(settlement, "SpecifiedTradePaymentTerms", "DueDateDateTime", "DateTimeString")),
     currency,
     seller,
@@ -79,25 +79,25 @@ export function parseCii(root: unknown): IncomingInvoice {
   };
 }
 
-/** Bestellnummer (BT-13) und Auftragsnummer (BT-14): IssuerAssignedID, in ZUGFeRD 1.0 ID */
+/** Purchase order (BT-13) and sales order (BT-14): IssuerAssignedID, or ID in ZUGFeRD 1.0 */
 function ciiOrderReference(agreement: unknown, document: string): string | undefined {
   return textAt(agreement, document, "IssuerAssignedID") ?? textAt(agreement, document, "ID");
 }
 
-/** Verkäufer (BG-4): USt-IdNr. (BT-31) mit schemeID VA, Steuernummer (BT-32) mit FC */
+/** Seller (BG-4): VAT ID (BT-31) with schemeID VA, tax number (BT-32) with FC */
 function ciiSeller(sellerNode: unknown, iban: string | undefined): IncomingSeller {
   const registrations = all(sellerNode, "SpecifiedTaxRegistration", "ID");
   const registration = (scheme: string) => text(registrations.find((r) => attr(r, "schemeID") === scheme));
   const address = one(sellerNode, "PostalTradeAddress");
   const electronic = one(sellerNode, "URIUniversalCommunication", "URIID");
   return {
-    name: required(textAt(sellerNode, "Name"), "Name des Verkäufers"),
-    ustId: registration("VA"),
-    steuernummer: registration("FC"),
-    strasse: textAt(address, "LineOne"),
-    plz: textAt(address, "PostcodeCode"),
-    ort: textAt(address, "CityName"),
-    land: textAt(address, "CountryID"),
+    name: required(textAt(sellerNode, "Name"), "seller name"),
+    vatId: registration("VA"),
+    taxNumber: registration("FC"),
+    street: textAt(address, "LineOne"),
+    postalCode: textAt(address, "PostcodeCode"),
+    city: textAt(address, "CityName"),
+    country: textAt(address, "CountryID"),
     email:
       textAt(sellerNode, "DefinedTradeContact", "EmailURIUniversalCommunication", "URIID") ??
       (attr(electronic, "schemeID") === "EM" ? text(electronic) : undefined),
@@ -107,7 +107,7 @@ function ciiSeller(sellerNode: unknown, iban: string | undefined): IncomingSelle
 
 function ciiBuyer(buyerNode: unknown): IncomingBuyer {
   const buyerVat = text(all(buyerNode, "SpecifiedTaxRegistration", "ID").find((r) => attr(r, "schemeID") === "VA"));
-  return { name: textAt(buyerNode, "Name"), ustId: buyerVat };
+  return { name: textAt(buyerNode, "Name"), vatId: buyerVat };
 }
 
 function ciiTaxes(settlement: unknown): IncomingTax[] {
@@ -116,8 +116,8 @@ function ciiTaxes(settlement: unknown): IncomingTax[] {
     .map((t) => ({
       rate: basisPoints(textAt(t, "RateApplicablePercent") ?? textAt(t, "ApplicablePercent")),
       category: textAt(t, "CategoryCode") ?? "S",
-      base: cents(required(textAt(t, "BasisAmount"), "Steuerbasis")),
-      tax: cents(required(textAt(t, "CalculatedAmount"), "Steuerbetrag")),
+      base: cents(required(textAt(t, "BasisAmount"), "taxable amount")),
+      tax: cents(required(textAt(t, "CalculatedAmount"), "tax amount")),
     }));
 }
 
@@ -138,7 +138,7 @@ function ciiLine(item: unknown): IncomingLine {
   };
 }
 
-/** BG-3 in CII: InvoiceReferencedDocument mit IssuerAssignedID (BT-25) und FormattedIssueDateTime (BT-26) */
+/** BG-3 in CII: InvoiceReferencedDocument with IssuerAssignedID (BT-25) and FormattedIssueDateTime (BT-26) */
 function ciiPreceding(settlement: unknown): PrecedingInvoice[] | undefined {
   return preceding(
     all(settlement, "InvoiceReferencedDocument").map((ref) => ({

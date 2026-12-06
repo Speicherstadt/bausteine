@@ -1,16 +1,16 @@
 /*
- * Kleiner XML-Baum für die E-Rechnung (CII und UBL): Elemente in fester Reihenfolge, eingerückt mit Tabs wie das
- * XML, das Haben bis #734 mit @e-invoice-eu/core erzeugt hat. Fehlende Teile (null, undefined, false) fallen weg.
+ * Minimal XML tree for e-invoices (CII and UBL): elements in fixed order, indented with tabs matching the XML Haben
+ * produced with @e-invoice-eu/core until #734. Missing parts (null, undefined, false) are omitted.
  */
 
 export interface XmlElement {
   name: string;
   attributes: Record<string, string>;
-  /** Text oder Kindelemente; ein Element ohne beides wird zu <name/> */
+  /** Text or child elements; an element with neither serializes as <name/> */
   content: string | XmlElement[];
 }
 
-/** Attribute ohne Wert fallen weg */
+/** Undefined attributes are omitted */
 type Attributes = Record<string, string | undefined>;
 
 function definedAttributes(attributes: Attributes): Record<string, string> {
@@ -19,18 +19,18 @@ function definedAttributes(attributes: Attributes): Record<string, string> {
 
 type Part = XmlElement | null | undefined | false | "";
 
-/** Element mit Kindern; ohne vorhandene Kinder leer */
+/** Element with children; empty if no children are present */
 export function el(name: string, children: Part[], attributes: Attributes = {}): XmlElement {
   return { name, attributes: definedAttributes(attributes), content: children.filter((c): c is XmlElement => Boolean(c)) };
 }
 
-/** Element mit Text; ohne Text (undefined, null, "") fällt es weg */
+/** Element with text; omitted if value is undefined, null, or "" */
 export function txt(name: string, value: string | number | null | undefined, attributes: Attributes = {}): XmlElement | null {
   if (value === undefined || value === null || value === "") return null;
   return { name, attributes: definedAttributes(attributes), content: String(value) };
 }
 
-/** Ein Element nur, wenn es Kinder hat */
+/** Emits an element only if it has at least one child */
 export function elIf(name: string, children: Part[], attributes: Attributes = {}): XmlElement | null {
   const element = el(name, children, attributes);
   return element.content.length > 0 ? element : null;
@@ -56,7 +56,7 @@ function serialize(element: XmlElement, depth: number): string {
   return `${open}>\n${children}\n${indent}</${element.name}>`;
 }
 
-/** Dokument mit XML-Deklaration, ohne Zeilenumbruch am Ende */
+/** Document with XML declaration and no trailing newline */
 export function xmlDocument(root: XmlElement): string {
   return `<?xml version="1.0" encoding="utf-8"?>\n${serialize(root, 0)}`;
 }

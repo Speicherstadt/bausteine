@@ -1,17 +1,17 @@
 /*
- * Codelisten der EN 16931 für Angaben, die aus den Stammdaten kommen: Ländercodes nach ISO 3166-1 alpha-2 mit 1A
- * (Kosovo) und XI (Nordirland), Währungen nach ISO 4217. Stand der Liste wie in @e-invoice-eu/core 3.4.3 (Schema der
- * Rechnung, codeLists), die bis #734 jede Rechnung dagegen prüfte; Quelle der Listen sind die Validierungsartefakte zu
- * EN 16931 (CEN/TC 434, ConnectingEurope/eInvoicing-EN16931). Mit einer neuen XRechnung-Fassung abgleichen.
+ * EN 16931 code lists for master data fields: ISO 3166-1 alpha-2 country codes plus 1A (Kosovo) and XI (Northern
+ * Ireland), ISO 4217 currencies. Matches @e-invoice-eu/core 3.4.3 (invoice schema, codeLists), which Haben validated
+ * against until #734; source is the EN 16931 validation artefacts (CEN/TC 434, ConnectingEurope/eInvoicing-EN16931).
+ * Re-check when updating XRechnung.
  */
 
-/** Liste als Text, durch Leerraum getrennt */
+/** Whitespace-separated list of codes */
 function codes(list: string): ReadonlySet<string> {
   return new Set(list.trim().split(/\s+/));
 }
 
-/** Ländercodes (BT-40, BT-55, BT-80) */
-export const LAENDERCODES = codes(`
+/** Country codes (BT-40, BT-55, BT-80) */
+export const COUNTRY_CODES = codes(`
 AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ
 BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM
 DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS
@@ -23,8 +23,8 @@ SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC
 VN VU WF WS YE YT ZA ZM ZW 1A XI
 `);
 
-/** Währungen (BT-5, BT-6) */
-export const WAEHRUNGSCODES = codes(`
+/** Currency codes (BT-5, BT-6) */
+export const CURRENCY_CODES = codes(`
 AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF
 CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL
 HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD
@@ -34,11 +34,11 @@ UYW UZS VED VES VND VUV WST XAF XAG XAU XBA XBB XBC XBD XCD XDR XOF XPD XPF XPT 
 `);
 
 /**
- * Einheiten (BT-130) nach UN/ECE Recommendation 20 mit Rec. 21, wie sie EN 16931 BR-CL-23 zulässt: aus dem Test der Regel
- * in EN16931-UBL-validation.xsl bzw. EN16931-CII-validation.xsl (beide gleich) der KoSIT-Konfiguration
- * xrechnung-3.0.2-validator-configuration-2026-08-31. Mit einer neuen XRechnung-Fassung abgleichen.
+ * Unit codes (BT-130) per UN/ECE Recommendation 20 with Rec. 21 as allowed by EN 16931 BR-CL-23: taken from the rule
+ * in EN16931-UBL-validation.xsl / EN16931-CII-validation.xsl (identical) of KoSIT configuration
+ * xrechnung-3.0.2-validator-configuration-2026-08-31. Re-check when updating XRechnung.
  */
-export const EINHEITENCODES = codes(`
+export const UNIT_CODES = codes(`
 10 11 13 14 15 20 21 22 23 24 25 27 28 33 34 35 37 38 40 41 56 57 58 59 60 61 74 77 80 81 85 87 89 91 1I 2A 2B 2C 2G
 2H 2I 2J 2K 2L 2M 2N 2P 2Q 2R 2U 2X 2Y 2Z 3B 3C 4C 4G 4H 4K 4L 4M 4N 4O 4P 4Q 4R 4T 4U 4W 4X 5A 5B 5E 5J A10 A11 A12
 A13 A14 A15 A16 A17 A18 A19 A2 A20 A21 A22 A23 A24 A26 A27 A28 A29 A3 A30 A31 A32 A33 A34 A35 A36 A37 A38 A39 A4 A40

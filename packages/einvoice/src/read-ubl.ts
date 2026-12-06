@@ -15,23 +15,23 @@ import {
   text,
   textAt,
   textsAt,
-} from "./lesen-baum.ts";
-import type { IncomingBuyer, IncomingInvoice, IncomingLine, IncomingSeller, IncomingTax, PrecedingInvoice } from "./lesen-typen.ts";
+} from "./read-tree.ts";
+import type { IncomingBuyer, IncomingInvoice, IncomingLine, IncomingSeller, IncomingTax, PrecedingInvoice } from "./read-types.ts";
 
-/** Liest den Wurzelknoten eines UBL-Dokuments (Invoice oder CreditNote); Gutschriften noch mit den Vorzeichen aus dem XML */
+/** Parses the root node of a UBL document (Invoice or CreditNote); credit notes still carry the XML's original signs */
 export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
   const typeCode = textAt(root, creditNote ? "CreditNoteTypeCode" : "InvoiceTypeCode") ?? (creditNote ? "381" : "380");
-  const currency = required(textAt(root, "DocumentCurrencyCode"), "Währung");
+  const currency = required(textAt(root, "DocumentCurrencyCode"), "currency");
   const paymentMeans = all(root, "PaymentMeans");
   const iban = compact(paymentMeans.map((m) => textAt(m, "PayeeFinancialAccount", "ID")).find(Boolean));
-  // Die Reihenfolge entscheidet, welchen Mangel der Fehler nennt: erst Parteien, Steuern und Positionen, dann Summen und Kopf
+  // Order determines which missing field is reported first: parties, taxes, and lines, then totals and header
   const seller = ublSeller(one(root, "AccountingSupplierParty", "Party"), iban);
   const buyer = ublBuyer(one(root, "AccountingCustomerParty", "Party"));
   const taxes = ublTaxes(root);
   const lines = all(root, creditNote ? "CreditNoteLine" : "InvoiceLine").map((line) => ublLine(line, creditNote));
 
   const totals = one(root, "LegalMonetaryTotal");
-  const gross = cents(required(textAt(totals, "TaxInclusiveAmount"), "Gesamtbetrag"));
+  const gross = cents(required(textAt(totals, "TaxInclusiveAmount"), "gross total"));
   const taxText = amountIn(
     all(root, "TaxTotal").map((t) => one(t, "TaxAmount")),
     currency,
@@ -44,8 +44,8 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
     syntax: "ubl",
     typeCode,
     isCreditNote: creditNote || CREDIT_NOTE_CODES.has(typeCode),
-    number: required(textAt(root, "ID"), "Rechnungsnummer"),
-    issueDate: required(isoDate(textAt(root, "IssueDate")), "Rechnungsdatum"),
+    number: required(textAt(root, "ID"), "invoice number"),
+    issueDate: required(isoDate(textAt(root, "IssueDate")), "issue date"),
     dueDate: isoDate(textAt(root, "DueDate") ?? paymentMeans.map((m) => textAt(m, "PaymentDueDate")).find(Boolean)),
     currency,
     seller,
@@ -56,7 +56,7 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
     serviceFrom: isoDate(textAt(period, "StartDate")) ?? deliveryDate,
     serviceTo: isoDate(textAt(period, "EndDate")) ?? deliveryDate,
     taxes,
-    net: cents(required(textAt(totals, "TaxExclusiveAmount"), "Nettosumme")),
+    net: cents(required(textAt(totals, "TaxExclusiveAmount"), "net total")),
     tax: taxText !== undefined ? cents(taxText) : taxes.reduce((sum, t) => sum + t.tax, 0),
     gross,
     duePayable: payable !== undefined ? cents(payable) : gross,
@@ -68,13 +68,13 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
   };
 }
 
-/** Bestellnummer (BT-13): UBL verlangt cbc:ID in cac:OrderReference, „NA“ steht dort für eine fehlende Bestellnummer */
+/** Purchase order reference (BT-13): UBL requires cbc:ID inside cac:OrderReference; "NA" stands for an absent order number */
 function ublBuyerOrderReference(root: unknown): string | undefined {
   const id = textAt(root, "OrderReference", "ID");
   return id === "NA" ? undefined : id;
 }
 
-/** Verkäufer (BG-4): USt-IdNr. (BT-31) im PartyTaxScheme mit TaxScheme VAT, Steuernummer (BT-32) im anderen */
+/** Seller (BG-4): VAT ID (BT-31) in PartyTaxScheme with TaxScheme VAT, tax number (BT-32) in the other */
 function ublSeller(party: unknown, iban: string | undefined): IncomingSeller {
   const taxSchemes = all(party, "PartyTaxScheme");
   const vat = taxSchemes.find((s) => textAt(s, "TaxScheme", "ID") === "VAT");
@@ -82,13 +82,13 @@ function ublSeller(party: unknown, iban: string | undefined): IncomingSeller {
   const address = one(party, "PostalAddress");
   const endpoint = one(party, "EndpointID");
   return {
-    name: required(textAt(party, "PartyLegalEntity", "RegistrationName") ?? textAt(party, "PartyName", "Name"), "Name des Verkäufers"),
-    ustId: textAt(vat, "CompanyID"),
-    steuernummer: textAt(other, "CompanyID"),
-    strasse: textAt(address, "StreetName"),
-    plz: textAt(address, "PostalZone"),
-    ort: textAt(address, "CityName"),
-    land: textAt(address, "Country", "IdentificationCode"),
+    name: required(textAt(party, "PartyLegalEntity", "RegistrationName") ?? textAt(party, "PartyName", "Name"), "seller name"),
+    vatId: textAt(vat, "CompanyID"),
+    taxNumber: textAt(other, "CompanyID"),
+    street: textAt(address, "StreetName"),
+    postalCode: textAt(address, "PostalZone"),
+    city: textAt(address, "CityName"),
+    country: textAt(address, "Country", "IdentificationCode"),
     email: textAt(party, "Contact", "ElectronicMail") ?? (attr(endpoint, "schemeID") === "EM" ? text(endpoint) : undefined),
     iban,
   };
@@ -98,7 +98,7 @@ function ublBuyer(customer: unknown): IncomingBuyer {
   const customerVat = all(customer, "PartyTaxScheme").find((s) => textAt(s, "TaxScheme", "ID") === "VAT");
   return {
     name: textAt(customer, "PartyLegalEntity", "RegistrationName") ?? textAt(customer, "PartyName", "Name"),
-    ustId: textAt(customerVat, "CompanyID"),
+    vatId: textAt(customerVat, "CompanyID"),
   };
 }
 
@@ -106,8 +106,8 @@ function ublTaxes(root: unknown): IncomingTax[] {
   return all(root, "TaxTotal", "TaxSubtotal").map((t) => ({
     rate: basisPoints(textAt(t, "TaxCategory", "Percent") ?? textAt(t, "Percent")),
     category: textAt(t, "TaxCategory", "ID") ?? "S",
-    base: cents(required(textAt(t, "TaxableAmount"), "Steuerbasis")),
-    tax: cents(required(textAt(t, "TaxAmount"), "Steuerbetrag")),
+    base: cents(required(textAt(t, "TaxableAmount"), "taxable amount")),
+    tax: cents(required(textAt(t, "TaxAmount"), "tax amount")),
   }));
 }
 
@@ -122,7 +122,7 @@ function ublLine(line: unknown, creditNote: boolean): IncomingLine {
   };
 }
 
-/** BG-3 in UBL: cac:BillingReference/cac:InvoiceDocumentReference mit cbc:ID (BT-25) und cbc:IssueDate (BT-26) */
+/** BG-3 in UBL: cac:BillingReference/cac:InvoiceDocumentReference with cbc:ID (BT-25) and cbc:IssueDate (BT-26) */
 function ublPreceding(root: unknown): PrecedingInvoice[] | undefined {
   return preceding(
     all(root, "BillingReference", "InvoiceDocumentReference").map((ref) => ({ number: textAt(ref, "ID"), issueDate: isoDate(textAt(ref, "IssueDate")) })),

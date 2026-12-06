@@ -1,8 +1,8 @@
 import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { ciiXml, embedFacturX, extractFacturXXml, type Invoice, LAENDERCODES, type Party, parseEInvoiceXml, readEInvoice, ublXml } from "./index.ts";
+import { COUNTRY_CODES, ciiXml, embedFacturX, extractFacturXXml, type Invoice, type Party, parseEInvoiceXml, readEInvoice, ublXml } from "./index.ts";
 
-/* Das Paket allein, ohne Haben: eine kleine Rechnung von Hand, wie sie eine andere App aus ihren eigenen Daten baut */
+/* Standalone package without Haben: a small hand-built invoice as another app would construct from its own data */
 
 function party(name: string, street: string): Party {
   return {
@@ -225,21 +225,21 @@ describe("Factur-X im PDF", () => {
     expect(await embedFacturX(visual, xml, "2026-11-30")).toEqual(await embedFacturX(visual, xml, "2026-11-30"));
   });
 
-  it("lehnt ein PDF ohne XMP ab; ohne Anhang liest es nichts", async () => {
+  it("rejects a PDF without XMP; returns null without attachment", async () => {
     const plain = await (await PDFDocument.create()).save();
-    await expect(embedFacturX(plain, "<x/>", "2026-11-30")).rejects.toThrow("Rechnungs-PDF ohne XMP-Metadaten");
+    await expect(embedFacturX(plain, "<x/>", "2026-11-30")).rejects.toThrow("Invoice PDF has no XMP metadata");
     expect(extractFacturXXml(plain)).toBeNull();
   });
 });
 
-describe("eigene Rechnung zurücklesen", () => {
+describe("round-trip own invoice", () => {
   const expected = {
     number: "RE-2026-0001",
     issueDate: "2026-11-30",
     currency: "EUR",
     buyerReference: "04011000-12345-34",
-    seller: { name: "Muster & Söhne GmbH", ustId: "DE123456789", strasse: "Speicherstadt 1", plz: "20457", ort: "Hamburg", land: "DE" },
-    buyer: { name: "Kunde AG", ustId: undefined },
+    seller: { name: "Muster & Söhne GmbH", vatId: "DE123456789", street: "Speicherstadt 1", postalCode: "20457", city: "Hamburg", country: "DE" },
+    buyer: { name: "Kunde AG", vatId: undefined },
     taxes: [{ rate: 1900, category: "S", base: 10000, tax: 1900 }],
     net: 10000,
     tax: 1900,
@@ -257,7 +257,7 @@ describe("eigene Rechnung zurücklesen", () => {
     expect(read!.invoice.iban).toBe("DE02120300000000202051");
   });
 
-  it("ZUGFeRD aus dem PDF", async () => {
+  it("ZUGFeRD from PDF", async () => {
     const pdf = await embedFacturX(await pdfWithXmp(), ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
     const read = await readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "rechnung.pdf" });
     expect(read).toMatchObject({ source: "zugferd", invoice: { ...expected, syntax: "cii" } });
@@ -266,7 +266,7 @@ describe("eigene Rechnung zurücklesen", () => {
   it.each([
     { name: "CII", toXml: (i: Invoice) => ciiXml(i, "xrechnung") },
     { name: "UBL", toXml: (i: Invoice) => ublXml(i) },
-  ])("Bestellnummer (BT-13) und Auftragsnummer (BT-14) in $name", ({ toXml }) => {
+  ])("purchase order (BT-13) and sales order (BT-14) in $name", ({ toXml }) => {
     const both = parseEInvoiceXml(toXml({ ...invoice, "cac:OrderReference": { "cbc:ID": "PO-4711", "cbc:SalesOrderID": "AB-99" } }));
     expect(both).toMatchObject({ buyerOrderReference: "PO-4711", sellerOrderReference: "AB-99" });
     const sellerOnly = parseEInvoiceXml(toXml({ ...invoice, "cac:OrderReference": { "cbc:ID": "NA", "cbc:SalesOrderID": "AB-99" } }));
@@ -274,7 +274,7 @@ describe("eigene Rechnung zurücklesen", () => {
     expect(sellerOnly.sellerOrderReference).toBe("AB-99");
   });
 
-  it("Gutschrift (381) mit negativen Beträgen", async () => {
+  it("credit note (381) with negative amounts", async () => {
     const xml = ublXml({ ...invoice, "cbc:InvoiceTypeCode": "381" });
     const read = await readEInvoice({ bytes: new TextEncoder().encode(xml), mimeType: "application/xml", filename: "gutschrift.xml" });
     expect(read!.invoice).toMatchObject({ typeCode: "381", isCreditNote: true, net: -10000, tax: -1900, gross: -11900, duePayable: -11900 });
@@ -282,9 +282,9 @@ describe("eigene Rechnung zurücklesen", () => {
   });
 });
 
-describe("Codelisten", () => {
-  it("kennt Ländercodes der EN 16931 samt Kosovo und Nordirland", () => {
-    expect(["DE", "1A", "XI"].every((code) => LAENDERCODES.has(code))).toBe(true);
-    expect(LAENDERCODES.has("XX")).toBe(false);
+describe("code lists", () => {
+  it("contains EN 16931 country codes including Kosovo and Northern Ireland", () => {
+    expect(["DE", "1A", "XI"].every((code) => COUNTRY_CODES.has(code))).toBe(true);
+    expect(COUNTRY_CODES.has("XX")).toBe(false);
   });
 });
