@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /*
- * @speicherstadt/erechnung/lesen läuft auch im Browser (Schreibzeug liest dort XML): lesen.ts und alles, was es relativ
- * importiert, kommt ohne Node-Module und ohne Buffer aus. Von außen nur fast-xml-parser, das selbst ohne Node läuft.
+ * @speicherstadt/einvoice/read also runs in browsers (Schreibzeug parses XML there): read.ts and every relative import
+ * it reaches must avoid Node built-ins and Buffer. The only external dependency is fast-xml-parser, which runs in browsers.
  */
 
 const IMPORT = /^\s*(?:import|export)\b[^;]*?from\s+"([^"]+)"/gm;
@@ -19,15 +19,15 @@ function importChain(file: string, seen = new Set<string>()): { files: string[];
   return { files: [...seen], external };
 }
 
-describe("lesen.ts ohne Node", () => {
-  const { files, external } = importChain("./lesen.ts");
+describe("read.ts without Node built-ins", () => {
+  const { files, external } = importChain("./read.ts");
 
-  it("folgt den Importen bis zu den Lesern von CII und UBL", () => {
-    expect(files).toEqual(expect.arrayContaining(["./lesen.ts", "./lesen-baum.ts", "./lesen-cii.ts", "./lesen-ubl.ts", "./lesen-typen.ts"]));
-    expect(files).not.toContain("./pdf-anhang.ts");
+  it("follows imports down to the CII and UBL readers", () => {
+    expect(files).toEqual(expect.arrayContaining(["./read.ts", "./read-tree.ts", "./read-cii.ts", "./read-ubl.ts", "./read-types.ts"]));
+    expect(files).not.toContain("./pdf-attachment.ts");
   });
 
-  it("importiert von außen nur fast-xml-parser und nutzt kein Buffer", () => {
+  it("imports only fast-xml-parser externally and uses no Buffer", () => {
     expect([...new Set(external)]).toEqual(["fast-xml-parser"]);
     for (const file of files) expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toMatch(/\bBuffer\b|\bprocess\./);
   });

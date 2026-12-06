@@ -29,9 +29,9 @@
         "@types/node": "^26.0.0",
       },
     },
-    "packages/erechnung": {
-      "name": "@speicherstadt/erechnung",
-      "version": "0.2.0",
+    "packages/einvoice": {
+      "name": "@speicherstadt/einvoice",
+      "version": "0.3.0",
       "dependencies": {
         "fast-xml-parser": "^5.11.2",
         "pdf-lib": "^1.17.1",
@@ -186,7 +186,7 @@
 
     "@speicherstadt/auth-security": ["@speicherstadt/auth-security@workspace:packages/auth-security"],
 
-    "@speicherstadt/erechnung": ["@speicherstadt/erechnung@workspace:packages/erechnung"],
+    "@speicherstadt/einvoice": ["@speicherstadt/einvoice@workspace:packages/einvoice"],
 
     "@speicherstadt/gobd-kern": ["@speicherstadt/gobd-kern@workspace:packages/gobd-kern"],
 

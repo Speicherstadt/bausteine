@@ -9,19 +9,19 @@ import type {
   PaymentMeans,
   TaxCategory,
   TaxSubtotal,
-} from "./modell.ts";
-import { el, elIf, txt, type XmlElement, xmlDocument } from "./xml-baum.ts";
+} from "./model.ts";
+import { el, elIf, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
 
 /*
- * CII (UN/CEFACT Cross Industry Invoice D16B) für XRechnung CII und Factur-X EN 16931, aus dem Rechnungsmodell nach
- * EN 16931 in UBL-Namen (modell.ts). Reihenfolge der Elemente nach dem Schema
- * CrossIndustryInvoice_100pD16B.xsd (KoSIT, validator-configuration-xrechnung) bzw. FACTUR-X_EN16931.xsd; die
- * Zuordnung der Felder nach EN 16931-1 mit den Syntax-Bindings in EN 16931-3-3 (CII) und EN 16931-3-2 (UBL).
+ * CII (UN/CEFACT Cross Industry Invoice D16B) for XRechnung CII and Factur-X EN 16931, from the EN 16931 invoice model
+ * in UBL names (model.ts). Element order follows CrossIndustryInvoice_100pD16B.xsd (KoSIT,
+ * validator-configuration-xrechnung) and FACTUR-X_EN16931.xsd; field mapping follows EN 16931-1 with syntax bindings
+ * EN 16931-3-3 (CII) and EN 16931-3-2 (UBL).
  */
 
 type Ubl = Invoice;
 
-/** Kennung des Profils in BT-24 */
+/** Profile identifier in BT-24 */
 export type CiiProfile = "xrechnung" | "factur-x";
 
 const GUIDELINE: Record<CiiProfile, string> = {
@@ -29,7 +29,7 @@ const GUIDELINE: Record<CiiProfile, string> = {
   "factur-x": "urn:cen.eu:en16931:2017",
 };
 
-/** BT-23: Geschäftsprozess wie bisher (PEPPOL BIS Billing 3.0) */
+/** BT-23: business process (PEPPOL BIS Billing 3.0) */
 const BUSINESS_PROCESS = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
 
 const ROOT_ATTRIBUTES = {
@@ -42,24 +42,24 @@ const ROOT_ATTRIBUTES = {
   "xmlns:ram": "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
 };
 
-/** Liste, auch wenn das Modell ein einzelnes Objekt hat */
+/** Normalizes a single object or array to an array */
 function list<T>(value: T | T[] | undefined): T[] {
   if (value === undefined) return [];
   return Array.isArray(value) ? value : [value];
 }
 
-/** 2026-10-02 → 20261002 (Format 102 nach UNTDID 2379) */
+/** 2026-10-02 → 20261002 (format 102 per UNTDID 2379) */
 function date(name: string, value: string | undefined, prefix = "udt"): XmlElement | null {
   if (!value) return null;
   return el(name, [txt(`${prefix}:DateTimeString`, value.replace(/-/g, ""), { format: "102" })]);
 }
 
-/** Kategorie und Satz einer Position oder eines Abzugs (BT-151/BT-152, BT-95/BT-96) */
+/** Tax category and rate of a line or allowance (BT-151/BT-152, BT-95/BT-96) */
 function tradeTax(name: string, category: TaxCategory) {
   return el(name, [txt("ram:TypeCode", "VAT"), txt("ram:CategoryCode", category["cbc:ID"]), txt("ram:RateApplicablePercent", category["cbc:Percent"])]);
 }
 
-/** Abzug (BG-20 auf Belegebene mit Steuerkategorie, BG-27 in der Position ohne) */
+/** Allowance (BG-20 at document level with tax category, BG-27 at line level without) */
 function allowanceCharge(allowance: Allowance | DocumentAllowance) {
   const category = "cac:TaxCategory" in allowance ? allowance["cac:TaxCategory"] : null;
   return el("ram:SpecifiedTradeAllowanceCharge", [
@@ -103,7 +103,7 @@ function postalAddress(address: Address | undefined) {
   ]);
 }
 
-/** UBL-Schema der Steuernummer (cac:TaxScheme) → schemeID in CII: VAT → VA (USt-IdNr.), FC (Steuernummer) bleibt */
+/** UBL tax scheme (cac:TaxScheme) → CII schemeID: VAT → VA (VAT ID), FC (tax number) unchanged */
 function taxRegistrations(party: Party) {
   return list(party["cac:PartyTaxScheme"]).map((scheme) =>
     el("ram:SpecifiedTaxRegistration", [
@@ -112,7 +112,7 @@ function taxRegistrations(party: Party) {
   );
 }
 
-/** Verkäufer (BG-4) oder Käufer (BG-7); die Gläubiger-ID (schemeID SEPA) steht nicht hier, sondern in BT-90 */
+/** Seller (BG-4) or buyer (BG-7); SEPA creditor ID (schemeID SEPA) is placed in BT-90 instead */
 function tradeParty(name: string, party: Party) {
   const legal = party["cac:PartyLegalEntity"];
   const contact = party["cac:Contact"];
@@ -150,8 +150,8 @@ function agreement(invoice: Ubl) {
 }
 
 /**
- * Rechnungsbegründende Unterlage (BG-24) nach EN 16931-3-3: TypeCode 916 („Referenzpapier“), Elemente in der Reihenfolge von
- * ReferencedDocumentType. Hinter dem Bestellbezug und vor dem Projekt (HeaderTradeAgreementType).
+ * Additional supporting document (BG-24) per EN 16931-3-3: TypeCode 916 ("Related document"), elements in
+ * ReferencedDocumentType order. Placed after order references and before project (HeaderTradeAgreementType).
  */
 function supportingDocument(ref: AdditionalDocumentReference) {
   const file = ref["cac:Attachment"];
@@ -166,7 +166,7 @@ function supportingDocument(ref: AdditionalDocumentReference) {
   ]);
 }
 
-/** Lieferung (BG-13): Empfänger (BT-70) und Lieferanschrift, Lieferdatum (BT-72), Lieferschein (BT-16); das Element ist auch leer Pflicht */
+/** Delivery (BG-13): deliver-to party (BT-70) and address, delivery date (BT-72), despatch advice (BT-16); element is required even when empty */
 function delivery(invoice: Ubl) {
   const delivered = invoice["cac:Delivery"];
   const location = list(delivered)[0]?.["cac:DeliveryLocation"]?.["cac:Address"];
@@ -191,7 +191,7 @@ function paymentMeans(means: PaymentMeans) {
   ]);
 }
 
-/** Steueraufschlüsselung (BG-23) */
+/** VAT breakdown (BG-23) */
 function headerTax(subtotal: TaxSubtotal) {
   const category = subtotal["cac:TaxCategory"];
   return el("ram:ApplicableTradeTax", [
@@ -247,7 +247,7 @@ function settlement(invoice: Ubl) {
   ]);
 }
 
-/** CII einer Rechnung aus dem Rechnungsmodell */
+/** Serializes an invoice model as CII XML */
 export function ciiXml(invoice: Invoice, profile: CiiProfile): string {
   return xmlDocument(
     el(

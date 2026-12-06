@@ -1,0 +1,50 @@
+{
+  "name": "@speicherstadt/einvoice",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Framework-agnostic EN 16931 e-invoicing: invoice model, XRechnung and Factur-X as CII, XRechnung as UBL, ZUGFeRD/Factur-X PDF/A-3 embedding and extraction, incoming e-invoice reader (CII, UBL, ZUGFeRD), and EN 16931 code lists",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Speicherstadt/bausteine.git",
+    "directory": "packages/einvoice"
+  },
+  "homepage": "https://github.com/Speicherstadt/bausteine/tree/main/packages/einvoice#readme",
+  "keywords": [
+    "e-invoice",
+    "xrechnung",
+    "zugferd",
+    "factur-x",
+    "en16931",
+    "cii",
+    "ubl"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./model": "./src/model.ts",
+    "./cii": "./src/cii.ts",
+    "./ubl": "./src/ubl.ts",
+    "./zugferd": "./src/zugferd.ts",
+    "./code-lists": "./src/code-lists.ts",
+    "./xml-tree": "./src/xml-tree.ts",
+    "./read": "./src/read.ts",
+    "./read-pdf": "./src/read-pdf.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun tsc -p ."
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.11.2",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0"
+  }
+}

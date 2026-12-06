@@ -2,15 +2,15 @@ import { inflateSync } from "node:zlib";
 import { AFRelationship, decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 
 /*
- * ZUGFeRD/Factur-X: das CII als factur-x.xml im PDF/A-3 (Factur-X 1.07 / ZUGFeRD 2.3, Kapitel „Hybrid-PDF“). Das PDF
- * (in Haben aus Typst) ist schon PDF/A-3b mit XMP; dazu kommen der Anhang mit AFRelationship „Alternative“ (im Katalog unter
- * /AF) und im XMP die Factur-X-Angaben samt Erweiterungsschema, das PDF/A für eigene Namensräume verlangt.
+ * ZUGFeRD/Factur-X: embeds CII as factur-x.xml in PDF/A-3 (Factur-X 1.07 / ZUGFeRD 2.3, "Hybrid PDF"). The visual PDF
+ * (from Typst in Haben) is already PDF/A-3b with XMP; this adds the attachment with AFRelationship "Alternative"
+ * (/AF in the catalog) and the Factur-X XMP metadata plus the extension schema required by PDF/A for custom namespaces.
  */
 
 const FX_NAMESPACE = "urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#";
 export const FACTUR_X_FILENAME = "factur-x.xml";
 
-/** Erweiterungsschema für fx (PDF/A-3, ISO 19005-3, 6.6.2.3), wie es die Factur-X-Spezifikation vorgibt */
+/** Extension schema for fx (PDF/A-3, ISO 19005-3, 6.6.2.3), as required by the Factur-X specification */
 const FX_SCHEMA = [
   '<rdf:li rdf:parseType="Resource">',
   "<pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema>",
@@ -30,7 +30,7 @@ const FX_SCHEMA = [
   "</rdf:li>",
 ].join("");
 
-/** Die Factur-X-Angaben: Profil EN 16931, Version 1.0 */
+/** Factur-X metadata: EN 16931 profile, version 1.0 */
 const FX_DESCRIPTION = [
   `<rdf:Description rdf:about="" xmlns:fx="${FX_NAMESPACE}">`,
   "<fx:DocumentType>INVOICE</fx:DocumentType>",
@@ -40,24 +40,24 @@ const FX_DESCRIPTION = [
   "</rdf:Description>",
 ].join("");
 
-/** XMP des Rechnungs-PDF um Erweiterungsschema und Factur-X-Angaben ergänzt */
+/** Adds extension schema and Factur-X metadata to the invoice PDF's XMP */
 function withFacturX(xmp: string): string {
   const bag = "<pdfaExtension:schemas><rdf:Bag>";
-  if (!xmp.includes(bag) || !xmp.includes("</rdf:RDF>")) throw new Error("XMP des Rechnungs-PDF ohne PDF/A-Erweiterungsschemas");
+  if (!xmp.includes(bag) || !xmp.includes("</rdf:RDF>")) throw new Error("Invoice PDF XMP lacks PDF/A extension schemas");
   return xmp.replace(bag, `${bag}${FX_SCHEMA}`).replace("</rdf:RDF>", `${FX_DESCRIPTION}</rdf:RDF>`);
 }
 
 /**
- * Bettet das CII in ein PDF/A-3b ein, dessen XMP schon Erweiterungsschemas hat (`<pdfaExtension:schemas><rdf:Bag>`), wie
- * das aus Typst. date ist das Rechnungsdatum: wie Typst setzt es auch die Zeitstempel des Anhangs, dieselbe Rechnung
- * ergibt also dasselbe PDF.
+ * Embeds CII XML into a PDF/A-3b whose XMP already contains extension schemas (`<pdfaExtension:schemas><rdf:Bag>`),
+ * such as PDFs from Typst. `date` is the invoice date: like Typst, it sets the attachment timestamps so the same
+ * invoice always yields the exact same PDF.
  */
 export async function embedFacturX(visual: Uint8Array, xml: string, date: string): Promise<Uint8Array> {
-  // updateMetadata: false, sonst setzt pdf-lib Producer und Datum im Info-Verzeichnis anders als im XMP
+  // updateMetadata: false, otherwise pdf-lib sets Producer and dates in Info differently from XMP
   const pdf = await PDFDocument.load(visual, { updateMetadata: false });
   if (pdf.getTitle()) pdf.catalog.getOrCreateViewerPreferences().setDisplayDocTitle(true);
   const metadata = pdf.catalog.lookup(PDFName.of("Metadata"));
-  if (!(metadata instanceof PDFRawStream)) throw new Error("Rechnungs-PDF ohne XMP-Metadaten");
+  if (!(metadata instanceof PDFRawStream)) throw new Error("Invoice PDF has no XMP metadata");
   const xmp = withFacturX(new TextDecoder().decode(decodePDFRawStream(metadata).decode()));
   const bytes = new TextEncoder().encode(xmp);
   pdf.catalog.set(PDFName.of("Metadata"), pdf.context.register(pdf.context.stream(bytes, { Type: "Metadata", Subtype: "XML" })));
@@ -70,13 +70,13 @@ export async function embedFacturX(visual: Uint8Array, xml: string, date: string
     modificationDate: timestamp,
     afRelationship: AFRelationship.Alternative,
   });
-  // Ohne Objektströme: Namensbaum und Dateiangaben bleiben für einfache Leser (wie extractFacturXXml) im Klartext
+  // No object streams: name tree and file specs stay plaintext for minimal readers like extractFacturXXml
   return pdf.save({ useObjectStreams: false, updateFieldAppearances: false });
 }
 
 /**
- * Liest die eingebettete XML-Datei (factur-x.xml) aus einem ZUGFeRD-PDF.
- * Bewusst minimal: erwartet genau einen Anhang vom Typ text/xml, wie ihn embedFacturX schreibt.
+ * Extracts the embedded XML file (factur-x.xml) from a ZUGFeRD PDF.
+ * Intentionally minimal: expects a single text/xml attachment as written by embedFacturX.
  */
 export function extractFacturXXml(pdf: Uint8Array): string | null {
   const raw = Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength);

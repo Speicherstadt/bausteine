@@ -1,7 +1,7 @@
 import { inflateSync } from "node:zlib";
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, type PDFContext, type PDFObject } from "pdf-lib";
 
-// Bekannte Dateinamen der Rechnungs-XML in hybriden PDFs, in dieser Reihenfolge bevorzugt
+// Well-known invoice XML filenames in hybrid PDFs, preferred in this order
 const KNOWN_NAMES = ["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"];
 
 interface Attachment {
@@ -10,9 +10,8 @@ interface Attachment {
 }
 
 /**
- * Sucht die eingebettete Rechnungs-XML in einem PDF (ZUGFeRD 1/2, Factur-X,
- * XRechnung als Anhang). Gibt null zurück, wenn das PDF keine XML-Anlage hat
- * oder nicht gelesen werden kann.
+ * Finds the embedded invoice XML in a PDF (ZUGFeRD 1/2, Factur-X, XRechnung attachment).
+ * Returns null if the PDF has no XML attachment or cannot be read.
  */
 export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: string; xml: string } | null> {
   let doc: PDFDocument;
@@ -26,8 +25,8 @@ export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: s
     ...KNOWN_NAMES.flatMap((name) => attachments.filter((a) => a.filename.toLowerCase() === name)),
     ...attachments.filter((a) => a.filename.toLowerCase().endsWith(".xml") || isXmlSubtype(a.spec, doc.context)),
   ]);
-  // Jeder Datenstrom wird höchstens einmal entpackt und insgesamt nur wenige: sonst lassen viele
-  // Dateispezifikationen, die auf dieselbe Deflate-Bombe zeigen, den Prozess stundenlang rechnen
+  // Inflate each stream at most once and cap total attempts: otherwise many file specs pointing at the same
+  // deflate bomb would keep the process busy indefinitely
   const tried = new Set<PDFRawStream>();
   for (const attachment of ranked) {
     const stream = embeddedFile(attachment.spec, doc.context);
@@ -50,7 +49,7 @@ function collectAttachments(doc: PDFDocument): Attachment[] {
     if (spec instanceof PDFDict) specs.add(spec);
   };
 
-  // 1. Namensbaum /Names /EmbeddedFiles (mit /Kids)
+  // 1. Name tree /Names /EmbeddedFiles (including /Kids)
   const names = catalog.lookupMaybe(PDFName.of("Names"), PDFDict);
   const tree = names?.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict);
   const seen = new Set<PDFDict>();
@@ -64,11 +63,11 @@ function collectAttachments(doc: PDFDocument): Attachment[] {
   };
   walk(tree);
 
-  // 2. /AF des Katalogs (PDF/A-3)
+  // 2. Catalog /AF (PDF/A-3)
   const af = catalog.lookupMaybe(PDFName.of("AF"), PDFArray);
   if (af) for (let i = 0; i < af.size(); i++) add(af.get(i));
 
-  // 3. Notfalls jede Dateispezifikation mit eingebetteter Datei
+  // 3. Fallback: any file specification dictionary with an embedded file
   if (specs.size === 0) {
     for (const [, obj] of context.enumerateIndirectObjects()) {
       if (obj instanceof PDFDict && obj.has(PDFName.of("EF"))) add(obj);
@@ -101,9 +100,9 @@ function isXmlSubtype(spec: PDFDict, context: PDFContext): boolean {
   return subtype instanceof PDFName && /xml/i.test(subtype.decodeText());
 }
 
-/** Obergrenze für eine entpackte Anlage: ein kleiner Upload darf nicht Gigabytes entpacken (Deflate-Bombe) */
+/** Upper bound for an inflated attachment: a small upload must not expand into gigabytes (deflate bomb) */
 export const MAX_EMBEDDED_BYTES = 32 * 1024 * 1024;
-/** Höchstens so viele verschiedene Anlagen werden entpackt, bevor die Suche aufgibt */
+/** Maximum number of distinct attachments inflated before giving up */
 export const MAX_EMBEDDED_ATTEMPTS = 8;
 
 function embeddedBytes(stream: PDFRawStream, context: PDFContext): Uint8Array | null {
@@ -111,7 +110,7 @@ function embeddedBytes(stream: PDFRawStream, context: PDFContext): Uint8Array | 
   const filters = filter instanceof PDFArray ? filter.asArray().map((f) => context.lookup(f)) : filter ? [filter] : [];
   if (filters.length === 0) return stream.contents;
   if (filters.length > 1 || filters[0] !== PDFName.of("FlateDecode")) {
-    // seltene Filter (LZW, ASCII85 …) stückweise lesen und beim Limit abbrechen
+    // Rare filters (LZW, ASCII85 …): read in chunks and abort at the limit
     try {
       const decoded = decodePDFRawStream(stream);
       const chunks: Uint8Array[] = [];
@@ -123,10 +122,10 @@ function embeddedBytes(stream: PDFRawStream, context: PDFContext): Uint8Array | 
       }
       return Buffer.concat(chunks);
     } catch {
-      // kaputter Filtereintrag: Flate versuchen
+      // Malformed filter entry: fall back to Flate
     }
   }
-  // Flate über zlib mit Größenlimit (pdf-libs Decoder kennt keins); Prädiktoren kommen bei XML-Anlagen nicht vor
+  // Flate via zlib with output cap (pdf-lib's decoder has none); predictors do not occur on XML attachments
   try {
     return inflateSync(stream.contents, { maxOutputLength: MAX_EMBEDDED_BYTES });
   } catch {
@@ -134,7 +133,7 @@ function embeddedBytes(stream: PDFRawStream, context: PDFContext): Uint8Array | 
   }
 }
 
-/** UTF-8 (mit oder ohne BOM), UTF-16 mit BOM oder laut XML-Deklaration ISO-8859-1 */
+/** Decodes UTF-8 (with or without BOM), UTF-16 with BOM, or declared encoding such as ISO-8859-1 */
 export function decodeXmlBytes(bytes: Uint8Array): string {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
@@ -144,7 +143,7 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
     try {
       return new TextDecoder(encoding).decode(bytes);
     } catch {
-      // unbekannte Kodierung: UTF-8 versuchen
+      // Unknown encoding: fall back to UTF-8
     }
   }
   return new TextDecoder("utf-8").decode(bytes);

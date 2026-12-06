@@ -1,11 +1,11 @@
-import type { Invoice } from "./modell.ts";
-import { el, txt, type XmlElement, xmlDocument } from "./xml-baum.ts";
+import type { Invoice } from "./model.ts";
+import { el, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
 
 /*
- * UBL 2.1 (Invoice und CreditNote) für XRechnung UBL, aus dem Rechnungsmodell in modell.ts. Dessen
- * Schlüssel sind schon die Namen der UBL-Elemente, Attribute stehen als „Element@Attribut“. Die Reihenfolge der Kinder
- * folgt dem Schema (UBL-Invoice-2.1.xsd, UBL-CreditNote-2.1.xsd, UBL-CommonAggregateComponents-2.1.xsd) für die
- * Elemente, die Haben schreibt; ein Schlüssel ohne Platz in ORDER ist ein Fehler.
+ * UBL 2.1 (Invoice and CreditNote) for XRechnung UBL, from the invoice model in model.ts. Its keys are already UBL
+ * element names with attributes as "Element@Attribute". Child order follows the schema (UBL-Invoice-2.1.xsd,
+ * UBL-CreditNote-2.1.xsd, UBL-CommonAggregateComponents-2.1.xsd) for the elements written by Haben; a key without a
+ * slot in ORDER throws an error.
  */
 
 const CUSTOMIZATION_ID = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0";
@@ -24,7 +24,7 @@ const ALLOWANCE = [
 ];
 const TAX_CATEGORY = ["cbc:ID", "cbc:Percent", "cbc:TaxExemptionReasonCode", "cbc:TaxExemptionReason", "cac:TaxScheme"];
 
-/** Rechnung; für die Gutschrift gelten dieselben Plätze mit CreditNote statt Invoice (UBL-CreditNote-2.1.xsd) */
+/** Invoice; credit notes use the same slots with CreditNote instead of Invoice (UBL-CreditNote-2.1.xsd) */
 const DOCUMENT = [
   "cbc:CustomizationID",
   "cbc:ProfileID",
@@ -40,7 +40,7 @@ const DOCUMENT = [
   "cac:OrderReference",
   "cac:BillingReference",
   "cac:DespatchDocumentReference",
-  // Im Schema hinter Lieferschein und Vertrag, vor dem Projekt und dem Verkäufer
+  // In the schema: after despatch advice and contract, before project and seller
   "cac:AdditionalDocumentReference",
   "cac:AccountingSupplierParty",
   "cac:AccountingCustomerParty",
@@ -103,7 +103,7 @@ const ORDER: Record<string, string[]> = {
 
 type Value = string | Value[] | { [key: string]: Value };
 
-/** Element name aus dem Wert des Modells; Listen ergeben mehrere Elemente gleichen Namens */
+/** Builds element(s) from a model value; arrays emit multiple elements of the same name */
 function elements(name: string, value: Value, attributes: Record<string, string>, rename: (name: string) => string): XmlElement[] {
   if (Array.isArray(value)) return value.flatMap((item) => elements(name, item, attributes, rename));
   if (typeof value === "string") return [txt(rename(name), value, attributes)].filter((e): e is XmlElement => e !== null);
@@ -113,7 +113,7 @@ function elements(name: string, value: Value, attributes: Record<string, string>
 function children(parent: string, value: { [key: string]: Value }, order: string[] | undefined, rename: (name: string) => string): XmlElement[] {
   const keys = Object.keys(value).filter((key) => !key.includes("@"));
   for (const key of keys) {
-    if (!order?.includes(key)) throw new Error(`UBL: ${key} in ${parent} hat keinen Platz in der Reihenfolge`);
+    if (!order?.includes(key)) throw new Error(`UBL: ${key} in ${parent} has no slot in element order`);
   }
   return order!
     .filter((key) => key in value)
@@ -127,7 +127,7 @@ function children(parent: string, value: { [key: string]: Value }, order: string
     });
 }
 
-/** Gutschrift (381): Wurzel CreditNote, InvoiceLine → CreditNoteLine, InvoicedQuantity → CreditedQuantity, ohne DueDate */
+/** Credit note (381): root CreditNote, InvoiceLine → CreditNoteLine, InvoicedQuantity → CreditedQuantity, no DueDate */
 function creditNoteName(name: string): string {
   if (name === "cbc:InvoicedQuantity") return "cbc:CreditedQuantity";
   if (name === "cbc:InvoiceTypeCode") return "cbc:CreditNoteTypeCode";
@@ -135,7 +135,7 @@ function creditNoteName(name: string): string {
   return name;
 }
 
-/** UBL einer Rechnung oder Gutschrift aus dem Rechnungsmodell */
+/** Serializes an invoice or credit note as UBL 2.1 XML */
 export function ublXml(data: Invoice): string {
   const invoice = { "cbc:CustomizationID": CUSTOMIZATION_ID, "cbc:ProfileID": PROFILE_ID, ...data } as unknown as {
     [key: string]: Value;
