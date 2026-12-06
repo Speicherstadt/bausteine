@@ -21,8 +21,9 @@ const MAX_OPEN = 2;
 const HEADER_WITHIN = 1024;
 
 // Listen first, load MuPDF second: MuPDF loads its WebAssembly with a top-level await, and a request that arrives
-// before a listener exists is lost
-const loading = import("mupdf");
+// before a listener exists is lost. A MuPDF that does not load is a fault of the installation, not of a document: the
+// worker ends, and the reader reports "crashed" instead of every document as unreadable
+const loading = import("mupdf").catch(() => process.exit(1));
 const open = new Map<string, Document>();
 process.on("message", (request) => {
   void answer(request as WorkerRequest);
