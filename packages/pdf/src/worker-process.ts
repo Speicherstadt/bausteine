@@ -5,7 +5,6 @@
  */
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 
 const MEMORY_CHECK_MS = 100;
 
@@ -17,7 +16,9 @@ export function spawnWorker(command: readonly string[]): ChildProcess {
     serialization: "json",
     // Nothing of the app is inherited: no database address, no keys
     env: { PATH: process.env.PATH ?? "" },
-    cwd: tmpdir(),
+    // Bun reads bunfig.toml (its `preload` is code) and .env from the directory it starts in. Not the app's: its .env
+    // has the keys. Not the temp directory: anyone on the machine can put files there
+    cwd: "/",
   });
   // The worker alone never keeps the app from ending; a job does, by the timers that watch it (watchWorker). Without
   // the app the channel is gone and the worker ends by itself. Node counts the channel apart from the process, Bun
