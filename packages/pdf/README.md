@@ -30,7 +30,7 @@ is the app's.
 The image of a page is a PNG, or a JPEG when the page is a picture (a scan in colour or grey, a photo): `type` says
 which, as `image/png` or `image/jpeg`. A PNG of such a page measured four to ten times the size of the JPEG. The reader
 tells them apart by the pixels: where more than a third differ from their neighbour, the page is a picture. A scan in
-black and white stays a PNG.
+black and white stays a PNG. The same page can be a JPEG in one width and a PNG in another: keep `type` with each image.
 
 A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
 the user:
