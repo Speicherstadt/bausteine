@@ -20,4 +20,4 @@ Stand: <Commit-SHA>, geprüft in einem frischen Agenten ohne den Verlauf der Ent
 ### Nachtrag: nachgebessert bis <Commit-SHA>   <je Punkt: vorher → jetzt, Commit; nur nach dem Nachbessern>
 ```
 
-- **Unabhängiges Review mitbringen:** Danach Code nach Skill `tdd-review`, Markdown nach Skill `doku-pruefen`, bei beidem parallel, je in einem frischen Agenten oder Subagenten (Skill `beitrag`, Schritt 6).
+- **Unabhängiges Review mitbringen:** Danach Code nach Skill `tdd-review`, Markdown nach Skill `doku-pruefen` und bei sicherheitsrelevantem Code zusätzlich Skill `sicherheit-pruefen`, jeweils parallel in einem frischen Agenten oder Subagenten (Skill `beitrag`, Schritt 6).

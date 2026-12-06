@@ -20,7 +20,7 @@ Voraussetzung: Im Pull Request ist „Allow edits by maintainers“ an; sonst da
    - die Kontrolle (`git log`, `git diff --stat`, bei Code der Linter nach Skill `checks`);
    - `git push origin HEAD:<branch-des-pr>` ohne Force und auf keinen anderen Branch, am Ende den neuen SHA melden.
 
-   Ist der Patch zu groß für den Auftrag, die Commits auf den eigenen Branch der Session im Original-Repository pushen, ohne dessen Inhalt zu ändern (`git merge -s ours pr-<nr>`); der Branch darf keinen offenen Pull Request haben, sonst landen die Commits darin. Die Hilfssession holt sie statt `git am` mit `git fetch https://github.com/<org>/<repo> <eigener-branch>` und `git merge --ff-only <letzter-sha>`; ihr HEAD ist danach genau dieser SHA.
+   Ist der Patch zu groß für den Auftrag, die Commits auf den eigenen Branch der Session im Original-Repository pushen, ohne dessen Inhalt zu ändern (`git merge -s ours pr-<nr>`); der Branch darf keinen offenen Pull Request haben, sonst landen die Commits darin. Die Hilfssession holt sie statt `git am` mit `git fetch https://github.com/<org>/<repo> <eigener-branch>` und `git merge --ff-only <letzter-sha>`; ihr HEAD ist danach genau dieser SHA. Den Hilfsbranch im Original-Repository danach wieder löschen.
 4. Auf das Ende der Hilfssession warten (sie meldet sich nicht unbedingt von selbst): ihren Status abfragen, bis sie nicht mehr arbeitet, dann ihre Antwort lesen. Dann den Push prüfen: `git ls-remote origin refs/pull/<nr>/head` zeigt den neuen SHA. Die Hilfssession danach beenden oder archivieren.
 
 Kann die Umgebung keine Hilfssession starten, den Patch und die Anleitung aus Schritt 3 an die Person geben.

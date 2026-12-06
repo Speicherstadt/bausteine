@@ -1,6 +1,6 @@
 # Regeln von Hand (Schritt 4)
 
-Teil von Skill `beitrag-pruefen`. Die Regeln selbst stehen in docs/mitwirken.md des Projekts, in seinen Konventionen und unter „Never“ bzw. den Verboten in AGENTS.md des Projekts.
+Teil von Skill `beitrag-pruefen`. Die Regeln selbst stehen in docs/mitwirken.md des Projekts, in seinen Konventionen und unter den Verboten in AGENTS.md (und CLAUDE.md, falls das Projekt dort eigene Verbote führt).
 
 Je Punkt ✓, ✗ mit Datei und Zeile, oder „betrifft nicht“:
 
@@ -9,9 +9,9 @@ Je Punkt ✓, ✗ mit Datei und Zeile, oder „betrifft nicht“:
 - **Doku:** Die Nutzerseite in `docs/`, die das Verhalten beschreibt, ist geändert und stimmt mit dem Code überein; neue Seiten mit Front Matter und im Inhaltsverzeichnis der Doku; README nur bei neuem oder wegfallendem Bereich. Erzeugte Dateien mit dem Skript des Projekts erzeugt, nicht von Hand.
 - **Fachlich heikle Pfade:** die Verbote aus AGENTS.md und docs/mitwirken.md des Projekts für die Pfade aus `heikel` in .github/werkbank.json eingehalten (etwa keine bestehende Migration geändert, erzeugte Metadaten nicht von Hand, Sperren und Schutzmechanismen nicht gelockert, vorhandene Bausteine genutzt statt eigener).
 - **Pakete und Module:** Baut der Diff etwas nach, wofür es im Projekt schon ein Paket oder Modul gibt, statt es zu erweitern?
-- **Neue Abhängigkeiten:** je neuem Paket in einer Paketliste ein Grund im Abschnitt `## Neue Abhängigkeiten` der Beschreibung, und dass eigener Code zuerst versucht wurde.
+- **Neue Abhängigkeiten:** je neuem Paket in einer Paketliste im Abschnitt `## Neue Abhängigkeiten` der Beschreibung: wofür es nötig ist, warum eigener Code nicht reicht, Lizenz und wie viele Pakete es mitbringt.
 - **Übrige Konventionen:** Geheimnisse nur dort, wo das Projekt sie verschlüsselt ablegt; Sprache der Kommentare und Texte nach AGENTS.md; Stil (etwa funktional ohne Klassen), wie die Konventionen ihn verlangen.
 - **Länge:** Jede Funktion, die „PR-Regeln“ als neu oder gewachsen über die Grenze (`funktionMax` in .github/werkbank.json) nennt, ist ein Befund „vor dem Merge nötig“, auch mit Grund in der Beschreibung; teilen darf die prüfende Person selbst (Kleinigkeit). Alte lange Funktionen, die der Pull Request nicht verlängert, sind kein Befund; teilt er sie mit, prüfen, dass sich das Verhalten nicht ändert.
 - **Pfadfinder-Regel:** Aufgeräumtes ohne Verhaltensänderung, aufgeführt unter `## Aufgeräumt`.
-- **Oberfläche:** Gestaltungsregeln des Projekts eingehalten und bei neuer Gestaltungsregel mitgeändert; Screenshots vorher und nachher (Skill `pr-screenshots`, falls das Projekt ihn hat), hell und dunkel, wo nötig am Handy.
+- **Oberfläche:** Gestaltungsregeln des Projekts eingehalten und bei neuer Gestaltungsregel mitgeändert; Screenshots vorher und nachher (Skill `pr-screenshots`, falls das Projekt ihn hat), hell und dunkel, wo nötig am Handy; bei größeren UI-Änderungen zusätzlich Skill `design-pruefen` (Modus PR-Prüfung).
 - **Pull Request:** Titel `Bereich: was sich ändert (#Issue)`; Beschreibung nennt alles, was sich ändert, das Ergebnis statt des Wegs, was lokal lief und was übersprungen wurde, `Umgesetzt #…` oder `Refs #…` (nie `Closes`/`Fixes`); KI-Kennzeichnung (`Co-Authored-By:` in Commits, „🤖 Generated with …“ in der Beschreibung), wenn ein Agent beteiligt war; Entwurf oder „Ready for review“; CI-Stand.

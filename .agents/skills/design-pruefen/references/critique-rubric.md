@@ -56,7 +56,15 @@ Drei Arten trennen: **Intrinsic** (Aufgabenkomplexität → strukturieren), **Ex
 7. **Multi-Task Demand:** Lesen, Entscheiden und Navigieren gleichzeitig erzwungen → sequenzieren.
 8. **Context Switch:** Hin- und Herspringen zwischen Tabs/Modals für eine Entscheidung → zusammenlegen.
 
-## 4. Persona-Walkthroughs
+## 4. Emotionale Reise (Peak-End & Vertrauen)
+
+Prüfen, wie sich die Oberfläche in den entscheidenden Momenten des Ablaufs anfühlt (Peak-End-Regel: der stärkste und der letzte Eindruck prägen das Urteil):
+
+- **Heikle Momente:** Löschen, Festschreiben, Senden, Zahlungen oder Rechteänderungen kommunizieren Konsequenzen ruhig, klar und umkehrbar (oder mit eindeutiger Bestätigung), ohne Angst oder blinde Hektik auszulösen.
+- **Fehler- und Leerzustände:** Keine schuldzuweisende Sprache, keine Sackgassen; der nächste sinnvolle Schritt ist sofort sichtbar.
+- **Abschluss (End):** Nach dem Speichern, Exportieren oder Senden gibt es eine klare, proportionale Bestätigung und einen sauberen Übergang zur nächsten Aufgabe.
+
+## 5. Persona-Walkthroughs
 
 2–3 passende Personas wählen (plus 1–2 projektbezogene aus `DESIGN.md`/`PRODUCT.md`, falls vorhanden) und den **Hauptablauf** konkret durchspielen. Nur echte Brüche mit Elementnamen melden, keine Floskeln.
 
@@ -70,7 +78,7 @@ Drei Arten trennen: **Intrinsic** (Aufgabenkomplexität → strukturieren), **Ex
 
 **Auswahlhilfe:** App/Dashboard/Admin → Alex, Sam (+ Casey mobil) · Formular/Wizard → Jordan, Sam, Casey · Landingpage → Jordan, Riley, Casey · Daten/Tabellen → Alex, Sam.
 
-## 5. Craft Floor (Verify & Refuse)
+## 6. Craft Floor (Verify & Refuse)
 
 Abgeleitet aus `craft-floor.md` – prüft, ob die Oberfläche handwerklich gebaut oder nach generischem KI-/Baukasten-Muster zusammengeklebt wirkt (`DESIGN.md` des Projekts geht bei gewollten Vorgaben immer vor):
 
@@ -87,7 +95,7 @@ Abgeleitet aus `craft-floor.md` – prüft, ob die Oberfläche handwerklich geba
   - Modale für Aufgaben, die weder Unterbrechung noch geschützten Fokus brauchen.
   - Verlaufs-Text, Deko-Glassmorphism/Blur, **einseitige farbige Balken** an abgerundeten Boxen, harte Block-Schatten außerhalb passender Stile, Monospace als bloßes „Tech-Kostüm“, Unicode-Emojis statt einheitlichem Icon-System.
 
-## 6. Schweregrade (P0–P3)
+## 7. Schweregrade (P0–P3)
 
 - **P0 – Blockierend:** Hauptaufgabe nicht abschließbar, Datenverlust oder Totalausfall → sofort beheben.
 - **P1 – Wesentlich:** Erhebliche Verwirrung, Verstoß gegen `DESIGN.md` oder WCAG AA → vor Release/Merge beheben.

@@ -1,6 +1,6 @@
 ---
 name: "design-pruefen"
-description: "Oberfläche eines Projekts der Speicherstadt mit zwei isolierten Sichten prüfen: UX-Design-Critique (Nielsen-Heuristiken /40, Cognitive Load, Personas, Craft Floor nach Impeccable) plus technisches Audit (/20) und Web Interface Guidelines (Vercel). Für Projekt-/Bereichs-Audits und UI-Pull-Requests."
+description: "Oberfläche mit zwei isolierten Sichten prüfen: UX-Design-Critique (Nielsen /40, Cognitive Load, Personas, Craft Floor) plus technisches Audit (/20) und Web Interface Guidelines. Für Projekt-/Bereichs-Audits und UI-Pull-Requests."
 ---
 
 # Design prüfen
@@ -51,7 +51,7 @@ Pflichtstruktur des Berichts:
 5. **Prioritäts-Befunde (`P0`–`P3`):** die wichtigsten Befunde nach Schwere (`P0` blockierend, `P1` wesentlich/WCAG-AA, `P2` störend mit Umweg, `P3` Feinschliff), jeweils mit **Beleg**, **Warum es Nutzer trifft** und **konkretem Fix**.
 6. **Persona-Red-Flags:** konkrete Brüche je ausgewählter Persona am Hauptablauf.
 7. **Systemische Muster & `file:line`-Liste:** wiederkehrende Lücken (z. B. fehlendes Token, Touch-Ziele) plus kompakte Web-Guidelines-Treffer nach Datei.
-8. **Provokante Fragen:** 2–3 zugespitzte Fragen, die bessere Lösungen freilegen.
+8. **Provokante Impulse (optional, 1–2 Punkte):** zugespitzte Design-Fragen, die bessere Lösungen freilegen (nicht mit den Auswahlfragen aus Schritt 3 doppeln).
 
 ## 3. Weiter nach Modus
 
@@ -61,7 +61,7 @@ Nach dem Bericht die Befunde in **kleine, unabhängige Umsetzungspakete** schnei
 
 Erst auf Freigabe:
 - je Paket ein Issue nach Skill `issue-schreiben`;
-- je Paket ein kleiner Pull Request nach Skill `beitrag` mit Selbstprüfung (`beitrag-pruefen`), unabhängigem `tdd-review` (und `doku-pruefen`, wenn Markdown geändert ist);
+- je Paket ein kleiner Pull Request nach Skill `beitrag` mit Selbstprüfung (`beitrag-pruefen`), unabhängigem `tdd-review` (plus `doku-pruefen` bei Markdown und `sicherheit-pruefen` bei sicherheitsrelevantem Code);
 - nach Änderungen am Aussehen Screenshots aktualisieren und die neuen Bilder ansehen.
 
 ### Modus PR-Prüfung
