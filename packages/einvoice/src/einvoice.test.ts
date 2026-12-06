@@ -70,7 +70,7 @@ const invoice: Invoice = {
   ],
 };
 
-/** Wohlgeformt im Sinne des Baums: jedes geöffnete Element wird in umgekehrter Reihenfolge geschlossen; gibt die Wurzel zurück */
+/** Well-formed tree check: every opened element is closed in reverse order; returns the root name */
 function rootOf(xml: string): string {
   expect(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>\n')).toBe(true);
   const stack: string[] = [];
@@ -85,7 +85,7 @@ function rootOf(xml: string): string {
 }
 
 describe("ciiXml", () => {
-  it("XRechnung: Wurzel, Profil und die Angaben der Rechnung", () => {
+  it("XRechnung: root, profile, and invoice fields", () => {
     const xml = ciiXml(invoice, "xrechnung");
     expect(rootOf(xml)).toBe("rsm:CrossIndustryInvoice");
     expect(xml).toContain("<ram:ID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</ram:ID>"); // BT-24
@@ -100,13 +100,13 @@ describe("ciiXml", () => {
     expect(xml).toContain("<ram:Name>Beratung &lt;vor Ort&gt;</ram:Name>");
   });
 
-  it("Factur-X: Profil EN 16931", () => {
+  it("Factur-X: EN 16931 profile", () => {
     expect(ciiXml(invoice, "factur-x")).toContain("<ram:ID>urn:cen.eu:en16931:2017</ram:ID>");
   });
 });
 
 describe("ublXml", () => {
-  it("Rechnung: Wurzel Invoice mit XRechnung als CustomizationID", () => {
+  it("invoice: root Invoice with XRechnung CustomizationID", () => {
     const xml = ublXml(invoice);
     expect(rootOf(xml)).toBe("Invoice");
     expect(xml).toContain('xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"');
@@ -117,7 +117,7 @@ describe("ublXml", () => {
     expect(xml.indexOf("<cbc:ID>RE-2026-0001</cbc:ID>")).toBeLessThan(xml.indexOf("<cbc:IssueDate>"));
   });
 
-  it("Gutschrift (381): Wurzel CreditNote, ohne Fälligkeit", () => {
+  it("credit note (381): root CreditNote without DueDate", () => {
     const xml = ublXml({ ...invoice, "cbc:InvoiceTypeCode": "381" });
     expect(rootOf(xml)).toBe("CreditNote");
     expect(xml).toContain("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>");
@@ -126,8 +126,8 @@ describe("ublXml", () => {
   });
 });
 
-/** Zwei rechnungsbegründende Unterlagen (BG-24), wie sie eine App aus ihren Anhängen baut */
-const mitUnterlagen: Invoice = {
+/** Two additional supporting documents (BG-24) as an app builds them from attachments */
+const withAttachments: Invoice = {
   ...invoice,
   "cac:OrderReference": { "cbc:ID": "PO-77" },
   "cac:AdditionalDocumentReference": [
@@ -151,44 +151,44 @@ const mitUnterlagen: Invoice = {
   ],
 };
 
-describe("rechnungsbegründende Unterlagen (BG-24)", () => {
-  it("CII: AdditionalReferencedDocument mit TypeCode 916 hinter dem Bestellbezug (EN 16931-3-3)", () => {
-    const xml = ciiXml(mitUnterlagen, "xrechnung");
+describe("additional supporting documents (BG-24)", () => {
+  it("CII: AdditionalReferencedDocument with TypeCode 916 after order reference (EN 16931-3-3)", () => {
+    const xml = ciiXml(withAttachments, "xrechnung");
     rootOf(xml);
-    const flach = xml.replace(/>\s+</g, "><");
-    expect(flach).toContain(
+    const flat = xml.replace(/>\s+</g, "><");
+    expect(flat).toContain(
       '<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>Anlage-1</ram:IssuerAssignedID><ram:TypeCode>916</ram:TypeCode><ram:Name>Stundennachweis</ram:Name><ram:AttachmentBinaryObject mimeCode="application/pdf" filename="Stundennachweis RE-2026-0001.pdf">JVBERi0xLjQK</ram:AttachmentBinaryObject></ram:AdditionalReferencedDocument>',
     );
-    expect(flach).toContain(
+    expect(flat).toContain(
       '<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>Anlage-2</ram:IssuerAssignedID><ram:TypeCode>916</ram:TypeCode><ram:AttachmentBinaryObject mimeCode="text/csv" filename="liste.csv">SGFsbG8=</ram:AttachmentBinaryObject></ram:AdditionalReferencedDocument>',
     );
-    expect(flach.indexOf("<ram:BuyerOrderReferencedDocument>")).toBeLessThan(flach.indexOf("<ram:AdditionalReferencedDocument>"));
-    expect(flach.indexOf("</ram:AdditionalReferencedDocument></ram:ApplicableHeaderTradeAgreement>")).toBeGreaterThan(0);
+    expect(flat.indexOf("<ram:BuyerOrderReferencedDocument>")).toBeLessThan(flat.indexOf("<ram:AdditionalReferencedDocument>"));
+    expect(flat.indexOf("</ram:AdditionalReferencedDocument></ram:ApplicableHeaderTradeAgreement>")).toBeGreaterThan(0);
   });
 
-  it("UBL: AdditionalDocumentReference zwischen Lieferschein und Verkäufer (EN 16931-3-2)", () => {
-    const flach = ublXml(mitUnterlagen).replace(/>\s+</g, "><");
-    expect(flach).toContain(
+  it("UBL: AdditionalDocumentReference between order reference and seller (EN 16931-3-2)", () => {
+    const flat = ublXml(withAttachments).replace(/>\s+</g, "><");
+    expect(flat).toContain(
       '<cac:AdditionalDocumentReference><cbc:ID>Anlage-1</cbc:ID><cbc:DocumentDescription>Stundennachweis</cbc:DocumentDescription><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="Stundennachweis RE-2026-0001.pdf">JVBERi0xLjQK</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>',
     );
-    expect(flach.indexOf("<cac:OrderReference>")).toBeLessThan(flach.indexOf("<cac:AdditionalDocumentReference>"));
-    expect(flach.indexOf("</cac:AdditionalDocumentReference><cac:AccountingSupplierParty>")).toBeGreaterThan(0);
+    expect(flat.indexOf("<cac:OrderReference>")).toBeLessThan(flat.indexOf("<cac:AdditionalDocumentReference>"));
+    expect(flat.indexOf("</cac:AdditionalDocumentReference><cac:AccountingSupplierParty>")).toBeGreaterThan(0);
   });
 
-  it("ohne Unterlagen bleibt das XML Byte für Byte gleich", () => {
+  it("produces byte-identical XML when no attachments are present", () => {
     expect(ciiXml({ ...invoice, "cac:AdditionalDocumentReference": [] }, "xrechnung")).toBe(ciiXml(invoice, "xrechnung"));
     expect(ublXml({ ...invoice, "cac:AdditionalDocumentReference": [] })).toBe(ublXml(invoice));
   });
 
-  it("eine Rechnung mit Unterlagen lässt sich weiter lesen", async () => {
-    for (const xml of [ciiXml(mitUnterlagen, "xrechnung"), ublXml(mitUnterlagen)]) {
+  it("still parses an invoice with supporting documents", async () => {
+    for (const xml of [ciiXml(withAttachments, "xrechnung"), ublXml(withAttachments)]) {
       const read = await readEInvoice({ bytes: new TextEncoder().encode(xml), mimeType: "application/xml", filename: "rechnung.xml" });
       expect(read!.invoice.number).toBe("RE-2026-0001");
     }
   });
 });
 
-/** Kleinstes PDF mit XMP samt leerer Liste der Erweiterungsschemas, wie es embedFacturX von einem PDF/A-3b erwartet */
+/** Minimal PDF with XMP containing an empty extension schemas bag, as embedFacturX expects from a PDF/A-3b */
 async function pdfWithXmp(): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.addPage([200, 200]);
@@ -203,14 +203,14 @@ async function pdfWithXmp(): Promise<Uint8Array> {
   return pdf.save();
 }
 
-describe("Factur-X im PDF", () => {
-  it("fordert bei einem PDF ohne Dokumenttitel keinen Fenstertitel an", async () => {
+describe("Factur-X in PDF", () => {
+  it("does not request DisplayDocTitle on a PDF without document title", async () => {
     const pdf = await embedFacturX(await pdfWithXmp(), ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
     const doc = await PDFDocument.load(pdf, { updateMetadata: false });
     expect(doc.catalog.getViewerPreferences()?.getDisplayDocTitle()).not.toBe(true);
   });
 
-  it("bettet das CII ein und liest es unverändert wieder aus", async () => {
+  it("embeds CII and extracts it unchanged", async () => {
     const xml = ciiXml(invoice, "factur-x");
     const pdf = await embedFacturX(await pdfWithXmp(), xml, invoice["cbc:IssueDate"]);
     expect(extractFacturXXml(pdf)).toBe(xml);
@@ -219,7 +219,7 @@ describe("Factur-X im PDF", () => {
     expect(text).toContain("/AFRelationship /Alternative");
   });
 
-  it("dieselbe Rechnung ergibt dasselbe PDF", async () => {
+  it("produces the exact same PDF for identical inputs", async () => {
     const visual = await pdfWithXmp();
     const xml = ciiXml(invoice, "factur-x");
     expect(await embedFacturX(visual, xml, "2026-11-30")).toEqual(await embedFacturX(visual, xml, "2026-11-30"));

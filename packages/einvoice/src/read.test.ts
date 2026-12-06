@@ -18,7 +18,7 @@ async function pdfWith(attachments: { name: string; content: string }[]): Promis
 }
 
 describe("parseDecimal", () => {
-  it("rechnet exakt in ganzen Einheiten", () => {
+  it("computes exact integer units", () => {
     expect(parseDecimal("1234.5", 2, true)).toBe(123450);
     expect(parseDecimal("-0.07", 2, true)).toBe(-7);
     expect(parseDecimal("100.000", 2, true)).toBe(10000);
@@ -31,8 +31,8 @@ describe("parseDecimal", () => {
   });
 });
 
-describe("parseEInvoiceXml mit Fremdrechnungen", () => {
-  it("liest CII mit beliebigen Namensraumpräfixen", () => {
+describe("parseEInvoiceXml with external invoices", () => {
+  it("parses CII with arbitrary namespace prefixes", () => {
     const invoice = parseEInvoiceXml(fixture("cii-prefixes.xml"));
     expect(invoice).toEqual({
       syntax: "cii",
@@ -197,13 +197,13 @@ describe("tryParseEInvoiceXml", () => {
   });
 });
 
-describe("Bestellnummer (BT-13) und Auftragsnummer (BT-14)", () => {
+describe("purchase order (BT-13) and sales order (BT-14)", () => {
   const orders = (xml: string) => {
     const { buyerOrderReference, sellerOrderReference } = parseEInvoiceXml(xml);
     return { buyerOrderReference, sellerOrderReference };
   };
 
-  it("liest beide aus CII, Leerzeichen am Rand entfernt", () => {
+  it("reads both from CII with outer whitespace trimmed", () => {
     const xml = fixture("cii-prefixes.xml").replace(
       "</a:ApplicableHeaderTradeAgreement>",
       "<a:SellerOrderReferencedDocument><a:IssuerAssignedID> AB-99 </a:IssuerAssignedID></a:SellerOrderReferencedDocument>" +
@@ -212,7 +212,7 @@ describe("Bestellnummer (BT-13) und Auftragsnummer (BT-14)", () => {
     expect(orders(xml)).toEqual({ buyerOrderReference: "PO-4711", sellerOrderReference: "AB-99" });
   });
 
-  it("liest die Bestellnummer aus ZUGFeRD 1.0 (ram:ID im alten Pfad)", () => {
+  it("reads purchase order reference from ZUGFeRD 1.0 (ram:ID in legacy path)", () => {
     const xml = fixture("zugferd1-comfort.xml").replace(
       "</ram:ApplicableSupplyChainTradeAgreement>",
       "<ram:BuyerOrderReferencedDocument><ram:ID>PO-2013-1</ram:ID></ram:BuyerOrderReferencedDocument></ram:ApplicableSupplyChainTradeAgreement>",
@@ -220,7 +220,7 @@ describe("Bestellnummer (BT-13) und Auftragsnummer (BT-14)", () => {
     expect(orders(xml)).toEqual({ buyerOrderReference: "PO-2013-1", sellerOrderReference: undefined });
   });
 
-  it("liest beide aus UBL", () => {
+  it("reads both from UBL", () => {
     const xml = fixture("ubl-default-ns.xml").replace(
       "<agg:AccountingSupplierParty>",
       "<agg:OrderReference><cbc:ID>PO-4711</cbc:ID><cbc:SalesOrderID>AB-99</cbc:SalesOrderID></agg:OrderReference><agg:AccountingSupplierParty>",
@@ -228,7 +228,7 @@ describe("Bestellnummer (BT-13) und Auftragsnummer (BT-14)", () => {
     expect(orders(xml)).toEqual({ buyerOrderReference: "PO-4711", sellerOrderReference: "AB-99" });
   });
 
-  it("UBL: „NA“ oder leer als Bestellnummer ist keine Bestellnummer, die Auftragsnummer bleibt", () => {
+  it('UBL: "NA" or blank buyer order reference is treated as absent while keeping sales order', () => {
     for (const id of ["NA", " "]) {
       const xml = fixture("ubl-default-ns.xml").replace(
         "<agg:AccountingSupplierParty>",
@@ -238,7 +238,7 @@ describe("Bestellnummer (BT-13) und Auftragsnummer (BT-14)", () => {
     }
   });
 
-  it("liest beide aus einer UBL-Gutschrift", () => {
+  it("reads both from a UBL credit note", () => {
     const xml = fixture("ubl-creditnote-cbc-default.xml").replace(
       "<cac:AccountingSupplierParty>",
       "<cac:OrderReference><ID>PO-12</ID><SalesOrderID>AB-12</SalesOrderID></cac:OrderReference><cac:AccountingSupplierParty>",
@@ -247,18 +247,18 @@ describe("Bestellnummer (BT-13) und Auftragsnummer (BT-14)", () => {
   });
 
   it.each(["cii-prefixes.xml", "zugferd1-comfort.xml", "zugferd2-basicwl.xml", "ubl-default-ns.xml", "ubl-creditnote-cbc-default.xml"])(
-    "ohne die Felder fehlen beide (%s)",
+    "returns undefined for both when absent (%s)",
     (name) => {
       expect(orders(fixture(name))).toEqual({ buyerOrderReference: undefined, sellerOrderReference: undefined });
     },
   );
 });
 
-describe("Zahlungsbedingungen (BT-20)", () => {
-  // Skontozeilen wie im Beispiel 01.10a der XRechnung-Testsuite (itplr-kosit/xrechnung-testsuite)
+describe("payment terms (BT-20)", () => {
+  // Cash discount lines as in example 01.10a of the XRechnung test suite (itplr-kosit/xrechnung-testsuite)
   const skonto = "#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=14#PROZENT=1.00#\n";
 
-  it("liest die Zahlungsbedingungen aus CII, mehrere Angaben je Zeile", () => {
+  it("reads payment terms from CII, joining multiple entries by newline", () => {
     const xml = fixture("cii-prefixes.xml").replace(
       "<a:SpecifiedTradePaymentTerms>",
       `<a:SpecifiedTradePaymentTerms><a:Description>${skonto}</a:Description></a:SpecifiedTradePaymentTerms><a:SpecifiedTradePaymentTerms><a:Description>Zahlbar ohne Abzug in 30 Tagen</a:Description>`,
@@ -267,7 +267,7 @@ describe("Zahlungsbedingungen (BT-20)", () => {
     expect(parseEInvoiceXml(fixture("zugferd1-comfort.xml")).paymentTerms).toBe("Zahlbar innerhalb 30 Tagen netto");
   });
 
-  it("liest die Zahlungsbedingungen aus UBL", () => {
+  it("reads payment terms from UBL", () => {
     const xml = fixture("ubl-default-ns.xml").replace(
       "<agg:PaymentMeans>",
       `<agg:PaymentTerms><cbc:Note>${skonto}</cbc:Note></agg:PaymentTerms><agg:PaymentMeans>`,
@@ -277,8 +277,8 @@ describe("Zahlungsbedingungen (BT-20)", () => {
   });
 });
 
-describe("eingebettete XML in PDFs", () => {
-  it("findet zugferd-invoice.xml neben anderen Anhängen", async () => {
+describe("embedded XML in PDFs", () => {
+  it("prefers zugferd-invoice.xml alongside other attachments", async () => {
     const xml = fixture("cii-prefixes.xml");
     const pdf = await pdfWith([
       { name: "notiz.txt", content: "hallo" },
@@ -290,34 +290,34 @@ describe("eingebettete XML in PDFs", () => {
     expect(read).toMatchObject({ source: "zugferd", invoice: { number: "RE-2026/0815", gross: 21563 } });
   });
 
-  it("nimmt sonst die erste XML-Anlage", async () => {
+  it("falls back to the first XML attachment", async () => {
     const xml = fixture("ubl-default-ns.xml");
     const pdf = await pdfWith([{ name: "Invoice INV-77.XML", content: xml }]);
     expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "Invoice INV-77.XML", xml });
   });
 
-  it("liefert null für PDFs ohne Anlage, Bilder und Nicht-PDFs", async () => {
+  it("returns null for PDFs without attachments, images, and non-PDFs", async () => {
     const plain = await pdfWith([]);
     expect(await extractEmbeddedXml(plain)).toBeNull();
-    expect(await extractEmbeddedXml(Buffer.from("kein pdf"))).toBeNull();
+    expect(await extractEmbeddedXml(Buffer.from("not a pdf"))).toBeNull();
     expect(await readEInvoice({ bytes: plain, mimeType: "application/pdf", filename: "beleg.pdf" })).toBeNull();
     expect(await readEInvoice({ bytes: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: "image/jpeg", filename: "beleg.jpg" })).toBeNull();
   });
 
-  it("entpackt Anlagen höchstens bis zum Limit", async () => {
+  it("inflates attachments only up to the size limit", async () => {
     const bomb = `<a>${" ".repeat(MAX_EMBEDDED_BYTES)}</a>`;
     const pdf = await pdfWith([{ name: "factur-x.xml", content: bomb }]);
     expect(pdf.length).toBeLessThan(1024 * 1024);
     expect(await extractEmbeddedXml(pdf)).toBeNull();
   });
 
-  it("entpackt einen Anhang nur einmal, auch wenn viele Dateispezifikationen darauf zeigen", async () => {
+  it("inflates a stream only once even when many file specs reference it", async () => {
     const doc = await PDFDocument.create();
     doc.addPage();
     await doc.attach(Buffer.from(`<a>${" ".repeat(MAX_EMBEDDED_BYTES)}</a>`, "utf8"), "x.xml", { mimeType: "text/xml" });
-    await doc.save(); // bettet die Anlage ein und legt /AF an
+    await doc.save(); // embeds the attachment and creates /AF
     const stream = doc.catalog.lookup(PDFName.of("AF"), PDFArray).lookup(0, PDFDict).lookup(PDFName.of("EF"), PDFDict).get(PDFName.of("F"));
-    // ohne Namensbaum und /AF durchsucht die Erkennung alle Objekte; 500 Dateispezifikationen teilen sich eine Deflate-Bombe
+    // Without name tree and /AF, discovery scans all objects; 500 file specs share one deflate bomb
     doc.catalog.delete(PDFName.of("Names"));
     doc.catalog.delete(PDFName.of("AF"));
     for (let i = 0; i < 500; i++) {
@@ -329,14 +329,14 @@ describe("eingebettete XML in PDFs", () => {
     expect(performance.now() - start).toBeLessThan(2000);
   });
 
-  it("gibt nach MAX_EMBEDDED_ATTEMPTS verschiedenen Anlagen auf", async () => {
+  it("gives up after MAX_EMBEDDED_ATTEMPTS distinct attachments", async () => {
     const xml = fixture("ubl-default-ns.xml");
-    const junk = Array.from({ length: MAX_EMBEDDED_ATTEMPTS }, (_, i) => ({ name: `anlage-${i}.xml`, content: "keine xml" }));
+    const junk = Array.from({ length: MAX_EMBEDDED_ATTEMPTS }, (_, i) => ({ name: `anlage-${i}.xml`, content: "not xml" }));
     expect(await extractEmbeddedXml(await pdfWith([...junk.slice(1), { name: "rechnung.xml", content: xml }]))).toEqual({ filename: "rechnung.xml", xml });
     expect(await extractEmbeddedXml(await pdfWith([...junk, { name: "rechnung.xml", content: xml }]))).toBeNull();
   });
 
-  it("wirft bei XML-Dateien, die keine E-Rechnung sind", async () => {
+  it("throws on XML files that are not an e-invoice", async () => {
     await expect(readEInvoice({ bytes: Buffer.from("<a><b></a>"), mimeType: "text/xml", filename: "x.xml" })).rejects.toThrow(EInvoiceParseError);
   });
 });
