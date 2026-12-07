@@ -325,6 +325,18 @@ describe("Angriffe", () => {
     expect(readFileSync(join(p.state, "backup.err"), "utf8")).not.toContain("GEHEIM");
   });
 
+  it("Angriff: wer die Statusdatei aus dem Volume liest, kann den abgelegten Stand der App während des Backups nicht lesen", () => {
+    // App, Steuerzentrale und Monitoring lesen status.json aus dem Volume (README, „Statusdatei“), oft unter anderer
+    // Nutzerkennung. Der Stand liegt im selben Volume und ist die ganze Datenbank; das Skript der App legt ihn mit den
+    // gewöhnlichen Rechten seines Werkzeugs ab (sqlite3 VACUUM INTO, pg_dump: 644).
+    const p = umgebung();
+    const ablegen = skript("app/ablegen-rechte", 'echo "Datenbank" > "$1/app.db"\nchmod 644 "$1/app.db"\nstat -c %a "$1" > "$PROTOKOLL/rechte"');
+    const r = lauf(["backup.sh"], p, { ...appSkripte(), BACKUP_ABLEGEN: ablegen, RESTORE_CHECK_DAYS: "0" });
+    expect(r.code, r.stderr).toBe(0);
+    const rechte = Number.parseInt(readFileSync(join(p.protokoll, "rechte"), "utf8"), 8);
+    expect(rechte & 0o077, `Stand mit Rechten ${rechte.toString(8)}`).toBe(0);
+  });
+
   it("Angriff: eine Snapshot-ID mit Shell-Befehl wird abgelehnt, bevor restic oder ein Skript der App sie sieht", () => {
     const p = umgebung();
     lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
