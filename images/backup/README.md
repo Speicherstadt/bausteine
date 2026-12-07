@@ -49,7 +49,7 @@ Exit-Code 0 heißt Erfolg, alles andere Fehlschlag, und die letzten Zeilen auf s
 | Variable | Aufruf | Aufgabe |
 | --- | --- | --- |
 | `BACKUP_ABLEGEN` | `ablegen <verzeichnis>` | Einen konsistenten Stand in das leere Verzeichnis schreiben (`VACUUM INTO`, `pg_dump`). Legt es nichts ab, scheitert das Backup. |
-| `BACKUP_EINSPIELEN` | `einspielen <stand> <wurzel>` | Den Stand aus dem Snapshot einspielen. Unter `<wurzel>` liegen die Pfade aus `BACKUP_PATHS` mit vollem Pfad (`<wurzel>/daten/…`). Ob die App dafür gestoppt sein muss, prüft das Skript. |
+| `BACKUP_EINSPIELEN` | `einspielen <stand> <wurzel>` | Den Stand aus dem Snapshot einspielen. Unter `<wurzel>` liegen die Pfade aus `BACKUP_PATHS` mit vollem Pfad (`<wurzel>/daten/…`). Ob die App dafür gestoppt sein muss, prüft das Skript. Snapshots von vor dem Umstieg fehlt `<stand>`; ihr altes Format liegt unter `<wurzel>`. |
 | `BACKUP_PRUEFEN` | `pruefen <stand>` | Im Test-Restore prüfen, ob der Stand taugt (etwa in eine Wegwerf-Datenbank einspielen). Die letzte Zeile auf stdout ist die Zusammenfassung. Mit `backup-datei <pfad>` holt es einzelne Dateien aus dem Snapshot (`BACKUP_SNAPSHOT`). |
 
 Fehlt `BACKUP_PRUEFEN`, prüft der Test-Restore nur das Repository und holt den Stand zurück. Pfade, die so, wie sie

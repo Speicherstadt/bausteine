@@ -222,6 +222,19 @@ describe("Wiederherstellen", () => {
     expect(r.code, r.stderr).toBe(0);
     expect(readFileSync(join(p.protokoll, "einspielen"), "utf8")).toBe("2\nStand der App\nBeleg\n");
   });
+
+  it("ruft das Skript der App auch für einen Snapshot ohne Stand, damit es ein altes Format unter der Wurzel findet", () => {
+    const p = umgebung();
+    // Ein Snapshot von vor dem Umstieg: nur die Datei der alten Fassung, kein Stand
+    mkdirSync(join(p.repo, "snapshots/00000001/alt"), { recursive: true });
+    writeFileSync(join(p.repo, "config"), "");
+    writeFileSync(join(p.repo, "snapshots/00000001/alt/dump.sql"), "alter Dump");
+    const einspielen = skript("app/einspielen-alt", 'cat "$2/alt/dump.sql" > "$PROTOKOLL/einspielen"');
+    const r = lauf(["restore.sh", "00000001"], p, { BACKUP_EINSPIELEN: einspielen }, "ja\n");
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).toContain("Im Snapshot fehlt der Stand");
+    expect(readFileSync(join(p.protokoll, "einspielen"), "utf8")).toBe("alter Dump");
+  });
 });
 
 describe("Angriffe", () => {

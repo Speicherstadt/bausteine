@@ -2,7 +2,8 @@
 # Stellt einen Stand aus dem Backup wieder her: restic holt den Snapshot in ein Arbeitsverzeichnis, das Skript der App
 # spielt ihn ein (BACKUP_EINSPIELEN <stand> <wurzel>). <stand> ist der abgelegte Stand, unter <wurzel> liegen die
 # Pfade aus BACKUP_PATHS mit ihrem vollen Pfad (<wurzel>/daten/… für /daten/…). Ob die App dafür gestoppt sein muss
-# und was ersetzt wird, entscheidet das Skript der App.
+# und was ersetzt wird, entscheidet das Skript der App. Einem Snapshot von vor dem Umstieg auf dieses Image fehlt
+# <stand>; das Skript der App sucht dann sein altes Format unter <wurzel>.
 #
 #   restore.sh              verfügbare Stände anzeigen
 #   restore.sh latest       oder eine Snapshot-ID; fragt vor dem Einspielen nach
@@ -33,7 +34,7 @@ trap 'rm -rf "$work"' EXIT
 echo "Hole Snapshot $snapshot …"
 # Filter wirken nur auf latest; eine Snapshot-ID gilt unabhängig vom Host
 restic restore "$snapshot" --host "$BACKUP_HOST" --tag "${BACKUP_TAG:-backup}" --target "$work" | stream_without_credentials
-[ -d "$work$stand" ] || fail "Im Snapshot fehlt der Stand unter $stand; nichts geändert."
+[ -d "$work$stand" ] || echo "Hinweis: Im Snapshot fehlt der Stand unter $stand (älter als dieses Image?); das Skript der App sucht unter der Wurzel." >&2
 echo "Spiele den Stand ein …"
 "$BACKUP_EINSPIELEN" "$work$stand" "$work" || fail "Stand einspielen ist fehlgeschlagen (Exit-Code $?)."
 echo "Fertig."
