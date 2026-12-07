@@ -253,6 +253,13 @@ describe("Geheime Teile des eingestellten Ziels (geheime_teile_entfernen)", () =
       'rclone: CRITICAL: Failed to create file system for ":sftp,host=backup.example,user=nutzer,pass=GEHEIM:app": input too short',
       'rclone: CRITICAL: Failed to create file system for ":sftp:app": input too short',
     ],
+    // Ein Wert in "…" (rclone-Doku „Connection strings“): rclone nennt ihn in Go-Schreibweise mit \" statt ", so mit
+    // rclone 1.76.0 gesehen; das wörtliche Stück aus dem Ziel steht so nicht in der Meldung
+    [
+      'rclone::sftp,host=backup.example,user=nutzer,pass="GEHEIM-1234":app',
+      'rclone: CRITICAL: Failed to create file system for ":sftp,host=backup.example,user=nutzer,pass=\\"GEHEIM-1234\\":app": input too short',
+      'rclone: CRITICAL: Failed to create file system for ":sftp:app": input too short',
+    ],
     ["rest:https://nutzer:GEHEIM@backup.example/app", "Anmeldung als nutzer:GEHEIM@backup.example abgelehnt", "Anmeldung als backup.example abgelehnt"],
     ["rest:https://hans:GEHEIM@host/app", "x https://hans:GEHEIM@host/app y", "x https://host/app y"],
   ])("Angriff: %s erscheint in keiner Form", (repository, text, erwartet) => {
