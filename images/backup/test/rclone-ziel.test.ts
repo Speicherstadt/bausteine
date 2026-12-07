@@ -96,6 +96,22 @@ describe("configure_rclone", () => {
     expect(r.stderr).not.toContain("Abschnitt webdav fehlt");
   });
 
+  it("Angriff: eine Zeile der Konfiguration, die rclone nicht lesen kann, erscheint nicht im Log", () => {
+    // Ein OAuth-Token, beim Einfügen umgebrochen: rclone 1.76.0 nennt die Zeile samt Inhalt, so mit echtem rclone gesehen:
+    // CRITICAL: Failed to load config file "/c.conf": could not parse line: GEHEIM-1234"}
+    const conf = konfiguration('[onedrive]\ntype = onedrive\ntoken = {"access_token":"a","refresh_token":"x\nGEHEIM-1234"}\n');
+    const rclone = join(arbeit, "rclone-zeile");
+    writeFileSync(
+      rclone,
+      `#!/bin/sh\necho "$(date '+%Y/%m/%d %H:%M:%S') CRITICAL: Failed to load config file \\"$RCLONE_CONFIG\\": could not parse line: $(sed -n 4p "$RCLONE_CONFIG")" >&2\nexit 1\n`,
+    );
+    chmodSync(rclone, 0o755);
+    const r = pruefe({ RESTIC_REPOSITORY: "rclone:onedrive:app", RCLONE_CONFIG: conf, RCLONE_BIN: rclone });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("rclone kann");
+    expect(r.stderr + r.stdout).not.toContain("GEHEIM");
+  });
+
   it("nimmt einen Abschnitt mit Parametern als Verbindungszeichenkette (remote,parameter=wert:pfad)", () => {
     // rclone-Doku, „Connection strings“: remote,parameter=value,parameter2=value2:path/to/dir
     const conf = konfiguration(webdavConf);
