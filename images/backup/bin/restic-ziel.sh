@@ -28,11 +28,13 @@ rclone_ziel_abschnitt() {
 
 # RESTIC_REPOSITORY ohne Zugangsdaten: Nutzer und Passwort einer Adresse (credentials_from_address), den Nutzer von
 # sftp:nutzer@host und die Parameter einer rclone-Verbindungszeichenkette (rclone::sftp,pass=…:pfad). Anders als in
-# einer Meldung beenden Leerraum und " die Zugangsdaten hier nicht, sie gehören zum Passwort.
+# einer Meldung beenden Leerraum und " die Zugangsdaten hier nicht, sie gehören zum Passwort. Der Name des Abschnitts
+# reicht bis zum ersten , oder :, denn rclone erlaubt darin auch Leerzeichen, + und @ und Buchstaben außerhalb von
+# ASCII (rclone-Doku „Valid remote names“, Angriffstest in test/ablauf.test.ts).
 target_without_credentials() {
   printf '%s\n' "${RESTIC_REPOSITORY:-}" | credentials_from_address | sed -E \
     -e 's#^sftp:([^/][^/@]*)@#sftp:#' \
-    -e "s#^(rclone::?[A-Za-z0-9_.-]+),(\"[^\"]*\"|'[^']*'|[^:\"'])*#\\1#"
+    -e "s#^(rclone::?[^,:]+),(\"[^\"]*\"|'[^']*'|[^:\"'])*#\\1#"
 }
 
 # Text auf stdin ohne Zugangsdaten, etwa eine Fehlermeldung von restic: dieselben Regeln für jede Adresse bis zum
@@ -44,7 +46,7 @@ target_without_credentials() {
 message_without_credentials() {
   geheime_teile_entfernen | credentials_from_address meldung | sed -E \
     -e 's#(^|[^[:alnum:]_]|\\[nrt])sftp:[^/[:space:]@]+@#\1sftp:#g' \
-    -e "s#(^|[^[:alnum:]_]|\\\\[nrt])(rclone::?[A-Za-z0-9_.-]+),(\"[^\"]*\"|'[^']*'|[^[:space:]:\"'])*#\\1\\2#g" \
+    -e "s#(^|[^[:alnum:]_]|\\\\[nrt])(rclone::?[^][:space:],:\"'\\\\]+),(\"[^\"]*\"|'[^']*'|[^[:space:]:\"'])*#\\1\\2#g" \
     -e 's%((^|[^[:alnum:]_])parse \\?"[A-Za-z][A-Za-z0-9+.-]*://)([^"\\]|\\.)*(\\?": )%\1\4%g' \
     -e 's%(invalid (port|URL escape|character)) \\?"([^"\\]|\\.)*\\?"%\1%g'
 }
