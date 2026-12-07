@@ -25,6 +25,7 @@ Jeder Text an den Beitragenden folgt dem Verhaltenskodex des Projekts (`CODE_OF_
 ## 0. Holen
 
 - **Rolle:** Ist die aufrufende Person Autor oder Co-Autor des Pull Requests: Selbstprüfung. Sonst Maintainer-Prüfung, nur mit Schreibrecht im Repository; ohne Schreibrecht abbrechen.
+- **Zuweisen** (nur Maintainer-Prüfung, docs/mitwirken.md des Projekts, „Review“, „Wer prüft gerade“): Ist der Pull Request jemand anderem als dem Autor und der prüfenden Person zugewiesen, anhalten und die prüfende Person fragen; sonst `gh pr edit <nr> --add-assignee @me`, außer `prs-abarbeiten` hat das schon getan.
 - **Unabhängig:** Hat diese Session am Code mitgeschrieben: einen frischen Agenten oder Subagenten mit diesem Skill, der Rolle und der PR-Nummer starten, ohne eigene Einschätzung (wie `tdd-review`, Schritt 0). Gibt es für eine Selbstprüfung noch keinen Pull Request, vorher einen Entwurf nach Skill `beitrag` anlegen.
 - Metadaten mit dem vorhandenen GitHub-Werkzeug (`gh pr view <nr> --json …`, MCP oder Web-Oberfläche): Autor, Fork oder Branch im Repo, Entwurf, Titel, Beschreibung, verknüpfte Issues, Commits, Checks, vorhandene Kommentare und Reviews, besonders den Kommentar von „PR-Regeln“.
 - Code: `git fetch origin main pull/<nr>/head:pr-<nr>`, dann `git diff --stat origin/main...pr-<nr>` und `git diff origin/main...pr-<nr>`. Konflikte: `git merge-tree --write-tree origin/main pr-<nr>`.
