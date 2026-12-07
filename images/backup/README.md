@@ -65,7 +65,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `RESTIC_REPOSITORY` | – | Ziel (`/backups`, `sftp:…`, `s3:…`, `rest:…`, `rclone:<abschnitt>:<pfad>`); leer heißt ausgeschaltet |
 | `RESTIC_PASSWORD` / `RESTIC_PASSWORD_FILE` | – | Passwort des Repositorys |
 | `BACKUP_HOST` | Pflicht | Name der Installation an jedem Snapshot; je Instanz in einem Repository ein eigener |
-| `BACKUP_TAG` | `backup` | Tag an jedem Snapshot; aufbewahrt wird je Host und Tag |
+| `BACKUP_TAG` | `backup` | Tag an jedem Snapshot; aufgeräumt und aufgelistet werden alle Stände mit diesem Tag, je Host nach den Fristen |
 | `BACKUP_PATHS` | – | Weitere Pfade, durch Leerraum getrennt |
 | `BACKUP_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` / `_YEARLY` | 14 / 8 / 12 / 0 | Aufbewahrung; 0 heißt diese Frist nicht. Kontext: die Standards; Haben: 14 / 0 / 24 / 11 |
 | `BACKUP_TIME` | `03:15` | Uhrzeit des täglichen Backups, Zeitzone `TZ` (`Europe/Berlin`) |

@@ -104,6 +104,9 @@ an backup.sh > /dev/null || nicht "backup.sh mit eigener Aufbewahrung scheitert"
 EXTRA=()
 [ "$(an sh -c 'restic snapshots --json | jq length')" = 1 ] || nicht "BACKUP_KEEP_DAILY=1 lässt mehr als einen Stand des Tages stehen"
 ok "Aufbewahrung ist einstellbar (ein Stand je Tag bleibt)"
+an sh -c 'restic backup --host alter-server --tag beispiel-sqlite /daten/app.db' > /dev/null
+[[ "$(an restore.sh 2>&1 < /dev/null)" == *alter-server* ]] || nicht "restore.sh zeigt Stände eines anderen Hosts mit dem Tag nicht"
+ok "restore.sh zeigt auch Stände eines anderen Hosts mit dem Tag"
 
 echo "# Hängendes Melde-Skript"
 start="$(date +%s)"

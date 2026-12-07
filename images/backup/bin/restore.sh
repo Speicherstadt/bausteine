@@ -27,7 +27,8 @@ configure_rclone
 
 snapshot="${1:-}"
 if [ -z "$snapshot" ]; then
-  restic snapshots --host "$BACKUP_HOST" --tag "${BACKUP_TAG:-backup}" | stream_without_credentials
+  # Alle Hosts mit diesem Tag, auch ältere Stände unter einem anderen Host; einspielen lassen sie sich mit ihrer ID
+  restic snapshots --tag "${BACKUP_TAG:-backup}" | stream_without_credentials
   echo "Aufruf: restore.sh <snapshot-id|latest>; latest ist der neueste Stand von Host $BACKUP_HOST." >&2
   exit 2
 fi

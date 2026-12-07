@@ -499,3 +499,23 @@ describe("Ergebnis melden (BACKUP_MELDEN)", () => {
     expect(r.stdout + r.stderr).not.toContain("GEHEIM");
   });
 });
+
+describe("Stände anderer Hosts mit demselben Tag", () => {
+  // Etwa Stände, die eine App vor dem Umstieg unter dem Hostnamen des Servers gesichert hat: Sie werden nach denselben
+  // Fristen weniger (je Host gruppiert) und erscheinen in der Liste von restore.sh
+  it("räumt Stände aller Hosts mit dem Tag auf, je Host gruppiert", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    const forget = aufrufe(p).find((z) => z.startsWith("forget"));
+    expect(forget).toContain("--tag backup --group-by host,tags");
+    expect(forget).not.toContain("--host");
+  });
+
+  it("listet in restore.sh ohne Argument die Stände aller Hosts mit dem Tag", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    expect(lauf(["restore.sh"], p, appSkripte()).code).toBe(2);
+    const liste = aufrufe(p).find((z) => z.startsWith("snapshots") && !z.includes("--json"));
+    expect(liste).toBe("snapshots --tag backup");
+  });
+});
