@@ -299,6 +299,32 @@ describe("Angriffe", () => {
     expect(readFileSync(join(p.state, "backup.err"), "utf8")).not.toContain("GEHEIM");
   });
 
+  // rclone erlaubt in Namen von Abschnitten auch Leerzeichen, + und @ und Buchstaben außerhalb von ASCII (rclone-Doku
+  // „Valid remote names“); Parameter dahinter überschreiben die Datei (rclone:<abschnitt>,pass=…:<pfad>). So mit echtem
+  // restic 0.20.0 und rclone 1.76.0 gesehen: restic nennt das Ziel, rclone die Verbindungszeichenkette ohne rclone:.
+  it.each(["mein ziel", "a+b", "büro", "nas@haus"])("Angriff: der Abschnitt %s mit Passwort im Ziel erscheint in keiner Ausgabe und keinem Status", (abschnitt) => {
+    const p = umgebung();
+    const conf = join(arbeit, "rclone.conf");
+    writeFileSync(conf, `[${abschnitt}]\ntype = sftp\n`);
+    chmodSync(conf, 0o600);
+    const rclone = skript("rclone", `printf '%s:\\n' "${abschnitt}"`);
+    const env = {
+      RESTIC_REPOSITORY: `rclone:${abschnitt},pass=GEHEIM-1234:app`,
+      RCLONE_CONFIG: conf,
+      RCLONE_BIN: rclone,
+      RESTIC_ERSATZ_FEHLER: "1",
+      ...appSkripte(),
+    };
+    for (const befehl of ["backup.sh", "restore-check.sh", "restore.sh"]) {
+      const r = lauf([befehl], p, env);
+      expect(r.code, befehl).not.toBe(0);
+      expect(r.stdout + r.stderr, befehl).not.toContain("GEHEIM");
+    }
+    expect(readFileSync(join(p.state, "status.json"), "utf8")).not.toContain("GEHEIM");
+    expect(status(p).target).toBe(`rclone:${abschnitt}:app`);
+    expect(readFileSync(join(p.state, "backup.err"), "utf8")).not.toContain("GEHEIM");
+  });
+
   it("Angriff: eine Snapshot-ID mit Shell-Befehl wird abgelehnt, bevor restic oder ein Skript der App sie sieht", () => {
     const p = umgebung();
     lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
