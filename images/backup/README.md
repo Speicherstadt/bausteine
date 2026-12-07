@@ -43,7 +43,7 @@ backup:
   healthcheck: { test: ["CMD", "backup-gesund"], interval: 5m }
 ```
 
-### Die drei Skripte der App
+### Die Skripte der App
 
 Das Image ruft sie direkt mit Argumenten auf, nie über eine Shell; sie laufen mit der Umgebung des Containers.
 Exit-Code 0 heißt Erfolg, alles andere Fehlschlag, und die letzten Zeilen auf stderr werden die Meldung im Status.
@@ -53,6 +53,7 @@ Exit-Code 0 heißt Erfolg, alles andere Fehlschlag, und die letzten Zeilen auf s
 | `BACKUP_ABLEGEN` | `ablegen <verzeichnis>` | Einen konsistenten Stand in das leere Verzeichnis schreiben (`VACUUM INTO`, `pg_dump`). Legt es nichts ab, scheitert das Backup. |
 | `BACKUP_EINSPIELEN` | `einspielen <stand> <wurzel>` | Den Stand aus dem Snapshot einspielen. Unter `<wurzel>` liegen die Pfade aus `BACKUP_PATHS` mit vollem Pfad (`<wurzel>/daten/…`). Muss die App dafür gestoppt sein, stellt das Skript das selbst sicher (etwa: keine offenen Verbindungen zur Datenbank). Snapshots von vor dem Umstieg fehlt `<stand>`; ihr altes Format liegt unter `<wurzel>`. |
 | `BACKUP_PRUEFEN` | `pruefen <stand>` | Im Test-Restore prüfen, ob der Stand taugt (etwa in eine Wegwerf-Datenbank einspielen). Die letzte Zeile auf stdout ist die Zusammenfassung. Mit `backup-datei <pfad>` holt es einzelne Dateien aus dem Snapshot (`BACKUP_SNAPSHOT`). |
+| `BACKUP_MELDEN` | `melden <status.json> <backup\|restore_check>` | Optional: nach jedem Backup und Test-Restore das Ergebnis übernehmen, etwa in den eigenen Verlauf der App. Die Statusdatei enthält dann schon diesen Lauf. Scheitert das Skript, zählt der Lauf trotzdem. |
 
 Fehlt `BACKUP_PRUEFEN`, prüft der Test-Restore nur das Repository und holt den Stand zurück. Pfade, die so, wie sie
 sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PATHS` statt im Stand.

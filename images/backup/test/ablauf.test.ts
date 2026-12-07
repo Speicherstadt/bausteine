@@ -444,3 +444,48 @@ describe("Ungültiges RESTORE_CHECK_DAYS", () => {
     expect(status(p)).toMatchObject({ lastRun: { ok: true }, lastRestoreCheck: { ok: true } });
   });
 });
+
+describe("Ergebnis melden (BACKUP_MELDEN)", () => {
+  /** Melde-Skript, das Argumente und den Stand der Statusdatei beim Aufruf protokolliert */
+  const melden = (rest = "") =>
+    skript("app/melden", `printf '%s %s %s\\n' "$#" "$2" "$(jq -c '{run: .lastRun.ok, check: .lastRestoreCheck.ok}' "$1")" >> "$PROTOKOLL/melden"\n${rest}`);
+
+  it("bekommt nach Backup und Test-Restore die Statusdatei, die den Lauf schon enthält", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { ...appSkripte(), BACKUP_MELDEN: melden() });
+    expect(r.code, r.stderr).toBe(0);
+    expect(readFileSync(join(p.protokoll, "melden"), "utf8")).toBe('2 backup {"run":true,"check":null}\n2 restore_check {"run":true,"check":true}\n');
+  });
+
+  it("meldet auch einen gescheiterten Lauf", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, { ...appSkripte(), BACKUP_ABLEGEN: skript("app/kaputt", "exit 1"), BACKUP_MELDEN: melden() });
+    expect(readFileSync(join(p.protokoll, "melden"), "utf8")).toBe('2 backup {"run":false,"check":null}\n');
+  });
+
+  it("lässt den Lauf nicht scheitern, wenn das Melden scheitert oder das Skript fehlt", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { ...appSkripte(), BACKUP_MELDEN: melden('echo "Datenbank weg" >&2; exit 2') });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).toContain("Datenbank weg");
+    expect(r.stderr).toContain("BACKUP_MELDEN ist fehlgeschlagen");
+    expect(status(p).lastRun.ok).toBe(true);
+    const q = umgebung();
+    const s = lauf(["backup.sh"], q, { ...appSkripte(), BACKUP_MELDEN: join(arbeit, "gibt-es-nicht") });
+    expect(s.code, s.stderr).toBe(0);
+    expect(s.stderr).toContain("Ergebnis nicht gemeldet");
+  });
+
+  it("Angriff: was das Melde-Skript über das Ziel ausgibt, erscheint ohne Zugangsdaten", () => {
+    const p = umgebung();
+    const env = {
+      RESTIC_REPOSITORY: "rest:https://nutzer:GEHEIM@backup.example/app",
+      RESTIC_ERSATZ_FEHLER: "1",
+      ...appSkripte(),
+      BACKUP_MELDEN: melden('echo "Melde für $RESTIC_REPOSITORY" >&2'),
+    };
+    const r = lauf(["backup.sh"], p, env);
+    expect(r.stderr).toContain("Melde für rest:https://backup.example/app");
+    expect(r.stdout + r.stderr).not.toContain("GEHEIM");
+  });
+});
