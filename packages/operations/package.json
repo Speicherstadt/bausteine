@@ -1,5 +1,5 @@
 {
-  "name": "@speicherstadt/betrieb",
+  "name": "@speicherstadt/operations",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Speicherstadt/bausteine.git",
-    "directory": "packages/betrieb"
+    "directory": "packages/operations"
   },
   "exports": {
     ".": "./src/index.ts",

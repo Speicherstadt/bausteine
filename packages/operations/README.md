@@ -1,4 +1,4 @@
-# @speicherstadt/betrieb
+# @speicherstadt/operations
 
 What every app needs to run in operation, without a framework: a health answer with the real state, a consistent
 copy of a SQLite database for the backup, and the backup image's status file read with a schema. For Bun
@@ -17,7 +17,7 @@ PostgreSQL dumps stay in the app (`pg_dump` in its `BACKUP_ABLEGEN`).
 ## Health
 
 ```ts
-import { createHealth } from "@speicherstadt/betrieb/health";
+import { createHealth } from "@speicherstadt/operations/health";
 
 const health = createHealth({
   checks: {
@@ -40,7 +40,7 @@ carry `Cache-Control: no-store`. `health.check()` gives the same report without 
 ## SQLite snapshot
 
 ```ts
-import { writeSqliteSnapshot } from "@speicherstadt/betrieb/sqlite-snapshot";
+import { writeSqliteSnapshot } from "@speicherstadt/operations/sqlite-snapshot";
 
 const result = writeSqliteSnapshot("/data/app.db", "/var/lib/backup/stand/app.db");
 // { ok: true, bytes: 73400320 } or { ok: false, error: "no-database" | "target-exists" | "damaged-copy" }
@@ -55,14 +55,14 @@ target is never replaced, also not one that appears while the copy is written. E
 The same as a command, for the backup image's `BACKUP_ABLEGEN` script or a manifest:
 
 ```sh
-bun node_modules/@speicherstadt/betrieb/src/sqlite-snapshot-command.ts /data/app.db "$1/app.db"
+bun node_modules/@speicherstadt/operations/src/sqlite-snapshot-command.ts /data/app.db "$1/app.db"
 # 0: written, the size on stdout; 1: not written, the reason on stderr; 2: wrong call
 ```
 
 ## Backup status
 
 ```ts
-import { readBackupStatus } from "@speicherstadt/betrieb/backup-status";
+import { readBackupStatus } from "@speicherstadt/operations/backup-status";
 
 const result = await readBackupStatus("/var/lib/backup/status.json");
 if (result.ok) show(result.status.lastSuccess, result.status.lastRun?.ok);

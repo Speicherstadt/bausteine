@@ -92,7 +92,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 
 `$BACKUP_STATE/status.json`, Format 1, nach jedem Lauf ersetzt (daneben geschrieben und umbenannt). Andere Programme
 (App, Steuerzentrale, Monitoring) lesen sie aus dem Volume, in TypeScript mit dem Schema aus dem Paket
-[`betrieb`](../../packages/betrieb#backup-status). Die Tests der Abläufe (`test/ablauf.test.ts`) lesen jede
+[`operations`](../../packages/operations#backup-status). Die Tests der Abläufe (`test/ablauf.test.ts`) lesen jede
 Statusdatei, die sie erzeugen, mit diesem Schema.
 
 ```json

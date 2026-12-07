@@ -29,8 +29,8 @@
         "@types/node": "^26.0.0",
       },
     },
-    "packages/betrieb": {
-      "name": "@speicherstadt/betrieb",
+    "packages/operations": {
+      "name": "@speicherstadt/operations",
       "version": "0.1.0",
       "bin": {
         "sqlite-snapshot": "./src/sqlite-snapshot-command.ts",
@@ -206,7 +206,7 @@
 
     "@speicherstadt/auth-security": ["@speicherstadt/auth-security@workspace:packages/auth-security"],
 
-    "@speicherstadt/betrieb": ["@speicherstadt/betrieb@workspace:packages/betrieb"],
+    "@speicherstadt/operations": ["@speicherstadt/operations@workspace:packages/operations"],
 
     "@speicherstadt/einvoice": ["@speicherstadt/einvoice@workspace:packages/einvoice"],
 

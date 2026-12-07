@@ -11,7 +11,7 @@ let dir: string;
 let database: string;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "betrieb-snapshot-"));
+  dir = mkdtempSync(join(tmpdir(), "operations-snapshot-"));
   database = join(dir, "app.db");
   const db = new Database(database);
   db.exec("PRAGMA journal_mode = WAL");

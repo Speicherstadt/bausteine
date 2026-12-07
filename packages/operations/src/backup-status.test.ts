@@ -136,7 +136,7 @@ describe("readBackupStatus", () => {
   });
 
   test("reads the file, and says missing before the backup container ever ran", async () => {
-    dir = mkdtempSync(join(tmpdir(), "betrieb-status-"));
+    dir = mkdtempSync(join(tmpdir(), "operations-status-"));
     const path = join(dir, "status.json");
     expect(await readBackupStatus(path)).toEqual({ ok: false, problem: "missing" });
     writeFileSync(path, `${JSON.stringify(EXAMPLE)}\n`);

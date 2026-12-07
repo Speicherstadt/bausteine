@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseBackupStatusText } from "../../../packages/betrieb/src/backup-status.ts";
+import { parseBackupStatusText } from "../../../packages/operations/src/backup-status.ts";
 
 /**
  * Abläufe des Images mit einem Ersatz für restic (test/restic-ersatz): schnell und ohne Docker. Dasselbe mit echtem
@@ -57,7 +57,7 @@ function lauf(befehl: string[], p: Pfade, env: Record<string, string> = {}, inpu
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
-/** Die Statusdatei, wie sie ist; jede muss das Schema von `betrieb` bestehen, das Format 1 für TypeScript liest */
+/** Die Statusdatei, wie sie ist; jede muss das Schema von `operations` bestehen, das Format 1 für TypeScript liest */
 const status = (p: Pfade) => {
   const inhalt = readFileSync(join(p.state, "status.json"), "utf8");
   expect(parseBackupStatusText(inhalt)).toMatchObject({ ok: true });
