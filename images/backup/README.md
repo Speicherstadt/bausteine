@@ -66,7 +66,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `RESTIC_PASSWORD` / `RESTIC_PASSWORD_FILE` | – | Passwort des Repositorys |
 | `BACKUP_HOST` | Pflicht | Name der Installation an jedem Snapshot; je Instanz in einem Repository ein eigener |
 | `BACKUP_TAG` | Pflicht | Name der App an jedem Snapshot, etwa `haben`; aufgeräumt und aufgelistet werden alle Stände mit diesem Tag, je Host nach den Fristen. Apps im selben Repository brauchen verschiedene Tags |
-| `BACKUP_PATHS` | – | Weitere Pfade, durch Leerraum getrennt; mit `?` davor wird ein fehlender Pfad übersprungen statt den Lauf abzubrechen (ob er fehlen darf, prüft dann „ablegen“) |
+| `BACKUP_PATHS` | – | Weitere Pfade, durch Leerraum getrennt; mit `?` davor wird ein fehlender Pfad übersprungen statt den Lauf abzubrechen (ob er fehlen darf, prüft dann „ablegen“; ohne „ablegen“ scheitert der Lauf, wenn alle fehlen) |
 | `BACKUP_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` / `_YEARLY` | 14 / 8 / 12 / 0 | Aufbewahrung; 0 heißt diese Frist nicht. Kontext: die Standards; Haben: 14 / 0 / 24 / 11 |
 | `BACKUP_TIME` | `03:15` | Uhrzeit des täglichen Backups, Zeitzone `TZ` (`Europe/Berlin`) |
 | `RESTORE_CHECK_DAYS` | 7 | Abstand der Test-Restores in Tagen, 0 aus; nach einem gescheiterten folgt der nächste beim nächsten Backup |

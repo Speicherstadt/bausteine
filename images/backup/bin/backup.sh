@@ -59,7 +59,10 @@ for pfad in "${eintraege[@]}"; do
     fail "BACKUP_PATHS: $pfad existiert nicht."
   fi
 done
-[ -n "${BACKUP_ABLEGEN:-}" ] || [ "${#eintraege[@]}" -gt 0 ] || fail "Nichts zu sichern: BACKUP_ABLEGEN oder BACKUP_PATHS setzen."
+# Ohne Stand der App muss ein Pfad da sein: Ein leerer Snapshot zählte sonst als Erfolg, und die Aufbewahrung räumte
+# die Stände mit Daten auf (etwa wenn ein Volume nicht eingehängt ist und alle Pfade ein ? tragen)
+[ -n "${BACKUP_ABLEGEN:-}" ] || [ "${#pfade[@]}" -gt 0 ] \
+  || fail "Nichts zu sichern: BACKUP_ABLEGEN setzen oder BACKUP_PATHS mit mindestens einem vorhandenen Pfad."
 
 # Beim ersten Lauf das Repository anlegen; ein fehlendes meldet restic mit Exit-Code 10
 rc=0
