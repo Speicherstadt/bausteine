@@ -12,9 +12,10 @@ jetzt() {
   date -u +%Y-%m-%dT%H:%M:%SZ
 }
 
-# Bisheriger Status oder ein leerer; eine kaputte Datei zählt als leer, statt den Lauf scheitern zu lassen
+# Bisheriger Status oder ein leerer; eine kaputte Datei zählt als leer, statt den Lauf scheitern zu lassen. Mit --slurp
+# als Ganzes: Eine abgeschnittene Datei mit einem heilen Objekt am Anfang ergäbe sonst zwei Objekte, also kein JSON.
 status_alt() {
-  jq -ce 'select(type == "object" and .format == 1)' "$(status_datei)" 2> /dev/null \
+  jq -cse 'if length == 1 and (.[0] | type == "object" and .format == 1) then .[0] else empty end' "$(status_datei)" 2> /dev/null \
     || printf '{"lastRun":null,"lastSuccess":null,"lastRestoreCheck":null}\n'
 }
 
@@ -37,6 +38,12 @@ status_schreiben() {
 # Kein Ziel gesetzt: ausgeschaltet. Frühere Läufe bleiben zur Auskunft stehen.
 status_ausgeschaltet() {
   status_schreiben '.enabled = false | .target = null'
+}
+
+# Ziel gesetzt (Start des Zeitplans): eingeschaltet, auch bevor der erste Lauf etwas einträgt
+status_eingeschaltet() {
+  # shellcheck disable=SC2016 # $ziel ist eine Variable von jq
+  status_schreiben '.enabled = true | .target = $ziel' --arg ziel "$(target_without_credentials)"
 }
 
 # status_lauf <backup|restore_check> <true|false> <Start, Sekunden seit 1970> <snapshot> <bytes> <meldung>

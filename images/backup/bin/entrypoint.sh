@@ -20,6 +20,7 @@ if ! eingeschaltet; then
     wait $!
   done
 fi
+status_eingeschaltet
 
 [[ "${BACKUP_TIME:-}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] \
   || fail "BACKUP_TIME muss die Form HH:MM haben, ist aber: ${BACKUP_TIME:-leer}"
