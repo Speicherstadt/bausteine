@@ -1,0 +1,18 @@
+#!/bin/bash
+# Beispiel „Stand prüfen“ einer PostgreSQL-App für den Test-Restore: pruefen <stand>. Spielt den Dump in eine
+# Wegwerf-Datenbank ein und zählt die Notizen; danach wird sie gelöscht. Die letzte Zeile auf stdout ist die
+# Zusammenfassung im Status.
+set -euo pipefail
+fail() {
+  echo "$*" >&2
+  exit 1
+}
+export PGOPTIONS="-c client_min_messages=warning"
+# Eigener Name je Lauf: Zwei Test-Restores dürfen sich die Wegwerf-Datenbank nicht gegenseitig löschen
+pruef_db="${PGDATABASE}_pruefen_$(date +%Y%m%d%H%M%S)_$RANDOM"
+trap 'dropdb --if-exists "$pruef_db"' EXIT
+createdb "$pruef_db"
+pg_restore --no-owner --exit-on-error -d "$pruef_db" "$1/datenbank.dump" || fail "Der Dump ließ sich nicht einspielen."
+notizen="$(psql -X -At -v ON_ERROR_STOP=1 -d "$pruef_db" -c 'SELECT count(*) FROM notizen')" || fail "Im Dump fehlt die Tabelle notizen."
+[ "$notizen" -gt 0 ] || fail "Der Dump enthält keine Notizen."
+echo "Dump eingespielt, $notizen Notizen"

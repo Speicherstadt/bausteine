@@ -1,0 +1,57 @@
+#!/bin/bash
+# Ersatz für restic in test/ablauf.test.ts: ein Repository als Verzeichnis, nur die Befehle und Ausgaben, die die
+# Skripte des Images nutzen. Jeder Aufruf steht in <repository>/aufrufe. Mit RESTIC_ERSATZ_FEHLER scheitert jeder
+# Aufruf so, wie restic an einem unerreichbaren Ziel scheitert: mit dem Ziel samt Zugangsdaten in der Meldung.
+set -euo pipefail
+repo="${RESTIC_REPOSITORY:?}"
+if [ -n "${RESTIC_ERSATZ_FEHLER:-}" ]; then
+  echo "Fatal: unable to open repository at $repo: dial tcp: connection refused" >&2
+  exit 1
+fi
+[ ! -d "$repo" ] || printf '%s\n' "$*" >> "$repo/aufrufe"
+befehl="$1"
+shift
+args=()
+target=""
+include=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target) target="$2"; shift 2 ;;
+    --include) include="$2"; shift 2 ;;
+    --host | --tag | --retry-lock | --read-data-subset | --group-by | --keep-*) shift 2 ;;
+    --*) shift ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+letzter() { ls "$repo/snapshots" | sort | tail -n 1; }
+snap() { if [ "$1" = latest ]; then letzter; else ls "$repo/snapshots" | grep "^$1" | head -n 1; fi; }
+case "$befehl" in
+  cat) [ -f "$repo/config" ] || { echo "Fatal: repository does not exist: unable to open config file" >&2; exit 10; } ;;
+  init) mkdir -p "$repo/snapshots" && touch "$repo/config" && echo "created restic repository 0123456789 at $repo" ;;
+  backup)
+    id="$(printf '%08x' $(($(ls "$repo/snapshots" | wc -l) + 1)))"
+    mkdir -p "$repo/snapshots/$id"
+    for pfad in "${args[@]}"; do cp -a --parents "$pfad" "$repo/snapshots/$id/"; done
+    bytes="$(du -sb "$repo/snapshots/$id" | cut -f1)"
+    dateien="$(find "$repo/snapshots/$id" -type f | wc -l)"
+    printf '{"message_type":"summary","total_files_processed":%s,"total_bytes_processed":%s,"snapshot_id":"%s%s"}\n' \
+      "$dateien" "$bytes" "$id" "$id$id$id$id$id$id$id"
+    ;;
+  snapshots)
+    id="$(snap "${args[0]:-latest}")"
+    if [ -n "$id" ]; then printf '[{"short_id":"%s"}]\n' "$id"; else echo '[]'; fi
+    ;;
+  restore)
+    id="$(snap "${args[0]}")"
+    mkdir -p "$target"
+    if [ -n "$include" ]; then
+      [ ! -e "$repo/snapshots/$id$include" ] || { mkdir -p "$target$(dirname "$include")" && cp -a "$repo/snapshots/$id$include" "$target$include"; }
+    else
+      cp -a "$repo/snapshots/$id/." "$target/"
+    fi
+    ;;
+  dump) cat "$repo/snapshots/$(snap "${args[0]}")${args[1]}" ;;
+  check) [ -z "${RESTIC_ERSATZ_CHECK_FEHLER:-}" ] || { echo "Fatal: repository contains errors" >&2; exit 1; } ;;
+  forget) ;;
+  *) echo "restic-Ersatz kennt $befehl nicht" >&2; exit 2 ;;
+esac

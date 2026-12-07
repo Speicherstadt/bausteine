@@ -1,0 +1,81 @@
+#!/bin/bash
+# Ein Backup jetzt: das Skript der App legt seinen Stand ab (BACKUP_ABLEGEN), restic sichert ihn verschlüsselt samt
+# BACKUP_PATHS, danach räumt restic forget nach der Aufbewahrung auf. Alle RESTORE_CHECK_DAYS Tage (Standard 7, 0 aus)
+# folgt auf ein erfolgreiches Backup ein Test-Restore (restore-check.sh). Das Ergebnis steht in der Statusdatei.
+# Ohne RESTIC_REPOSITORY ist das Backup ausgeschaltet: Der Status sagt es, und der Aufruf endet ohne Fehler.
+set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/gemeinsam.sh"
+
+if ! eingeschaltet; then
+  status_ausgeschaltet
+  echo "Backup ausgeschaltet: kein Ziel gesetzt (RESTIC_REPOSITORY)."
+  exit 0
+fi
+
+mkdir -p "$state"
+# Ein Lauf zur Zeit: Der Stand liegt immer unter demselben Pfad. Ein zweiter Lauf (etwa von Hand vor einem Update,
+# während der Zeitplan sichert) wartet bis zu BACKUP_LOCK_WAIT Sekunden (Standard eine Stunde), statt den Stand des
+# ersten zu überschreiben.
+exec 9> "$state/lock"
+flock -w "$(zahl BACKUP_LOCK_WAIT 3600)" 9 || fail "Ein anderes Backup läuft noch, Backup abgebrochen."
+
+start="$(date +%s)"
+eingetragen=false
+ausgabe_filtern "$state/backup.err"
+finish() {
+  local rc=$?
+  ausgabe_schliessen
+  rm -rf "$stand"
+  [ "$eingetragen" = true ] || [ "$rc" = 0 ] || status_lauf backup false "$start" "" "" "$(last_error "$state/backup.err")"
+}
+trap finish EXIT
+
+einstellungen_pruefen
+configure_rclone
+mapfile -t keep < <(aufbewahrung)
+days="$(zahl RESTORE_CHECK_DAYS 7)"
+# Pfade, die so, wie sie sind, ins Backup gehen (etwa Dateien, die nie geändert werden), durch Leerraum getrennt
+read -r -a pfade <<< "${BACKUP_PATHS:-}"
+for pfad in "${pfade[@]}"; do
+  [[ "$pfad" = /* ]] && [ -e "$pfad" ] || fail "BACKUP_PATHS: $pfad ist kein absoluter Pfad, der existiert."
+done
+[ -n "${BACKUP_ABLEGEN:-}" ] || [ "${#pfade[@]}" -gt 0 ] || fail "Nichts zu sichern: BACKUP_ABLEGEN oder BACKUP_PATHS setzen."
+
+# Beim ersten Lauf das Repository anlegen; ein fehlendes meldet restic mit Exit-Code 10
+rc=0
+err="$(restic cat config 2>&1 > /dev/null)" || rc=$?
+if [ "$rc" = 10 ]; then
+  init_repository
+elif [ "$rc" != 0 ]; then
+  fail "$err"
+fi
+
+rm -rf "$stand"
+mkdir -p "$stand"
+if [ -n "${BACKUP_ABLEGEN:-}" ]; then
+  app_skript BACKUP_ABLEGEN
+  echo "Lege den Stand der App ab …"
+  "$BACKUP_ABLEGEN" "$stand" || fail "Stand ablegen ist fehlgeschlagen (Exit-Code $?), Backup abgebrochen."
+  # Ein leerer Stand darf nicht als Backup durchgehen
+  [ -n "$(ls -A "$stand")" ] || fail "Stand ablegen hat nichts abgelegt, Backup abgebrochen."
+fi
+
+# --retry-lock wartet auf restic-Sperren anderer Zugriffe auf dasselbe Repository (etwa restic snapshots von Hand)
+summary="$(restic backup --json --retry-lock 10m --host "$BACKUP_HOST" --tag "${BACKUP_TAG:-backup}" "$stand" "${pfade[@]}" \
+  | grep '"message_type":"summary"')" || fail "restic backup ist fehlgeschlagen, Backup abgebrochen."
+snapshot="$(sed -n 's/.*"snapshot_id":"\([0-9a-f]\{8\}\)[0-9a-f]*".*/\1/p' <<< "$summary")"
+bytes="$(sed -n 's/.*"total_bytes_processed":\([0-9]*\).*/\1/p' <<< "$summary")"
+files="$(sed -n 's/.*"total_files_processed":\([0-9]*\).*/\1/p' <<< "$summary")"
+[ -n "$snapshot" ] || fail "restic hat keinen Snapshot gemeldet, Backup abgebrochen."
+echo "Snapshot $snapshot: ${files:-?} Dateien, ${bytes:-?} Byte"
+# Aufbewahrt wird je Host und Tag; mehrere Instanzen in einem Repository brauchen je einen eigenen BACKUP_HOST
+restic forget --retry-lock 10m --host "$BACKUP_HOST" --tag "${BACKUP_TAG:-backup}" --group-by host,tags "${keep[@]}" --prune
+status_lauf backup true "$start" "$snapshot" "$bytes" "${files:-?} Dateien"
+eingetragen=true
+
+# Test-Restore, wenn in den letzten RESTORE_CHECK_DAYS Tagen keiner lief (12 Stunden Spielraum für die Uhrzeit). Sein
+# Ergebnis steht für sich im Status, das Backup bleibt erfolgreich.
+letzter="$(letzter_test_restore)"
+if [ "$days" != 0 ] && { [ -z "$letzter" ] || [ $(($(date +%s) - letzter)) -gt $((days * 86400 - 43200)) ]; }; then
+  restore-check.sh "$snapshot" || echo "Test-Restore fehlgeschlagen; das Backup selbst ist erfolgreich." >&2
+fi

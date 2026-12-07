@@ -1,0 +1,20 @@
+#!/bin/bash
+# Beispiel „Stand einspielen“ einer SQLite-App: einspielen <stand> <wurzel>. Die App muss gestoppt sein. Ersetzt die
+# Datenbank durch app.db aus dem Stand und die Dateien durch <wurzel>/<BEISPIEL_DATEIEN> aus dem Snapshot.
+set -euo pipefail
+stand="$1"
+wurzel="$2"
+[ "$(sqlite3 "$stand/app.db" 'PRAGMA integrity_check')" = ok ] || {
+  echo "app.db im Snapshot besteht PRAGMA integrity_check nicht; nichts geändert." >&2
+  exit 1
+}
+[ -d "$wurzel$BEISPIEL_DATEIEN" ] || {
+  echo "Im Snapshot fehlen die Dateien unter $BEISPIEL_DATEIEN; nichts geändert." >&2
+  exit 1
+}
+# Erst daneben, dann umbenennen: Die bisherige Datenbank bleibt, bis die neue vollständig da ist
+cp "$stand/app.db" "$BEISPIEL_DB.neu"
+rm -f "$BEISPIEL_DB-wal" "$BEISPIEL_DB-shm"
+mv -f "$BEISPIEL_DB.neu" "$BEISPIEL_DB"
+find "$BEISPIEL_DATEIEN" -mindepth 1 -delete
+cp -a "$wurzel$BEISPIEL_DATEIEN/." "$BEISPIEL_DATEIEN/"

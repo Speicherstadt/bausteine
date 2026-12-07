@@ -1,0 +1,22 @@
+#!/bin/bash
+# Beispiel „Stand prüfen“ einer SQLite-App für den Test-Restore: pruefen <stand>. Die Datenbank muss heil sein und
+# Notizen enthalten, und bis zu fünf zufällige Dateien, auf die sie verweist, müssen im Snapshot ihre Prüfsumme haben.
+# Die letzte Zeile auf stdout ist die Zusammenfassung im Status.
+set -euo pipefail
+db="$1/app.db"
+fail() {
+  echo "$*" >&2
+  exit 1
+}
+[ "$(sqlite3 "$db" 'PRAGMA integrity_check')" = ok ] || fail "app.db besteht PRAGMA integrity_check nicht."
+notizen="$(sqlite3 "$db" 'SELECT count(*) FROM notizen')" || fail "Im Stand fehlt die Tabelle notizen."
+[ "$notizen" -gt 0 ] || fail "Der Stand enthält keine Notizen."
+dateien=0
+while IFS='|' read -r name sha; do
+  [ -n "$name" ] || continue
+  # Name und Prüfsumme kommen aus dem Backup: nur als Argument, nie als Befehl
+  ist="$(backup-datei "$BEISPIEL_DATEIEN/$name" | sha256sum | cut -d' ' -f1)" || fail "Datei $name fehlt im Snapshot."
+  [ "$ist" = "$sha" ] || fail "Datei $name hat im Snapshot eine andere Prüfsumme."
+  dateien=$((dateien + 1))
+done < <(sqlite3 "$db" 'SELECT name, sha256 FROM dateien ORDER BY random() LIMIT 5')
+echo "$notizen Notizen, $dateien Dateien geprüft"

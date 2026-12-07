@@ -1,0 +1,13 @@
+#!/bin/bash
+# backup-datei <pfad>: eine Datei aus dem Snapshot des laufenden Test-Restores auf stdout, für das Skript BACKUP_PRUEFEN
+# (etwa eine Stichprobe aus BACKUP_PATHS mit ihrer Prüfsumme vergleichen, ohne alles zurückzuholen).
+set -euo pipefail
+[[ "${BACKUP_SNAPSHOT:-}" =~ ^[0-9a-f]{8,64}$ ]] || {
+  echo "backup-datei geht nur im Test-Restore (BACKUP_SNAPSHOT fehlt)." >&2
+  exit 2
+}
+[[ "${1:-}" = /* ]] || {
+  echo "Aufruf: backup-datei </absoluter/pfad/im/snapshot>" >&2
+  exit 2
+}
+exec restic dump "$BACKUP_SNAPSHOT" "$1"

@@ -1,0 +1,14 @@
+# Beispiel: Backup-Image einer PostgreSQL-App. Die App bringt pg_dump in der Version ihres Servers mit (hier 18 aus
+# Ubuntu; für einen neueren Server aus apt.postgresql.org) und ihre drei Skripte. Die Verbindung kommt über PGHOST,
+# PGUSER, PGDATABASE und PGPASSWORD.
+ARG BASIS=ghcr.io/speicherstadt/backup:latest
+FROM ${BASIS}
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends postgresql-client; \
+    rm -rf /var/lib/apt/lists/*
+COPY ablegen einspielen pruefen /opt/app-backup/
+ENV BACKUP_ABLEGEN=/opt/app-backup/ablegen \
+    BACKUP_EINSPIELEN=/opt/app-backup/einspielen \
+    BACKUP_PRUEFEN=/opt/app-backup/pruefen \
+    BACKUP_TAG=beispiel-postgres

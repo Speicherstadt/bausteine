@@ -1,0 +1,6 @@
+#!/bin/bash
+# Beispiel „Stand ablegen“ einer PostgreSQL-App: ablegen <verzeichnis>. pg_dump im Custom-Format; pg_restore --list
+# liest es einmal ganz, damit ein abgebrochener Dump nicht als Backup durchgeht.
+set -euo pipefail
+pg_dump --format=custom --file "$1/datenbank.dump"
+pg_restore --list "$1/datenbank.dump" > /dev/null

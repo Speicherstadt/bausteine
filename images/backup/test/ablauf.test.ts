@@ -1,0 +1,301 @@
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+
+/**
+ * Abläufe des Images mit einem Ersatz für restic (test/restic-ersatz): schnell und ohne Docker. Dasselbe mit echtem
+ * restic und rclone und den Beispielen prüft test/image.sh.
+ */
+const BIN = fileURLToPath(new URL("../bin/", import.meta.url));
+const ERSATZ = fileURLToPath(new URL("./restic-ersatz/", import.meta.url));
+
+let arbeit = "";
+afterEach(() => {
+  if (arbeit) rmSync(arbeit, { recursive: true, force: true });
+});
+
+/** Neues Arbeitsverzeichnis mit Zustand, Repository, Daten und einem Protokoll der Skripte der App */
+function umgebung() {
+  arbeit = mkdtempSync(join(tmpdir(), "backup-ablauf-"));
+  const pfade = { state: join(arbeit, "zustand"), repo: join(arbeit, "repo"), daten: join(arbeit, "daten"), protokoll: join(arbeit, "protokoll") };
+  for (const pfad of [pfade.daten, pfade.protokoll]) mkdirSync(pfad);
+  writeFileSync(join(pfade.daten, "beleg.txt"), "Beleg");
+  return pfade;
+}
+
+/** Ausführbares Skript der App unter <arbeit>/<name> */
+function skript(name: string, inhalt: string) {
+  const pfad = join(arbeit, name);
+  mkdirSync(join(pfad, ".."), { recursive: true });
+  writeFileSync(pfad, `#!/bin/bash\nset -euo pipefail\n${inhalt}\n`);
+  chmodSync(pfad, 0o755);
+  return pfad;
+}
+
+type Pfade = ReturnType<typeof umgebung>;
+
+function lauf(befehl: string[], p: Pfade, env: Record<string, string> = {}, input = "") {
+  const r = spawnSync("bash", [join(BIN, befehl[0]!), ...befehl.slice(1)], {
+    encoding: "utf8",
+    input,
+    timeout: 20_000,
+    env: {
+      PATH: `${ERSATZ}:${BIN}:${process.env.PATH}`,
+      BACKUP_STATE: p.state,
+      RESTIC_REPOSITORY: p.repo,
+      RESTIC_PASSWORD: "test",
+      BACKUP_HOST: "app",
+      PROTOKOLL: p.protokoll,
+      ...env,
+    },
+  });
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+const status = (p: Pfade) => JSON.parse(readFileSync(join(p.state, "status.json"), "utf8"));
+const aufrufe = (p: Pfade) => (existsSync(join(p.repo, "aufrufe")) ? readFileSync(join(p.repo, "aufrufe"), "utf8").split("\n") : []);
+
+/** Skripte der App, die ihre Argumente protokollieren; pruefen meldet eine Zusammenfassung */
+function appSkripte(pruefen = 'echo "Stand ok: $(cat "$1/stand.txt")"') {
+  return {
+    BACKUP_ABLEGEN: skript("app/ablegen", 'printf "%s\\n" "$#" "$1" > "$PROTOKOLL/ablegen"\necho "Stand der App" > "$1/stand.txt"'),
+    BACKUP_PRUEFEN: skript("app/pruefen", `printf "%s\\n" "$#" "$1" "$BACKUP_SNAPSHOT" > "$PROTOKOLL/pruefen"\n${pruefen}`),
+    BACKUP_EINSPIELEN: skript("app/einspielen", 'printf "%s\\n" "$#" "$(cat "$1/stand.txt")" > "$PROTOKOLL/einspielen"'),
+  };
+}
+
+describe("Ausgeschaltet", () => {
+  it("sichert ohne Ziel nichts, endet ohne Fehler und schreibt „ausgeschaltet“ in den Status", () => {
+    const p = umgebung();
+    for (const befehl of ["backup.sh", "restore-check.sh"]) {
+      const r = lauf([befehl], p, { RESTIC_REPOSITORY: "", ...appSkripte() });
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.stdout).toContain("ausgeschaltet");
+      expect(status(p)).toMatchObject({ format: 1, enabled: false, target: null });
+    }
+    expect(existsSync(join(p.protokoll, "ablegen"))).toBe(false);
+    expect(existsSync(p.repo)).toBe(false);
+  });
+
+  it("behält frühere Läufe im Status, wenn es ausgeschaltet wird", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, appSkripte());
+    lauf(["backup.sh"], p, { RESTIC_REPOSITORY: "" });
+    expect(status(p)).toMatchObject({ enabled: false, lastRun: { ok: true } });
+  });
+
+  it("scheitert mit Grund im Status, wenn zum Ziel das Passwort fehlt", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { RESTIC_PASSWORD: "", ...appSkripte() });
+    expect(r.code).toBe(1);
+    expect(status(p)).toMatchObject({ enabled: true, lastRun: { ok: false } });
+    expect(status(p).lastRun.message).toContain("RESTIC_PASSWORD");
+  });
+});
+
+describe("Backup", () => {
+  it("legt den Stand ab, sichert ihn mit BACKUP_PATHS und trägt Ergebnis, Dauer und Größe ein", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { BACKUP_PATHS: p.daten, ...appSkripte() });
+    expect(r.code, r.stderr).toBe(0);
+    expect(readFileSync(join(p.protokoll, "ablegen"), "utf8")).toBe(`1\n${p.state}/stand\n`);
+    const s = status(p);
+    expect(s).toMatchObject({ format: 1, enabled: true, target: p.repo, lastRun: { ok: true, snapshot: "00000001", message: "2 Dateien" } });
+    expect(s.lastRun.sizeBytes).toBeGreaterThan(0);
+    expect(s.lastRun.durationSeconds).toBeGreaterThanOrEqual(0);
+    expect(s.lastSuccess).toBe(s.lastRun.end);
+    expect(readFileSync(join(p.repo, "snapshots/00000001", p.daten, "beleg.txt"), "utf8")).toBe("Beleg");
+    expect(existsSync(join(p.state, "stand")), "der abgelegte Stand bleibt nicht liegen").toBe(false);
+  });
+
+  it("bewahrt nach den Standardfristen auf, oder nach den eingestellten", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, appSkripte());
+    lauf(["backup.sh"], p, { BACKUP_KEEP_WEEKLY: "0", BACKUP_KEEP_MONTHLY: "24", BACKUP_KEEP_YEARLY: "11", ...appSkripte() });
+    const forget = aufrufe(p).filter((z) => z.startsWith("forget"));
+    expect(forget[0]).toContain("--keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune");
+    expect(forget[1]).toContain("--keep-daily 14 --keep-monthly 24 --keep-yearly 11 --prune");
+  });
+
+  it("lehnt eine Aufbewahrung ohne jede Frist ab", () => {
+    const p = umgebung();
+    const keine = { BACKUP_KEEP_DAILY: "0", BACKUP_KEEP_WEEKLY: "0", BACKUP_KEEP_MONTHLY: "0", BACKUP_KEEP_YEARLY: "0" };
+    expect(lauf(["backup.sh"], p, { ...keine, ...appSkripte() }).code).toBe(1);
+    expect(status(p).lastRun.message).toContain("Aufbewahrung");
+  });
+
+  it("scheitert, wenn „Stand ablegen“ scheitert oder nichts ablegt, und sichert dann nichts", () => {
+    const p = umgebung();
+    for (const inhalt of ['echo "Datenbank nicht erreichbar" >&2; exit 3', "true"]) {
+      const r = lauf(["backup.sh"], p, { ...appSkripte(), BACKUP_ABLEGEN: skript("app/ablegen-kaputt", inhalt) });
+      expect(r.code).toBe(1);
+      expect(status(p).lastRun.ok).toBe(false);
+    }
+    expect(aufrufe(p).some((z) => z.startsWith("backup"))).toBe(false);
+    expect(status(p).lastRun.message).toContain("nichts abgelegt");
+  });
+
+  it("lässt keine zwei Läufe gleichzeitig zu", async () => {
+    const p = umgebung();
+    const env = { ...appSkripte(), BACKUP_ABLEGEN: skript("app/langsam", 'sleep 2\necho x > "$1/stand.txt"'), BACKUP_LOCK_WAIT: "0" };
+    const erster = new Promise<number | null>((fertig) => {
+      const kind = spawn("bash", [join(BIN, "backup.sh")], {
+        env: {
+          PATH: `${ERSATZ}:${BIN}:${process.env.PATH}`,
+          BACKUP_STATE: p.state,
+          RESTIC_REPOSITORY: p.repo,
+          RESTIC_PASSWORD: "t",
+          BACKUP_HOST: "app",
+          ...env,
+        },
+      });
+      kind.on("exit", fertig);
+    });
+    await new Promise((weiter) => setTimeout(weiter, 700));
+    const zweiter = lauf(["backup.sh"], p, env);
+    expect(zweiter.code).toBe(1);
+    expect(zweiter.stderr).toContain("Ein anderes Backup läuft noch");
+    expect(await erster).toBe(0);
+  });
+});
+
+describe("Test-Restore", () => {
+  it("folgt auf das erste Backup, gibt dem Skript der App den Stand und den Snapshot und trägt die Zusammenfassung ein", () => {
+    const p = umgebung();
+    expect(lauf(["backup.sh"], p, appSkripte()).code).toBe(0);
+    const [anzahl, stand, snapshot] = readFileSync(join(p.protokoll, "pruefen"), "utf8").split("\n");
+    expect(anzahl).toBe("1");
+    expect(stand).toMatch(new RegExp(`/wurzel${p.state}/stand$`));
+    expect(snapshot).toBe("00000001");
+    expect(status(p).lastRestoreCheck).toMatchObject({ ok: true, snapshot: "00000001", message: "Stand ok: Stand der App, 5% der Daten gelesen" });
+  });
+
+  it("läuft erst nach RESTORE_CHECK_DAYS wieder, mit 0 nie", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, appSkripte());
+    lauf(["backup.sh"], p, appSkripte());
+    expect(aufrufe(p).filter((z) => z.startsWith("check"))).toHaveLength(1);
+    const q = umgebung();
+    lauf(["backup.sh"], q, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    expect(aufrufe(q).filter((z) => z.startsWith("check"))).toHaveLength(0);
+  });
+
+  it("scheitert, wenn „Stand prüfen“ einen Fehler meldet, und steht so im Status; das Backup bleibt erfolgreich", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, appSkripte('echo "Hash-Kette im Stand gebrochen" >&2; exit 1'));
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("Test-Restore fehlgeschlagen; das Backup selbst ist erfolgreich.");
+    expect(status(p).lastRun.ok).toBe(true);
+    expect(status(p).lastRestoreCheck).toMatchObject({ ok: false, snapshot: "00000001" });
+    expect(status(p).lastRestoreCheck.message).toContain("Hash-Kette im Stand gebrochen");
+    expect(lauf(["restore-check.sh"], p, appSkripte('echo "kaputt" >&2; exit 1')).code).toBe(1);
+  });
+
+  it("scheitert, wenn restic check Fehler im Repository findet", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    expect(lauf(["restore-check.sh"], p, { RESTIC_ERSATZ_CHECK_FEHLER: "1", ...appSkripte() }).code).toBe(1);
+    expect(status(p).lastRestoreCheck.message).toContain("repository contains errors");
+    expect(existsSync(join(p.protokoll, "pruefen"))).toBe(false);
+  });
+
+  it("holt einzelne Dateien aus dem Snapshot mit backup-datei", () => {
+    const p = umgebung();
+    const pruefen = skript("app/pruefen-datei", `echo "Beleg: $(backup-datei "${p.daten}/beleg.txt")"`);
+    lauf(["backup.sh"], p, { BACKUP_PATHS: p.daten, ...appSkripte(), BACKUP_PRUEFEN: pruefen });
+    expect(status(p).lastRestoreCheck.message).toBe("Beleg: Beleg, 5% der Daten gelesen");
+  });
+});
+
+describe("Wiederherstellen", () => {
+  it("spielt erst nach „ja“ ein und gibt dem Skript der App Stand und Wurzel mit den Pfaden aus BACKUP_PATHS", () => {
+    const p = umgebung();
+    const env = { BACKUP_PATHS: p.daten, ...appSkripte() };
+    env.BACKUP_EINSPIELEN = skript("app/einspielen", `printf "%s\\n" "$#" "$(cat "$1/stand.txt")" "$(cat "$2${p.daten}/beleg.txt")" > "$PROTOKOLL/einspielen"`);
+    lauf(["backup.sh"], p, env);
+    expect(lauf(["restore.sh", "latest"], p, env, "nein\n").code).toBe(1);
+    expect(existsSync(join(p.protokoll, "einspielen"))).toBe(false);
+    const r = lauf(["restore.sh", "latest"], p, env, "ja\n");
+    expect(r.code, r.stderr).toBe(0);
+    expect(readFileSync(join(p.protokoll, "einspielen"), "utf8")).toBe("2\nStand der App\nBeleg\n");
+  });
+});
+
+describe("Angriffe", () => {
+  it("Angriff: ein Ziel mit Zugangsdaten in der Adresse erscheint in keiner Ausgabe und keinem Status", () => {
+    const p = umgebung();
+    const env = { RESTIC_REPOSITORY: "rest:https://nutzer:GEHEIM@backup.example/app", RESTIC_ERSATZ_FEHLER: "1", ...appSkripte() };
+    for (const befehl of ["backup.sh", "restore-check.sh", "restore.sh"]) {
+      const r = lauf([befehl], p, env);
+      expect(r.code, befehl).not.toBe(0);
+      expect(r.stdout + r.stderr, befehl).not.toContain("GEHEIM");
+      expect(r.stderr, befehl).toContain("rest:https://backup.example/app");
+    }
+    const datei = readFileSync(join(p.state, "status.json"), "utf8");
+    expect(datei).not.toContain("GEHEIM");
+    expect(status(p)).toMatchObject({ target: "rest:https://backup.example/app", lastRun: { ok: false }, lastRestoreCheck: { ok: false } });
+    expect(readFileSync(join(p.state, "backup.err"), "utf8")).not.toContain("GEHEIM");
+  });
+
+  it("Angriff: eine Snapshot-ID mit Shell-Befehl wird abgelehnt, bevor restic oder ein Skript der App sie sieht", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    const marke = join(arbeit, "ausgefuehrt");
+    for (const id of [`$(touch ${marke})`, `latest;touch ${marke}`, "`id`", "--password-command=id"]) {
+      for (const befehl of ["restore-check.sh", "restore.sh"]) {
+        const r = lauf([befehl, id], p, appSkripte(), "ja\n");
+        expect(r.code, `${befehl} ${id}`).toBe(1);
+        expect(r.stderr).toContain("Snapshot muss latest oder eine ID");
+      }
+    }
+    expect(existsSync(marke)).toBe(false);
+    expect(aufrufe(p).some((z) => z.includes("touch") || z.includes("password-command"))).toBe(false);
+    expect(existsSync(join(p.protokoll, "pruefen"))).toBe(false);
+  });
+
+  it("Angriff: Pfade mit Leerzeichen und Shell-Zeichen gehen als ein Argument an das Skript der App, nie durch eine Shell", () => {
+    const p = umgebung();
+    const marke = join(arbeit, "ausgefuehrt");
+    const ablegen = skript(
+      `app/mit leer;touch ${marke.replaceAll("/", "_")}/ablegen`,
+      'printf "%s\\n" "$#" "$1" > "$PROTOKOLL/ablegen"\necho x > "$1/stand.txt"',
+    );
+    const state = join(arbeit, "zu stand $(touch x)");
+    const r = lauf(["backup.sh"], p, { ...appSkripte(), BACKUP_ABLEGEN: ablegen, BACKUP_STATE: state, RESTORE_CHECK_DAYS: "0" });
+    expect(r.code, r.stderr).toBe(0);
+    expect(readFileSync(join(p.protokoll, "ablegen"), "utf8")).toBe(`1\n${state}/stand\n`);
+    expect(existsSync(marke)).toBe(false);
+    expect(readdirSync(arbeit)).not.toContain("x");
+  });
+
+  it("Angriff: die Zusammenfassung von „Stand prüfen“ wird nur gespeichert, nie ausgeführt", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, appSkripte("echo '$(touch ausgefuehrt) `touch ausgefuehrt`'"));
+    expect(status(p).lastRestoreCheck.message).toBe("$(touch ausgefuehrt) `touch ausgefuehrt`, 5% der Daten gelesen");
+    expect(readdirSync(arbeit)).not.toContain("ausgefuehrt");
+  });
+});
+
+describe("Kein Name einer App im Image (AGENTS.md, „Nie“)", () => {
+  it("nennt in bin/ und im Containerfile keine App der Speicherstadt", () => {
+    // Die Apps aus abnehmer.json. haben und soll sind auch gewöhnliche deutsche Wörter: Bei ihnen zählt nur, was nach
+    // einem Namen aussieht (haben-backup, HABEN_KEY, /soll), nicht „die Form HH:MM haben“.
+    const apps = (JSON.parse(readFileSync(new URL("../../../abnehmer.json", import.meta.url), "utf8")).repos as string[]).map((r) => r.split("/")[1]!);
+    const woerter = ["haben", "soll"];
+    const muster = apps.map((app) =>
+      woerter.includes(app) ? new RegExp(`[-_/.]${app}\\b|\\b${app}[-_]|(?<![A-Za-z])${app.toUpperCase()}(?![A-Za-z])`) : new RegExp(`\\b${app}\\b`, "i"),
+    );
+    const dateien = [...readdirSync(BIN).map((d) => join(BIN, d)), fileURLToPath(new URL("../Containerfile", import.meta.url))];
+    const treffer = dateien.flatMap((datei) =>
+      readFileSync(datei, "utf8")
+        .split("\n")
+        .filter((zeile) => muster.some((m) => m.test(zeile)))
+        .map((zeile) => `${datei}: ${zeile}`),
+    );
+    expect(apps.length).toBeGreaterThan(5);
+    expect(treffer).toEqual([]);
+  });
+});
