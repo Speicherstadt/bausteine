@@ -476,6 +476,16 @@ describe("Ergebnis melden (BACKUP_MELDEN)", () => {
     expect(s.stderr).toContain("Ergebnis nicht gemeldet");
   });
 
+  it("hält ein hängendes Melde-Skript nach BACKUP_MELDEN_TIMEOUT an, statt Lauf, Sperre und Zeitplan zu blockieren", () => {
+    const p = umgebung();
+    const beginn = Date.now();
+    const r = lauf(["backup.sh"], p, { ...appSkripte(), BACKUP_MELDEN: melden("sleep 8"), BACKUP_MELDEN_TIMEOUT: "1" });
+    expect(r.code, r.stderr).toBe(0);
+    expect(Date.now() - beginn).toBeLessThan(6_000);
+    expect(r.stderr).toContain("BACKUP_MELDEN ist fehlgeschlagen");
+    expect(status(p)).toMatchObject({ lastRun: { ok: true }, lastRestoreCheck: { ok: true } });
+  }, 30_000);
+
   it("Angriff: was das Melde-Skript über das Ziel ausgibt, erscheint ohne Zugangsdaten", () => {
     const p = umgebung();
     const env = {
