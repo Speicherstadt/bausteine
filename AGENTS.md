@@ -1,8 +1,8 @@
 # Hinweise für Coding-Agenten
 
-Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP, PDF-Vorschau),
-je Paket ein Bun-Workspace unter `packages/`, veröffentlicht als Tarball am Release je Merge (`README.md`); dazu das
-Backup-Image unter `images/backup`, veröffentlicht in der GitHub Container Registry.
+Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP,
+PDF-Vorschau, Betrieb), je Paket ein Bun-Workspace unter `packages/`, veröffentlicht als Tarball am Release je Merge
+(`README.md`); dazu das Backup-Image unter `images/backup`, veröffentlicht in der GitHub Container Registry.
 
 Die Regeln stehen einmal, in [`docs/mitwirken.md`](docs/mitwirken.md) (Beitragen) und in dieser Datei unter
 „Arbeitsweise“ (Bauen), auf Deutsch, für Menschen und Agenten. Diese Datei sagt, wo was steht und was nie passieren

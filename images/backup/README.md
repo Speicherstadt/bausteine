@@ -91,8 +91,9 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 ## Statusdatei
 
 `$BACKUP_STATE/status.json`, Format 1, nach jedem Lauf ersetzt (daneben geschrieben und umbenannt). Andere Programme
-(App, Steuerzentrale, Monitoring) lesen sie aus dem Volume; das Paket `betrieb`
-([#40](https://github.com/Speicherstadt/bausteine/issues/40)) soll das Format mit Schema übernehmen.
+(App, Steuerzentrale, Monitoring) lesen sie aus dem Volume, in TypeScript mit dem Schema aus dem Paket
+[`betrieb`](../../packages/betrieb#backup-status). Die Tests des Images lesen jede Statusdatei, die sie erzeugen, mit
+diesem Schema.
 
 ```json
 {
