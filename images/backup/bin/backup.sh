@@ -16,8 +16,12 @@ mkdir -p "$state"
 # Ein Lauf zur Zeit: Der Stand liegt immer unter demselben Pfad. Ein zweiter Lauf (etwa von Hand vor einem Update,
 # während der Zeitplan sichert) wartet bis zu BACKUP_LOCK_WAIT Sekunden (Standard eine Stunde), statt den Stand des
 # ersten zu überschreiben.
+warten="$(zahl BACKUP_LOCK_WAIT 3600 2>&1)" || {
+  status_lauf backup false "$(date +%s)" "" "" "$warten"
+  fail "$warten"
+}
 exec 9> "$state/lock"
-flock -w "$(zahl BACKUP_LOCK_WAIT 3600)" 9 || fail "Ein anderes Backup läuft noch, Backup abgebrochen."
+flock -w "$warten" 9 || fail "Ein anderes Backup läuft noch, Backup abgebrochen."
 
 start="$(date +%s)"
 eingetragen=false
