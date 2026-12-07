@@ -106,6 +106,16 @@ describe("parseBackupStatus", () => {
   ])("names the first field that does not fit (%#)", (value, problem) => {
     expect(failing(value)).toContain(problem);
   });
+
+  test.each([
+    [{ ...EXAMPLE, target: 42 }, "target: expected text"],
+    [{ ...EXAMPLE, target: "x".repeat(1001) }, "target: expected text"],
+    [{ ...EXAMPLE, lastRun: { ...EXAMPLE.lastRun, snapshot: 12345678 } }, "lastRun.snapshot: expected text"],
+    [{ ...EXAMPLE, lastRestoreCheck: { ...EXAMPLE.lastRestoreCheck, snapshot: "a".repeat(65) } }, "lastRestoreCheck.snapshot: expected text"],
+    [{ ...EXAMPLE, lastRestoreCheckSuccess: "2026-12-07T04:16:02+01:00" }, "lastRestoreCheckSuccess: expected a time in UTC"],
+  ])("checks the later fields too, not only the first ones (%#)", (value, problem) => {
+    expect(failing(value)).toContain(problem);
+  });
 });
 
 describe("parseBackupStatusText", () => {
