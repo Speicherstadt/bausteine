@@ -50,10 +50,12 @@ configure_rclone() {
   export RCLONE_CONFIG="$conf"
   export RCLONE_ZIEL_GEPRUEFT=1
   # Ein Abschnitt, den die Datei nicht enthält, fehlt in der Liste; ein Fehler von rclone selbst (etwa eine kaputte
-  # oder gesperrte Datei) ist etwas anderes und wird als solcher gemeldet, samt gefilterter Ausgabe
+  # oder gesperrte Datei) ist etwas anderes und wird als solcher gemeldet, samt gefilterter Ausgabe. Eine Zeile, die
+  # rclone nicht lesen kann, nennt es samt Inhalt (could not parse line: …, rclone 1.76.0), etwa ein umgebrochenes
+  # Token; davon bleibt nur die Meldung (Angriffstest in test/rclone-ziel.test.ts).
   if ! remotes="$("$bin" listremotes 2>&1)"; then
     echo "rclone kann $conf nicht lesen:" >&2
-    message_without_credentials <<< "$remotes" >&2
+    message_without_credentials <<< "$remotes" | sed -E 's/(could not parse line):.*/\1/' >&2
     exit 2
   fi
   if ! grep -qxF "${name}:" <<< "$remotes"; then
