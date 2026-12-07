@@ -59,7 +59,8 @@ elif [ "$rc" != 0 ]; then
 fi
 
 rm -rf "$stand"
-mkdir -p "$stand"
+# Nur für diesen Lauf lesbar: Andere lesen status.json aus demselben Volume, der Stand ist die ganze Datenbank
+mkdir -m 700 "$stand"
 if [ -n "${BACKUP_ABLEGEN:-}" ]; then
   app_skript BACKUP_ABLEGEN
   echo "Lege den Stand der App ab …"
