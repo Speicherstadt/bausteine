@@ -1,0 +1,11 @@
+#!/bin/bash
+# Beispiel „Stand ablegen“ einer SQLite-App: ablegen <verzeichnis>. VACUUM INTO schreibt einen konsistenten Stand, auch
+# während die App schreibt. Die Dateien der App gehen über BACKUP_PATHS so, wie sie sind, ins Backup.
+set -euo pipefail
+cd "$1"
+# Kein fremder Wert im SQL: Der Zielname ist fest, das Verzeichnis kommt über cd
+sqlite3 "$BEISPIEL_DB" "VACUUM INTO 'app.db'"
+[ "$(sqlite3 app.db 'PRAGMA integrity_check')" = ok ] || {
+  echo "Der abgelegte Stand besteht PRAGMA integrity_check nicht." >&2
+  exit 1
+}

@@ -1,0 +1,58 @@
+name: Backup-Image
+
+# Baut und prüft das gemeinsame Backup-Image (images/backup) mit echtem restic, rclone und den Beispielen, wenn sich
+# daran etwas ändert. Nach dem Merge auf main veröffentlicht es das Image ohne Handarbeit, wie release.yml die Pakete:
+# ghcr.io/speicherstadt/backup:<haupt.neben>.<lauf>, :<haupt.neben> und :latest, für amd64 und arm64 wie bisher
+# haben-backup. Haupt- und Nebenversion stehen in
+# images/backup/VERSION; von Hand erhöht man nur die Nebenversion, wenn eine Änderung bestehende Nutzung bricht. Die Apps
+# bauen ihr eigenes Backup-Image FROM einer festen Version (images/backup/README.md).
+on:
+  pull_request:
+    paths: ["images/backup/**", ".github/workflows/backup-image.yml"]
+  push:
+    branches: [main]
+    paths: ["images/backup/**", ".github/workflows/backup-image.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: images/backup/test/image.sh
+      # arm64 nur bauen (unter QEMU), damit ein Bruch dort nicht erst beim Veröffentlichen auffällt
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - run: docker buildx build --platform linux/arm64 -f images/backup/Containerfile images/backup
+
+  veroeffentlichen:
+    needs: pruefen
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # Image in die GitHub Container Registry der Organisation
+    env:
+      BILD: ghcr.io/speicherstadt/backup
+      GH_TOKEN: ${{ github.token }}
+      AKTEUR: ${{ github.actor }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        run: |
+          basis="$(tr -d '[:space:]' < images/backup/VERSION)"
+          [[ "$basis" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "images/backup/VERSION muss <haupt>.<neben> sein: $basis" >&2; exit 1; }
+          echo "BASIS=$basis" >> "$GITHUB_ENV"
+          echo "VERSION=$basis.${{ github.run_number }}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Bauen und veröffentlichen
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$AKTEUR" --password-stdin
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$BILD:$VERSION" -t "$BILD:$BASIS" -t "$BILD:latest" -f images/backup/Containerfile images/backup

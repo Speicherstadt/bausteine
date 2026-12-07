@@ -56,6 +56,9 @@ TypeScript für Bun und Bundler wie Vite.
 | 🤖 [`mcp`](packages/mcp) | MCP-Endpunkt für KI-Assistenten auf dem offiziellen SDK: Protokoll 2026-07-28 und älter ohne Sitzung, Origin exakt geprüft, keine internen Fehlermeldungen an das Modell |
 | 📄 [`pdf`](packages/pdf) | Fremde PDFs anzeigen, ohne sie im Prozess der App zu lesen: Seitenbilder und Wörter mit Position aus einem Arbeitsprozess mit Zeit- und Speichergrenze (MuPDF als WebAssembly), Textebene zum Markieren und Kopieren im Browser |
 
+Dazu kommt ein Container-Image: [`images/backup`](images/backup) sichert jede App mit restic, mit Zeitplan,
+Aufbewahrung, Statusdatei und Test-Restore; die App liefert nur drei Skripte.
+
 Als Nächstes geplant: `betrieb` (Health, Migrationen, Backup, Logger mit Schwärzen) und `webhooks` (Signatur mit
 Zeitstempel, Schutz vor Zielen im eigenen Netz). Reihenfolge, Vorlagen und offene Fragen: [PLAN.md](PLAN.md).
 

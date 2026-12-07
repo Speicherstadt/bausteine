@@ -12,10 +12,13 @@ Voraussetzung: Bun in der Version aus `package.json` (`packageManager`).
 ```sh
 bun install --frozen-lockfile
 bun run lint             # Biome, Warnungen sind Fehler; bun run format schreibt die Formatierung
-bun run typecheck        # tsc in jedem Paket
+bun run typecheck        # tsc in jedem Paket und in images/backup
 bun run test             # Vitest über alle Pakete
 bun audit                # bekannte Lücken in den Abhängigkeiten
 ```
+
+**Backup-Image (`images/backup`):** Die Tests darin brauchen `bash`, `jq` und `flock`. Ist das Image berührt, dazu mit
+Docker `images/backup/test/image.sh` (echtes restic, beide Beispiele; der Workflow „Backup-Image“ führt es auch aus).
 
 Ein Paket allein: `bun run --cwd packages/<paket> typecheck` und `bun --bun vitest run packages/<paket>`, wie der
 Release-Workflow.

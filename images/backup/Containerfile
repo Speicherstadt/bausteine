@@ -1,0 +1,28 @@
+# Gemeinsames Backup-Image der Speicherstadt: restic und rclone, Zeitplan, Sperre, Aufbewahrung, Statusdatei,
+# Test-Restore. Was je App anders ist, bringt die App mit: ihre Skripte „Stand ablegen“, „Stand einspielen“ und
+# „Stand prüfen“ samt der Programme dafür (pg_dump, sqlite3 …), in einem eigenen Image FROM diesem (README).
+# Gebaut wird aus images/backup:  docker build -t speicherstadt-backup -f Containerfile images/backup
+FROM ghcr.io/restic/restic:0.20.0 AS restic
+FROM docker.io/rclone/rclone:1.76.0 AS rclone
+
+# Ubuntu LTS: fünf Jahre Sicherheitsupdates, und die Apps leiten mit ihren Programmen (pg_dump aus apt.postgresql.org,
+# sqlite3) davon ab
+FROM docker.io/library/ubuntu:26.04
+# ca-certificates für Ziele über HTTPS (s3:, rest:), openssh-client für sftp:, jq für die Statusdatei, tzdata für TZ.
+# bash, flock (util-linux), awk, gzip und sha256sum bringt das Basisimage mit; der Test am Ende hält das fest.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates openssh-client jq tzdata; \
+    rm -rf /var/lib/apt/lists/*; \
+    for p in bash flock awk gzip sha256sum jq ssh; do command -v "$p"; done
+COPY --from=restic /usr/bin/restic /usr/local/bin/restic
+# Ziele, die restic nicht selbst spricht (WebDAV, OneDrive, SMB …), gehen über rclone
+COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
+COPY bin/ /usr/local/bin/
+ENV BACKUP_STATE=/var/lib/backup \
+    BACKUP_TIME=03:15 \
+    BACKUP_TAG=backup \
+    RESTORE_CHECK_DAYS=7 \
+    TZ=Europe/Berlin
+ENTRYPOINT ["entrypoint.sh"]
+CMD ["zeitplan"]

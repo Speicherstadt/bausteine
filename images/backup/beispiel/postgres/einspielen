@@ -1,0 +1,5 @@
+#!/bin/bash
+# Beispiel „Stand einspielen“ einer PostgreSQL-App: einspielen <stand> <wurzel>. Die App muss gestoppt sein. Ersetzt den
+# Inhalt der Datenbank PGDATABASE in einer Transaktion: Scheitert etwas, bleibt der bisherige Stand.
+set -euo pipefail
+pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error -d "$PGDATABASE" "$1/datenbank.dump"

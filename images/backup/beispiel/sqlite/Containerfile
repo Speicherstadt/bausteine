@@ -1,0 +1,16 @@
+# Beispiel: Backup-Image einer SQLite-App. Die App bringt sqlite3 und ihre drei Skripte mit, alles andere kommt aus dem
+# gemeinsamen Image. Die Datenbank und die Dateien der App sind eingehängt (BEISPIEL_DB, BACKUP_PATHS).
+ARG BASIS=ghcr.io/speicherstadt/backup:0.1
+FROM ${BASIS}
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends sqlite3; \
+    rm -rf /var/lib/apt/lists/*
+COPY ablegen einspielen pruefen /opt/app-backup/
+ENV BACKUP_ABLEGEN=/opt/app-backup/ablegen \
+    BACKUP_EINSPIELEN=/opt/app-backup/einspielen \
+    BACKUP_PRUEFEN=/opt/app-backup/pruefen \
+    BACKUP_PATHS=/daten/dateien \
+    BACKUP_TAG=beispiel-sqlite \
+    BEISPIEL_DB=/daten/app.db \
+    BEISPIEL_DATEIEN=/daten/dateien

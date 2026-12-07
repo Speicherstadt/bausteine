@@ -35,6 +35,17 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 
 „Eingebaut“ heißt: die App nimmt das Paket aus bausteine. 6 und 7 stammen vom Stand von Haben `main` am 05.12.2026 (`63291b0a`). Haben hat beide Pakete und ihre Releases gelöscht; Änderungen daran kommen nur noch hier. Die alten Releases von Haben bleiben stehen, bis entech-erp umgestellt ist.
 
+### Backup-Image
+
+Das gemeinsame Backup ([#41](https://github.com/Speicherstadt/bausteine/issues/41)) ist kein TypeScript-Paket, sondern
+ein Container-Image. Entscheidung des Maintainers (07.12.2026): Es lebt hier unter
+[`images/backup`](images/backup), nicht in einem eigenen Repository. Vorschlag für die Veröffentlichung:
+`ghcr.io/speicherstadt/backup` nach jedem Merge, der es ändert (`.github/workflows/backup-image.yml`).
+
+| Inhalt | Vorlage | Stand | Eingebaut | Noch einbauen |
+|---|---|---|---|---|
+| restic und rclone, Zeitplan, Sperre, Aufbewahrung je Frist, Statusdatei (Format 1, übernimmt `betrieb`, #40), Test-Restore; die App liefert „Stand ablegen“, „Stand einspielen“, „Stand prüfen“ | haben (`deploy/backup`, Stand `6778bfa`), kontext (Fristen, Statusdatei) | im Image | – | haben zuerst (eigenes Image, Status in `backup_status`), dann kontext (Host-Skripte mit systemd), belegt (prüfen); steuerzentrale ruft dieselben drei Skripte der App |
+
 ## Erst entscheiden, dann bauen
 
 | Paket | Offene Frage | Vorlage | Für |
