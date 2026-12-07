@@ -14,3 +14,9 @@ set -euo pipefail
 mkdir -p "$2"
 # Die Ausgabe von restic gehört nicht in die Zusammenfassung des Skripts der App (seine letzte Zeile auf stdout)
 restic restore "$BACKUP_SNAPSHOT" --include "$1" --target "$2" > /dev/null
+# Fehlt der Pfad im Snapshot, endet restic restore trotzdem mit 0 und holt nichts; das Skript der App sähe dann ein
+# leeres Verzeichnis statt eines Fehlers
+[ -e "$2$1" ] || {
+  echo "backup-holen: $1 fehlt im Snapshot $BACKUP_SNAPSHOT." >&2
+  exit 1
+}

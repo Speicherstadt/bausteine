@@ -112,7 +112,10 @@ echo "# backup-holen"
 an sh -c 'printf "#!/bin/sh\nset -e\nz=\$(mktemp -d)\nbackup-holen /daten/dateien \"\$z\"\ncat \"\$z/daten/dateien/a.txt\"\n" > /tmp/pruefen &&
   chmod +x /tmp/pruefen && BACKUP_PRUEFEN=/tmp/pruefen restore-check.sh' > /dev/null || nicht "backup-holen im Test-Restore scheitert"
 [ "$(status .lastRestoreCheck.message)" = "Inhalt, 5% der Daten gelesen" ] || nicht "backup-holen: $(status .lastRestoreCheck.message)"
-ok "backup-holen holt einen Pfad aus dem Snapshot in den Test-Restore"
+an sh -c 'printf "#!/bin/sh\nbackup-holen /daten/gibt-es-nicht \"\$(mktemp -d)\"\n" > /tmp/pruefen &&
+  chmod +x /tmp/pruefen && BACKUP_PRUEFEN=/tmp/pruefen restore-check.sh' > /dev/null 2>&1 && nicht "backup-holen meldet einen fehlenden Pfad nicht"
+[[ "$(status .lastRestoreCheck.message)" == *"/daten/gibt-es-nicht fehlt im Snapshot"* ]] || nicht "backup-holen: $(status .lastRestoreCheck.message)"
+ok "backup-holen holt einen Pfad aus dem Snapshot in den Test-Restore und scheitert an einem fehlenden"
 
 echo "# Hängendes Melde-Skript"
 start="$(date +%s)"
