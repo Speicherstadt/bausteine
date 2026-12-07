@@ -96,6 +96,43 @@ describe("Ausgeschaltet", () => {
   });
 });
 
+describe("Statusdatei", () => {
+  it("zählt eine abgeschnittene Statusdatei als leer und schreibt danach wieder gültiges JSON", () => {
+    const p = umgebung();
+    mkdirSync(p.state, { recursive: true });
+    // Ein Rest des alten Status, mitten im zweiten Objekt abgeschnitten (etwa nach einem Absturz beim Schreiben)
+    writeFileSync(join(p.state, "status.json"), '{"format":1,"lastRun":null}\n{"form');
+    expect(lauf(["backup.sh"], p, { RESTIC_REPOSITORY: "" }).code).toBe(0);
+    expect(status(p)).toMatchObject({ format: 1, enabled: false, target: null });
+  });
+});
+
+describe("Zeitplan", () => {
+  it("trägt beim Start mit Ziel sofort „eingeschaltet“ und das Ziel ein, nicht erst nach dem ersten Backup", async () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, { RESTIC_REPOSITORY: "" });
+    expect(status(p).enabled).toBe(false);
+    const kind = spawn("bash", [join(BIN, "entrypoint.sh")], {
+      detached: true,
+      stdio: "ignore",
+      env: {
+        PATH: `${ERSATZ}:${BIN}:${process.env.PATH}`,
+        BACKUP_STATE: p.state,
+        RESTIC_REPOSITORY: p.repo,
+        RESTIC_PASSWORD: "t",
+        BACKUP_HOST: "app",
+        BACKUP_TIME: "03:15",
+      },
+    });
+    try {
+      for (let i = 0; i < 30 && status(p).enabled !== true; i++) await new Promise((weiter) => setTimeout(weiter, 100));
+    } finally {
+      process.kill(-kind.pid!, "SIGKILL");
+    }
+    expect(status(p)).toMatchObject({ enabled: true, target: p.repo });
+  });
+});
+
 describe("Backup", () => {
   it("legt den Stand ab, sichert ihn mit BACKUP_PATHS und trägt Ergebnis, Dauer und Größe ein", () => {
     const p = umgebung();
@@ -136,6 +173,15 @@ describe("Backup", () => {
     }
     expect(aufrufe(p).some((z) => z.startsWith("backup"))).toBe(false);
     expect(status(p).lastRun.message).toContain("nichts abgelegt");
+  });
+
+  it("scheitert bei einem ungültigen BACKUP_LOCK_WAIT mit Grund im Status", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { BACKUP_LOCK_WAIT: "eine Stunde", ...appSkripte() });
+    expect(r.code).toBe(1);
+    expect(r.stderr).not.toContain("Ein anderes Backup läuft noch");
+    expect(status(p)).toMatchObject({ enabled: true, lastRun: { ok: false } });
+    expect(status(p).lastRun.message).toContain("BACKUP_LOCK_WAIT");
   });
 
   it("lässt keine zwei Läufe gleichzeitig zu", async () => {

@@ -60,6 +60,9 @@ ok "Zeitplan ohne Ziel läuft weiter, ohne zu sichern, und hält sofort an"
 echo "# Eingeschaltet ohne Passwort"
 if sq -e RESTIC_REPOSITORY=/repo -e RESTIC_PASSWORD= "$tag-sqlite" backup.sh > /dev/null 2>&1; then nicht "Ohne Passwort gelingt backup.sh"; fi
 [ "$(status .lastRun.ok)" = false ] && [[ "$(status .lastRun.message)" == *Passwort* ]] || nicht "Ohne Passwort fehlt der Grund im Status"
+# restore.sh läuft in docker run als PID 1: Seine Fehlermeldung muss ankommen, bevor der Container endet
+out="$(sq -e RESTIC_REPOSITORY=/repo -e RESTIC_PASSWORD= "$tag-sqlite" restore.sh latest 2>&1)" && nicht "Ohne Passwort gelingt restore.sh"
+[[ "$out" == *Passwort* ]] || nicht "Ohne Passwort nennt restore.sh keinen Grund: ${out:-keine Ausgabe}"
 ok "Ziel ohne Passwort: Fehlschlag mit Grund im Status"
 
 echo "# Backup mit Test-Restore"
@@ -78,7 +81,8 @@ ok "Backup, Status und Test-Restore mit Stichprobe aus BACKUP_PATHS, Healthcheck
 
 echo "# Wiederherstellen"
 an sh -c 'sqlite3 /daten/app.db "DELETE FROM notizen" && printf "kaputt" > /daten/dateien/a.txt'
-if echo nein | an restore.sh latest > /dev/null 2>&1; then nicht "restore.sh spielt ohne „ja“ ein"; fi
+out="$(echo nein | an restore.sh latest 2>&1)" && nicht "restore.sh spielt ohne „ja“ ein"
+[[ "$out" == *"Abgebrochen, nichts geändert."* ]] || nicht "restore.sh sagt nach „nein“ nicht, dass nichts geändert ist: $out"
 [ "$(an sqlite3 /daten/app.db 'SELECT count(*) FROM notizen')" = 0 ] || nicht "restore.sh hat ohne „ja“ etwas geändert"
 echo ja | an restore.sh latest > /dev/null || nicht "restore.sh latest scheitert"
 [ "$(an sqlite3 /daten/app.db 'SELECT count(*) FROM notizen')" = 2 ] || nicht "Die Notizen sind nicht wiederhergestellt"
