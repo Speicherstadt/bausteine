@@ -74,8 +74,7 @@ The format is the image's ([README, "Statusdatei"](../../images/backup/README.md
 `enabled`, `target` (without credentials), `updatedAt`, `lastRun` (with `sizeBytes`), `lastSuccess`,
 `lastRestoreCheck` and `lastRestoreCheckSuccess`, times in UTC. Strict where a wrong value would mislead (format,
 times, `ok`); what the image has not written before its first run counts as `null`, and fields a newer image adds are
-left out instead of refused. Every status file the image's tests produce is read with this schema
-(`images/backup/test/ablauf.test.ts`), so the two cannot drift apart.
+left out instead of refused.
 
 `parseBackupStatus` takes parsed JSON, `parseBackupStatusText` the file's text, and `formatBackupStatus` writes the
 text and throws on a status no reader would take. Kontext's `status.json` of today is not format 1 (it has `state`,
