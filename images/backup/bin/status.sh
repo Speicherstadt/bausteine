@@ -59,7 +59,7 @@ status_lauf() {
     | if $art == "backup" then
         .lastRun = ($lauf + {sizeBytes: (if $bytes == "" then null else ($bytes | tonumber) end)})
         | if $lauf.ok then .lastSuccess = $lauf.end else . end
-      else .lastRestoreCheck = $lauf end' \
+      else .lastRestoreCheck = $lauf | if $lauf.ok then .lastRestoreCheckSuccess = $lauf.end else . end end' \
     --arg art "$art" --arg ok "$ok" --arg start "$start" --arg ende "$ende" --arg snapshot "$4" \
     --arg bytes "$(grep -x '[0-9]\{1,18\}' <<< "$5" || true)" \
     --arg meldung "$(message_without_credentials <<< "$6" | cut -c1-500)" \
@@ -82,9 +82,10 @@ status_melden() {
     || echo "BACKUP_MELDEN ist fehlgeschlagen; der Lauf selbst zählt trotzdem." >&2
 }
 
-# Beginn des letzten Test-Restores in Sekunden seit 1970, leer ohne einen
+# Ende des letzten erfolgreichen Test-Restores in Sekunden seit 1970, leer ohne einen: Ein gescheiterter zählt nicht,
+# der nächste Lauf versucht es wieder
 letzter_test_restore() {
-  status_alt | jq -r '.lastRestoreCheck.start // empty | fromdate' 2> /dev/null || true
+  status_alt | jq -r '.lastRestoreCheckSuccess // empty | fromdate' 2> /dev/null || true
 }
 
 # Die letzten Zeilen einer Fehlerausgabe als eine Meldung. restic --json meldet Abbrüche als

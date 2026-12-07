@@ -51,8 +51,8 @@ Exit-Code 0 heißt Erfolg, alles andere Fehlschlag, und die letzten Zeilen auf s
 | Variable | Aufruf | Aufgabe |
 | --- | --- | --- |
 | `BACKUP_ABLEGEN` | `ablegen <verzeichnis>` | Einen konsistenten Stand in das leere Verzeichnis schreiben (`VACUUM INTO`, `pg_dump`). Legt es nichts ab, scheitert das Backup. |
-| `BACKUP_EINSPIELEN` | `einspielen <stand> <wurzel>` | Den Stand aus dem Snapshot einspielen. Unter `<wurzel>` liegen die Pfade aus `BACKUP_PATHS` mit vollem Pfad (`<wurzel>/daten/…`). Muss die App dafür gestoppt sein, stellt das Skript das selbst sicher (etwa: keine offenen Verbindungen zur Datenbank). Snapshots von vor dem Umstieg fehlt `<stand>`; ihr altes Format liegt unter `<wurzel>`. |
-| `BACKUP_PRUEFEN` | `pruefen <stand>` | Im Test-Restore prüfen, ob der Stand taugt (etwa in eine Wegwerf-Datenbank einspielen). Die letzte Zeile auf stdout ist die Zusammenfassung. Mit `backup-datei <pfad>` holt es einzelne Dateien aus dem Snapshot (`BACKUP_SNAPSHOT`). |
+| `BACKUP_EINSPIELEN` | `einspielen <stand> <wurzel> [weitere]` | Den Stand aus dem Snapshot einspielen. Unter `<wurzel>` liegen die Pfade aus `BACKUP_PATHS` mit vollem Pfad (`<wurzel>/daten/…`). Muss die App dafür gestoppt sein, stellt das Skript das selbst sicher (etwa: keine offenen Verbindungen zur Datenbank). Snapshots von vor dem Umstieg fehlt `<stand>`; ihr altes Format liegt unter `<wurzel>`. Weitere Argumente von `restore.sh` kommen dahinter. |
+| `BACKUP_PRUEFEN` | `pruefen <stand>` | Im Test-Restore prüfen, ob der Stand taugt (etwa in eine Wegwerf-Datenbank einspielen). Die letzte Zeile auf stdout ist die Zusammenfassung. Mit `backup-datei <pfad>` holt es einzelne Dateien aus dem Snapshot (`BACKUP_SNAPSHOT`), mit `backup-holen <pfad> <ziel>` einen ganzen Pfad nach `<ziel><pfad>`. |
 | `BACKUP_MELDEN` | `melden <status.json> <backup\|restore_check>` | Optional: nach jedem Backup und Test-Restore das Ergebnis übernehmen, etwa in den eigenen Verlauf der App. Die Statusdatei enthält dann schon diesen Lauf. Seine Ausgabe steht nur im Log; scheitert oder hängt es (`BACKUP_MELDEN_TIMEOUT`), zählt der Lauf trotzdem. |
 
 Fehlt `BACKUP_PRUEFEN`, prüft der Test-Restore nur das Repository und holt den Stand zurück. Pfade, die so, wie sie
@@ -66,10 +66,10 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `RESTIC_PASSWORD` / `RESTIC_PASSWORD_FILE` | – | Passwort des Repositorys |
 | `BACKUP_HOST` | Pflicht | Name der Installation an jedem Snapshot; je Instanz in einem Repository ein eigener |
 | `BACKUP_TAG` | Pflicht | Name der App an jedem Snapshot, etwa `haben`; aufgeräumt und aufgelistet werden alle Stände mit diesem Tag, je Host nach den Fristen. Apps im selben Repository brauchen verschiedene Tags |
-| `BACKUP_PATHS` | – | Weitere Pfade, durch Leerraum getrennt |
+| `BACKUP_PATHS` | – | Weitere Pfade, durch Leerraum getrennt; mit `?` davor wird ein fehlender Pfad übersprungen statt den Lauf abzubrechen (ob er fehlen darf, prüft dann „ablegen“; ohne „ablegen“ scheitert der Lauf, wenn alle fehlen) |
 | `BACKUP_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` / `_YEARLY` | 14 / 8 / 12 / 0 | Aufbewahrung; 0 heißt diese Frist nicht. Kontext: die Standards; Haben: 14 / 0 / 24 / 11 |
 | `BACKUP_TIME` | `03:15` | Uhrzeit des täglichen Backups, Zeitzone `TZ` (`Europe/Berlin`) |
-| `RESTORE_CHECK_DAYS` | 7 | Abstand der Test-Restores in Tagen, 0 aus |
+| `RESTORE_CHECK_DAYS` | 7 | Abstand der Test-Restores in Tagen, 0 aus; nach einem gescheiterten folgt der nächste beim nächsten Backup |
 | `RESTORE_CHECK_SUBSET` | `5%` | Anteil der Daten, den `restic check` im Test-Restore liest |
 | `BACKUP_LOCK_WAIT` | 3600 | Sekunden, die ein zweiter Lauf auf den ersten wartet |
 | `BACKUP_MELDEN_TIMEOUT` | 300 | Sekunden, nach denen ein hängendes `BACKUP_MELDEN` angehalten wird; 0 heißt nie |
@@ -84,7 +84,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | (keiner) | Zeitplan: `backup.sh` täglich um `BACKUP_TIME`; ausgeschaltet nur der Status |
 | `backup.sh` | Ein Backup jetzt; alle `RESTORE_CHECK_DAYS` Tage folgt ein Test-Restore |
 | `restore-check.sh [snapshot]` | Test-Restore jetzt, ersetzt nichts |
-| `restore.sh` / `restore.sh <snapshot\|latest>` | Stände anzeigen / nach Rückfrage einspielen |
+| `restore.sh` / `restore.sh <snapshot\|latest> [weitere]` | Stände anzeigen / nach Rückfrage einspielen |
 | `backup-gesund` | Healthcheck: Exit 1, wenn der letzte Lauf scheiterte oder das letzte erfolgreiche Backup älter als `BACKUP_MAX_AGE_HOURS` ist; ausgeschaltet und vor dem ersten Lauf gesund |
 | `restic …` | restic direkt, etwa `restic snapshots` |
 
@@ -104,7 +104,8 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
                "sizeBytes": 73400320, "snapshot": "a1b2c3d4", "message": "1532 Dateien" },
   "lastSuccess": "2026-12-07T03:15:40Z",
   "lastRestoreCheck": { "start": "2026-12-07T03:15:41Z", "end": "2026-12-07T03:16:02Z", "ok": true, "durationSeconds": 21,
-                        "snapshot": "a1b2c3d4", "message": "Dump eingespielt, 3 Notizen, 5% der Daten gelesen" }
+                        "snapshot": "a1b2c3d4", "message": "Dump eingespielt, 3 Notizen, 5% der Daten gelesen" },
+  "lastRestoreCheckSuccess": "2026-12-07T03:16:02Z"
 }
 ```
 
@@ -114,7 +115,8 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `target` | Ziel ohne Zugangsdaten, `null` wenn ausgeschaltet |
 | `lastRun` | Letztes Backup, auch ein gescheitertes; `sizeBytes` ist die Größe des gesicherten Stands, nicht des Repositorys |
 | `lastSuccess` | Ende des letzten erfolgreichen Backups, für „veraltet“ |
-| `lastRestoreCheck` | Letzter Test-Restore, `null` ohne einen |
+| `lastRestoreCheck` | Letzter Test-Restore, auch ein gescheiterter; `null` ohne einen |
+| `lastRestoreCheckSuccess` | Ende des letzten bestandenen Test-Restores; danach richtet sich der nächste |
 
 Zeiten in UTC, Meldungen höchstens 500 Zeichen und ohne Zugangsdaten. Gegenüber Kontexts heutigem `status.json`
 fehlen `state` (läuft gerade), `nextRun`, `warnGb` und `schedule`, die die Steuerung auf dem Host betreffen, und das
