@@ -67,16 +67,28 @@ geheime_teile() {
 # Text auf stdin ohne die geheimen Teile des eingestellten Ziels, wörtlich, wo immer sie stehen. Das fängt Meldungen,
 # die das Ziel in anderer Form nennen als restic, etwa rclone: Failed to create file system for ":sftp,host=…,pass=…:pfad"
 # (rclone 1.76.0, Angriffstest in test/image.sh). Ein Stück unter vier Zeichen bleibt stehen, damit kein gewöhnliches
-# Wort aus Meldungen fällt; solche Stücke fangen die Regeln in message_without_credentials.
+# Wort aus Meldungen fällt; solche Stücke fangen die Regeln in message_without_credentials. Dazu dasselbe Stück in
+# Go-Schreibweise (%q: \" und \\ statt " und \), wie rclone die Verbindungszeichenkette zitiert (pass=\"…\"), und diese
+# noch einmal in JSON-Schreibweise, wie restic --json die Meldung weitergibt (Angriffstest in test/restic-ziel.test.ts).
 geheime_teile_entfernen() {
   GEHEIM="$(geheime_teile)" awk '
-    BEGIN { teil = ENVIRON["GEHEIM"] }
-    {
-      if (length(teil) >= 4) {
-        out = ""
-        while ((i = index($0, teil)) > 0) { out = out substr($0, 1, i - 1); $0 = substr($0, i + length(teil)) }
-        $0 = out $0
+    function zitiert(s,   i, c, o) {
+      o = ""
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\\" || c == "\"") o = o "\\"
+        o = o c
       }
+      return o
+    }
+    function entfernen(teil,   i, out) {
+      out = ""
+      while ((i = index($0, teil)) > 0) { out = out substr($0, 1, i - 1); $0 = substr($0, i + length(teil)) }
+      $0 = out $0
+    }
+    BEGIN { teil[1] = zitiert(zitiert(ENVIRON["GEHEIM"])); teil[2] = zitiert(ENVIRON["GEHEIM"]); teil[3] = ENVIRON["GEHEIM"] }
+    {
+      if (length(teil[3]) >= 4) for (n = 1; n <= 3; n++) entfernen(teil[n])
       print
     }'
 }
