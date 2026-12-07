@@ -539,3 +539,60 @@ describe("Tag der App (BACKUP_TAG)", () => {
     expect(readFileSync(new URL("../Containerfile", import.meta.url), "utf8")).not.toMatch(/BACKUP_TAG=/);
   });
 });
+
+describe("Für Apps wie Belegt", () => {
+  it("holt im Test-Restore mit backup-holen einen ganzen Pfad aus dem Snapshot", () => {
+    const p = umgebung();
+    const pruefen = skript("app/pruefen-holen", `ziel="$(mktemp -d)"\nbackup-holen "${p.daten}" "$ziel"\necho "Beleg: $(cat "$ziel${p.daten}/beleg.txt")"`);
+    lauf(["backup.sh"], p, { BACKUP_PATHS: p.daten, ...appSkripte(), BACKUP_PRUEFEN: pruefen });
+    expect(status(p).lastRestoreCheck).toMatchObject({ ok: true, message: "Beleg: Beleg, 5% der Daten gelesen" });
+  });
+
+  it("backup-holen geht nur im Test-Restore und nur mit absoluten Pfaden", () => {
+    const p = umgebung();
+    const ohne = spawnSync("bash", [join(BIN, "backup-holen"), "/daten", "/tmp/x"], { encoding: "utf8", env: { PATH: process.env.PATH } });
+    expect(ohne.status).toBe(2);
+    const relativ = spawnSync("bash", [join(BIN, "backup-holen"), "daten", p.state], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, BACKUP_SNAPSHOT: "00000001" },
+    });
+    expect(relativ.status).toBe(2);
+  });
+
+  it("reicht in restore.sh weitere Argumente an das Skript der App weiter, ohne Shell", () => {
+    const p = umgebung();
+    const env = { ...appSkripte(), RESTORE_CHECK_DAYS: "0" };
+    env.BACKUP_EINSPIELEN = skript("app/einspielen-args", 'printf "%s\\n" "$#" "$3" "$4" > "$PROTOKOLL/einspielen"');
+    lauf(["backup.sh"], p, env);
+    const r = lauf(["restore.sh", "latest", "--trotz-befunden", "$(touch x)"], p, env, "ja\n");
+    expect(r.code, r.stderr).toBe(0);
+    expect(readFileSync(join(p.protokoll, "einspielen"), "utf8")).toBe("4\n--trotz-befunden\n$(touch x)\n");
+    expect(readdirSync(arbeit)).not.toContain("x");
+  });
+
+  it("wiederholt einen gescheiterten Test-Restore beim nächsten Backup, statt RESTORE_CHECK_DAYS zu warten", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, appSkripte('echo "kaputt" >&2; exit 1'));
+    expect(status(p).lastRestoreCheck.ok).toBe(false);
+    lauf(["backup.sh"], p, appSkripte());
+    expect(aufrufe(p).filter((z) => z.startsWith("check"))).toHaveLength(2);
+    expect(status(p).lastRestoreCheck.ok).toBe(true);
+    lauf(["backup.sh"], p, appSkripte());
+    expect(aufrufe(p).filter((z) => z.startsWith("check"))).toHaveLength(2);
+  });
+
+  it("überspringt einen fehlenden Pfad mit ? davor und sichert die übrigen", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { BACKUP_PATHS: `?${join(arbeit, "gibt-es-nicht")} ${p.daten}`, RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toContain("gibt-es-nicht fehlt, übersprungen");
+    expect(readFileSync(join(p.repo, "snapshots/00000001", p.daten, "beleg.txt"), "utf8")).toBe("Beleg");
+  });
+
+  it("sichert einen vorhandenen Pfad mit ? davor und bricht bei einem fehlenden ohne ? weiter ab", () => {
+    const p = umgebung();
+    expect(lauf(["backup.sh"], p, { BACKUP_PATHS: `?${p.daten}`, RESTORE_CHECK_DAYS: "0", ...appSkripte() }).code).toBe(0);
+    expect(existsSync(join(p.repo, "snapshots/00000001", p.daten, "beleg.txt"))).toBe(true);
+    expect(lauf(["backup.sh"], p, { BACKUP_PATHS: join(arbeit, "gibt-es-nicht"), ...appSkripte() }).code).toBe(1);
+  });
+});

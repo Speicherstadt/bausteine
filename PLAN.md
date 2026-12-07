@@ -39,12 +39,19 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 
 Das gemeinsame Backup ([#41](https://github.com/Speicherstadt/bausteine/issues/41)) ist kein TypeScript-Paket, sondern
 ein Container-Image. Entscheidung des Maintainers (07.12.2026): Es lebt hier unter
-[`images/backup`](images/backup), nicht in einem eigenen Repository. Vorschlag für die Veröffentlichung:
-`ghcr.io/speicherstadt/backup` nach jedem Merge, der es ändert (`.github/workflows/backup-image.yml`).
+[`images/backup`](images/backup), nicht in einem eigenen Repository. Es erscheint nach jedem Merge, der es ändert,
+als `ghcr.io/speicherstadt/backup` für amd64 und arm64 (`.github/workflows/backup-image.yml`).
 
 | Inhalt | Vorlage | Stand | Eingebaut | Noch einbauen |
 |---|---|---|---|---|
-| restic und rclone, Zeitplan, Sperre, Aufbewahrung je Frist, Statusdatei (Format 1, übernimmt `betrieb`, #40), Test-Restore; die App liefert „Stand ablegen“, „Stand einspielen“, „Stand prüfen“ | haben (`deploy/backup`, Stand `6778bfa`), kontext (Fristen, Statusdatei) | im Image | – | haben zuerst (eigenes Image, Status in `backup_status`), dann kontext (Host-Skripte mit systemd), belegt (prüfen); steuerzentrale ruft dieselben drei Skripte der App |
+| restic und rclone, Zeitplan, Sperre, Aufbewahrung je Frist, Statusdatei (Format 1, übernimmt `betrieb`, #40), Test-Restore, Healthcheck; die App liefert „Stand ablegen“, „Stand einspielen“, „Stand prüfen“ und optional „Ergebnis melden“; `BACKUP_TAG` ist Pflicht (0.2) | haben (`deploy/backup`, Stand `6778bfa`), kontext (Fristen, Statusdatei) | im Image | haben (Speicherstadt/haben#2630) | belegt (gleiches Muster wie haben, Prüfung mit Bun), kontext (Host-Skripte mit systemd); steuerzentrale ruft dieselben drei Skripte der App |
+
+Offen für das Backup-Image:
+
+- Vor dem Umstieg von Kontext: Steuerung aus der Oberfläche (an/aus, Uhrzeit, „jetzt sichern“) als Wunschdatei im
+  Volume, die das Image mit geprüften Werten liest und die App über `betrieb` (#40) schreibt; ein Lauf gegen S3 (MinIO)
+  im Image-Test.
+- Ein Kern in TypeScript statt der Shell-Skripte erst, wenn die Steuerzentrale ihn als Bibliothek braucht.
 
 ## Erst entscheiden, dann bauen
 

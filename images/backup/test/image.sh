@@ -108,6 +108,12 @@ an sh -c 'restic backup --host alter-server --tag beispiel-sqlite /daten/app.db'
 [[ "$(an restore.sh 2>&1 < /dev/null)" == *alter-server* ]] || nicht "restore.sh zeigt Stände eines anderen Hosts mit dem Tag nicht"
 ok "restore.sh zeigt auch Stände eines anderen Hosts mit dem Tag"
 
+echo "# backup-holen"
+an sh -c 'printf "#!/bin/sh\nset -e\nz=\$(mktemp -d)\nbackup-holen /daten/dateien \"\$z\"\ncat \"\$z/daten/dateien/a.txt\"\n" > /tmp/pruefen &&
+  chmod +x /tmp/pruefen && BACKUP_PRUEFEN=/tmp/pruefen restore-check.sh' > /dev/null || nicht "backup-holen im Test-Restore scheitert"
+[ "$(status .lastRestoreCheck.message)" = "Inhalt, 5% der Daten gelesen" ] || nicht "backup-holen: $(status .lastRestoreCheck.message)"
+ok "backup-holen holt einen Pfad aus dem Snapshot in den Test-Restore"
+
 echo "# Hängendes Melde-Skript"
 start="$(date +%s)"
 an sh -c 'printf "#!/bin/sh\nsleep 60\n" > /tmp/melden && chmod +x /tmp/melden &&

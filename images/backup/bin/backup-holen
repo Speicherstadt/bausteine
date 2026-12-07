@@ -1,0 +1,16 @@
+#!/bin/bash
+# backup-holen <pfad> <ziel>: einen Pfad aus dem Snapshot des laufenden Test-Restores in ein Verzeichnis holen, für das
+# Skript BACKUP_PRUEFEN (etwa alle Dateien aus BACKUP_PATHS, um jede gegen ihre Prüfsumme zu prüfen). Der Pfad liegt
+# danach unter <ziel><pfad>, wie restic restore --include ihn ablegt. Einzelne Dateien holt backup-datei.
+set -euo pipefail
+[[ "${BACKUP_SNAPSHOT:-}" =~ ^[0-9a-f]{8,64}$ ]] || {
+  echo "backup-holen geht nur im Test-Restore (BACKUP_SNAPSHOT fehlt)." >&2
+  exit 2
+}
+[[ "${1:-}" = /* ]] && [[ "${2:-}" = /* ]] || {
+  echo "Aufruf: backup-holen </absoluter/pfad/im/snapshot> </absolutes/zielverzeichnis>" >&2
+  exit 2
+}
+mkdir -p "$2"
+# Die Ausgabe von restic gehört nicht in die Zusammenfassung des Skripts der App (seine letzte Zeile auf stdout)
+restic restore "$BACKUP_SNAPSHOT" --include "$1" --target "$2" > /dev/null

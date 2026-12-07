@@ -7,6 +7,7 @@
 #
 #   restore.sh              verfügbare Stände anzeigen
 #   restore.sh latest       oder eine Snapshot-ID; fragt vor dem Einspielen nach
+#   restore.sh latest …     weitere Argumente gehen an BACKUP_EINSPIELEN, nach <stand> und <wurzel>
 set -euo pipefail
 . "${BASH_SOURCE[0]%/*}/gemeinsam.sh"
 
@@ -45,5 +46,5 @@ echo "Hole Snapshot $snapshot …"
 restic restore "$snapshot" --host "$BACKUP_HOST" --tag "$BACKUP_TAG" --target "$work" | stream_without_credentials
 [ -d "$work$stand" ] || echo "Hinweis: Im Snapshot fehlt der Stand unter $stand (älter als dieses Image?); das Skript der App sucht unter der Wurzel." >&2
 echo "Spiele den Stand ein …"
-"$BACKUP_EINSPIELEN" "$work$stand" "$work" || fail "Stand einspielen ist fehlgeschlagen (Exit-Code $?)."
+"$BACKUP_EINSPIELEN" "$work$stand" "$work" "${@:2}" || fail "Stand einspielen ist fehlgeschlagen (Exit-Code $?)."
 echo "Fertig."
