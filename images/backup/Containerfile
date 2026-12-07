@@ -21,7 +21,6 @@ COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
 COPY bin/ /usr/local/bin/
 ENV BACKUP_STATE=/var/lib/backup \
     BACKUP_TIME=03:15 \
-    BACKUP_TAG=backup \
     RESTORE_CHECK_DAYS=7 \
     TZ=Europe/Berlin
 ENTRYPOINT ["entrypoint.sh"]

@@ -70,7 +70,7 @@ if [ -n "${BACKUP_ABLEGEN:-}" ]; then
 fi
 
 # --retry-lock wartet auf restic-Sperren anderer Zugriffe auf dasselbe Repository (etwa restic snapshots von Hand)
-summary="$(restic backup --json --retry-lock 10m --host "$BACKUP_HOST" --tag "${BACKUP_TAG:-backup}" "$stand" "${pfade[@]}" \
+summary="$(restic backup --json --retry-lock 10m --host "$BACKUP_HOST" --tag "$BACKUP_TAG" "$stand" "${pfade[@]}" \
   | grep '"message_type":"summary"')" || fail "restic backup ist fehlgeschlagen, Backup abgebrochen."
 snapshot="$(sed -n 's/.*"snapshot_id":"\([0-9a-f]\{8\}\)[0-9a-f]*".*/\1/p' <<< "$summary")"
 bytes="$(sed -n 's/.*"total_bytes_processed":\([0-9]*\).*/\1/p' <<< "$summary")"
@@ -80,7 +80,7 @@ echo "Snapshot $snapshot: ${files:-?} Dateien, ${bytes:-?} Byte"
 # Aufbewahrt wird je Host und Tag; mehrere Instanzen in einem Repository brauchen je einen eigenen BACKUP_HOST. Ohne
 # --host: Auch Stände anderer Hosts mit diesem Tag (etwa von vor dem Umstieg einer App, unter dem Hostnamen des Servers)
 # werden nach denselben Fristen weniger
-restic forget --retry-lock 10m --tag "${BACKUP_TAG:-backup}" --group-by host,tags "${keep[@]}" --prune
+restic forget --retry-lock 10m --tag "$BACKUP_TAG" --group-by host,tags "${keep[@]}" --prune
 status_lauf backup true "$start" "$snapshot" "$bytes" "${files:-?} Dateien"
 eingetragen=true
 

@@ -32,8 +32,10 @@ einstellungen_pruefen() {
   # Host und Tag stehen an jedem Snapshot; nach ihnen wird aufbewahrt, und latest heißt der neueste Stand dieses Hosts
   [[ "${BACKUP_HOST:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] \
     || fail "BACKUP_HOST muss gesetzt sein (Buchstaben, Ziffern, . _ -), ist aber: ${BACKUP_HOST:-leer}"
-  [[ "${BACKUP_TAG:-backup}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] \
-    || fail "BACKUP_TAG darf nur Buchstaben, Ziffern, . _ - enthalten, ist aber: $BACKUP_TAG"
+  # Der Tag sagt, welche Stände der App gehören, ohne Standard: Teilten sich zwei Apps im selben Repository einen
+  # Tag, löschten die Fristen der einen beim Aufräumen Stände der anderen
+  [[ "${BACKUP_TAG:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] \
+    || fail "BACKUP_TAG muss gesetzt sein, am besten auf den Namen der App (Buchstaben, Ziffern, . _ -), ist aber: ${BACKUP_TAG:-leer}"
   # In einer Subshell: Ein exit mitten in einer Umleitung (aufbewahrung > /dev/null) ließe eine Kopie von stdout offen,
   # und ausgabe_schliessen wartete ewig auf das Ende der Ausgabe
   (aufbewahrung > /dev/null)
@@ -73,7 +75,7 @@ snapshot_pruefen() {
 # Kurze ID des Snapshots: latest heißt der neueste Stand dieses Hosts mit diesem Tag (Filter wirken nur darauf)
 snapshot_aufloesen() {
   local filter=()
-  [ "$1" != latest ] || filter=(--host "$BACKUP_HOST" --tag "${BACKUP_TAG:-backup}")
+  [ "$1" != latest ] || filter=(--host "$BACKUP_HOST" --tag "$BACKUP_TAG")
   restic snapshots --json "${filter[@]}" "$1" | { grep -o '"short_id":"[0-9a-f]*"' || true; } | tail -n 1 | cut -d'"' -f4
 }
 
