@@ -64,6 +64,22 @@ status_lauf() {
     --arg bytes "$(grep -x '[0-9]\{1,18\}' <<< "$5" || true)" \
     --arg meldung "$(message_without_credentials <<< "$6" | cut -c1-500)" \
     --arg ziel "$(target_without_credentials)"
+  status_melden "$art"
+}
+
+# Optional: das Skript der App, das nach jedem Lauf die Statusdatei bekommt (BACKUP_MELDEN <status.json> <art>), etwa um
+# den Lauf in ihren eigenen Verlauf einzutragen. Wie die übrigen Skripte direkt aufgerufen, nie über eine Shell, die
+# Ausgabe ohne Zugangsdaten. Scheitert es, bleibt es bei einer Meldung: Der Lauf selbst zählt trotzdem. Nach
+# BACKUP_MELDEN_TIMEOUT Sekunden wird es angehalten; es läuft unter der Sperre, und hinge es, liefe nie wieder ein Backup.
+status_melden() {
+  [ -n "${BACKUP_MELDEN:-}" ] || return 0
+  local frist
+  if ! (app_skript BACKUP_MELDEN) || ! frist="$(zahl BACKUP_MELDEN_TIMEOUT 300)"; then
+    echo "Ergebnis nicht gemeldet." >&2
+    return 0
+  fi
+  timeout -k 10 "$frist" "$BACKUP_MELDEN" "$(status_datei)" "$1" 2>&1 | stream_without_credentials >&2 \
+    || echo "BACKUP_MELDEN ist fehlgeschlagen; der Lauf selbst zählt trotzdem." >&2
 }
 
 # Beginn des letzten Test-Restores in Sekunden seit 1970, leer ohne einen

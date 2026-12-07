@@ -105,6 +105,14 @@ EXTRA=()
 [ "$(an sh -c 'restic snapshots --json | jq length')" = 1 ] || nicht "BACKUP_KEEP_DAILY=1 lässt mehr als einen Stand des Tages stehen"
 ok "Aufbewahrung ist einstellbar (ein Stand je Tag bleibt)"
 
+echo "# Hängendes Melde-Skript"
+start="$(date +%s)"
+an sh -c 'printf "#!/bin/sh\nsleep 60\n" > /tmp/melden && chmod +x /tmp/melden &&
+  BACKUP_MELDEN=/tmp/melden BACKUP_MELDEN_TIMEOUT=2 RESTORE_CHECK_DAYS=0 backup.sh' > /dev/null 2>&1 \
+  || nicht "Ein hängendes Melde-Skript lässt backup.sh scheitern"
+[ $(($(date +%s) - start)) -lt 30 ] || nicht "timeout hält ein hängendes Melde-Skript im Image nicht an"
+ok "ein hängendes Melde-Skript wird nach BACKUP_MELDEN_TIMEOUT angehalten"
+
 echo "# Angriff: Zugangsdaten im Ziel"
 # Ziele, an denen restic sofort scheitert und die Adresse nennt: Go zitiert eine Adresse, die es nicht lesen kann, samt
 # Passwort; restic nennt das s3:-Ziel ohne Schlüssel samt Adresse; rclone nennt die Verbindungszeichenkette in eigener
