@@ -9,7 +9,7 @@ Die Regel steht in docs/mitwirken.md des Projekts, „Review“, „Doku-Prüfun
 
 ## 0. Wer prüft?
 
-Wie `tdd-review`, Schritt 0: Hat diese Session am Text mitgeschrieben, einen frischen Agenten oder Subagenten mit diesem Skill, der PR-Nummer und dem Branch starten, ohne eigene Einschätzung. Sonst direkt mit Schritt 1.
+Wie `tdd-review`, Schritt 0: Hat diese Session am Text mitgeschrieben, einen frischen Agenten oder Subagenten mit diesem Skill, der PR-Nummer und dem Branch starten, ohne eigene Einschätzung. Sonst direkt mit Schritt 1. Zuweisen ebenso wie dort (docs/mitwirken.md des Projekts, „Wer prüft gerade“).
 
 ## 1. Holen
 
