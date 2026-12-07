@@ -9,12 +9,12 @@ FROM docker.io/rclone/rclone:1.76.0 AS rclone
 # sqlite3) davon ab
 FROM docker.io/library/ubuntu:26.04
 # ca-certificates für Ziele über HTTPS (s3:, rest:), openssh-client für sftp:, jq für die Statusdatei, tzdata für TZ.
-# bash, flock (util-linux), awk, gzip und sha256sum bringt das Basisimage mit; der Test am Ende hält das fest.
+# bash, flock (util-linux), timeout, awk, gzip und sha256sum bringt das Basisimage mit; der Test am Ende hält das fest.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates openssh-client jq tzdata; \
     rm -rf /var/lib/apt/lists/*; \
-    for p in bash flock awk gzip sha256sum jq ssh; do command -v "$p"; done
+    for p in bash flock timeout awk gzip sha256sum jq ssh; do command -v "$p"; done
 COPY --from=restic /usr/bin/restic /usr/local/bin/restic
 # Ziele, die restic nicht selbst spricht (WebDAV, OneDrive, SMB …), gehen über rclone
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone

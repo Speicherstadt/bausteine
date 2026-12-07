@@ -72,6 +72,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `RESTORE_CHECK_DAYS` | 7 | Abstand der Test-Restores in Tagen, 0 aus |
 | `RESTORE_CHECK_SUBSET` | `5%` | Anteil der Daten, den `restic check` im Test-Restore liest |
 | `BACKUP_LOCK_WAIT` | 3600 | Sekunden, die ein zweiter Lauf auf den ersten wartet |
+| `BACKUP_MELDEN_TIMEOUT` | 300 | Sekunden, nach denen ein hängendes `BACKUP_MELDEN` angehalten wird; 0 heißt nie |
 | `BACKUP_STATE` | `/var/lib/backup` | Statusdatei, Sperre, Fehlerausgabe und während des Backups der Stand (Platz einplanen); ein Volume, damit der Status Neustarts übersteht. Der Pfad des Stands steht in jedem Snapshot, er bleibt also fest |
 | `BACKUP_MAX_AGE_HOURS` | 48 | Ab diesem Alter des letzten erfolgreichen Backups meldet `backup-gesund` ungesund |
 | `RCLONE_CONFIG` | `$BACKUP_STATE/rclone.conf` | Konfiguration für `rclone:`-Ziele, Modus 600 |
