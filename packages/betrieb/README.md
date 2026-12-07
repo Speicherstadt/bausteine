@@ -47,7 +47,7 @@ const result = writeSqliteSnapshot("/data/app.db", "/var/lib/backup/stand/app.db
 ```
 
 `VACUUM INTO` reads one snapshot through its own read-only connection: the copy holds one moment, never half a
-transaction, and the app keeps writing ([SQLite](https://sqlite.org/lang_vacuum.html#vacuuminto)). The copy is written
+transaction, and in WAL mode the app keeps writing ([SQLite](https://sqlite.org/lang_vacuum.html#vacuuminto)). The copy is written
 next to the target, mode 0600, checked with `PRAGMA integrity_check`, and only then becomes the target. An existing
 target is never replaced, also not one that appears while the copy is written. Errors of SQLite or the file system
 (a file that is no database, a full disk) are thrown, and the half copy is removed. Taken from Kennwort.
