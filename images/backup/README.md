@@ -2,7 +2,7 @@
 
 Gemeinsames Backup der Apps der Speicherstadt als Container-Image: verschlüsselt mit [restic](https://restic.net),
 Ziele über restic selbst oder [rclone](https://rclone.org), täglicher Zeitplan, Sperre gegen zwei Läufe, einstellbare
-Aufbewahrung, Statusdatei und regelmäßiger Test-Restore. Was je App anders ist, bringt die App als drei Skripte mit:
+Aufbewahrung, Statusdatei und regelmäßiger Test-Restore. Was je App anders ist, bringt die App als Skripte mit:
 **Stand ablegen**, **Stand einspielen** und **Stand prüfen**. Im Image steht keine App.
 
 Abgeleitet aus `haben-backup` ([Speicherstadt/haben](https://github.com/Speicherstadt/haben), `deploy/backup`, Stand
@@ -21,7 +21,7 @@ der Zeitplan enden ohne Fehler, `restore.sh` meldet, dass es nichts wiederherzus
 ## Einbinden
 
 Die App baut ein eigenes Image auf diesem, mit ihren Programmen (etwa `pg_dump` in der Version ihres Servers) und ihren
-drei Skripten. Vollständige Beispiele für eine SQLite- und eine PostgreSQL-App liegen unter [`beispiel/`](beispiel).
+Skripten. Vollständige Beispiele für eine SQLite- und eine PostgreSQL-App liegen unter [`beispiel/`](beispiel).
 
 ```dockerfile
 FROM ghcr.io/speicherstadt/backup:0.1
@@ -53,7 +53,7 @@ Exit-Code 0 heißt Erfolg, alles andere Fehlschlag, und die letzten Zeilen auf s
 | `BACKUP_ABLEGEN` | `ablegen <verzeichnis>` | Einen konsistenten Stand in das leere Verzeichnis schreiben (`VACUUM INTO`, `pg_dump`). Legt es nichts ab, scheitert das Backup. |
 | `BACKUP_EINSPIELEN` | `einspielen <stand> <wurzel>` | Den Stand aus dem Snapshot einspielen. Unter `<wurzel>` liegen die Pfade aus `BACKUP_PATHS` mit vollem Pfad (`<wurzel>/daten/…`). Muss die App dafür gestoppt sein, stellt das Skript das selbst sicher (etwa: keine offenen Verbindungen zur Datenbank). Snapshots von vor dem Umstieg fehlt `<stand>`; ihr altes Format liegt unter `<wurzel>`. |
 | `BACKUP_PRUEFEN` | `pruefen <stand>` | Im Test-Restore prüfen, ob der Stand taugt (etwa in eine Wegwerf-Datenbank einspielen). Die letzte Zeile auf stdout ist die Zusammenfassung. Mit `backup-datei <pfad>` holt es einzelne Dateien aus dem Snapshot (`BACKUP_SNAPSHOT`). |
-| `BACKUP_MELDEN` | `melden <status.json> <backup\|restore_check>` | Optional: nach jedem Backup und Test-Restore das Ergebnis übernehmen, etwa in den eigenen Verlauf der App. Die Statusdatei enthält dann schon diesen Lauf. Scheitert das Skript, zählt der Lauf trotzdem. |
+| `BACKUP_MELDEN` | `melden <status.json> <backup\|restore_check>` | Optional: nach jedem Backup und Test-Restore das Ergebnis übernehmen, etwa in den eigenen Verlauf der App. Die Statusdatei enthält dann schon diesen Lauf. Seine Ausgabe steht nur im Log; scheitert oder hängt es (`BACKUP_MELDEN_TIMEOUT`), zählt der Lauf trotzdem. |
 
 Fehlt `BACKUP_PRUEFEN`, prüft der Test-Restore nur das Repository und holt den Stand zurück. Pfade, die so, wie sie
 sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PATHS` statt im Stand.
