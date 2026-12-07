@@ -605,4 +605,12 @@ describe("Für Apps wie Belegt", () => {
     expect(status(p).lastRun).toMatchObject({ ok: false, message: expect.stringContaining("Nichts zu sichern") });
     expect(aufrufe(p).filter((z) => z.startsWith("backup") || z.startsWith("forget"))).toEqual([]);
   });
+
+  it("backup-holen scheitert, wenn der Pfad im Snapshot fehlt", () => {
+    const p = umgebung();
+    const pruefen = skript("app/pruefen-fehlt", `ziel="$(mktemp -d)"\nbackup-holen "${p.daten}/gibt-es-nicht" "$ziel"\necho "geholt"`);
+    lauf(["backup.sh"], p, { BACKUP_PATHS: p.daten, ...appSkripte(), BACKUP_PRUEFEN: pruefen });
+    expect(status(p).lastRestoreCheck.ok).toBe(false);
+    expect(status(p).lastRestoreCheck.message).toContain("gibt-es-nicht");
+  });
 });
