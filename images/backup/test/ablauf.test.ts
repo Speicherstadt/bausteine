@@ -606,6 +606,13 @@ describe("Für Apps wie Belegt", () => {
     expect(aufrufe(p).filter((z) => z.startsWith("backup") || z.startsWith("forget"))).toEqual([]);
   });
 
+  it("bricht bei einem relativen Pfad auch mit ? davor ab, statt ihn zu überspringen", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { BACKUP_PATHS: `?gibt-es-nicht ${p.daten}`, RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    expect(r.code).toBe(1);
+    expect(status(p).lastRun.message).toContain("gibt-es-nicht ist kein absoluter Pfad");
+  });
+
   it("backup-holen scheitert, wenn der Pfad im Snapshot fehlt", () => {
     const p = umgebung();
     const pruefen = skript("app/pruefen-fehlt", `ziel="$(mktemp -d)"\nbackup-holen "${p.daten}/gibt-es-nicht" "$ziel"\necho "geholt"`);
