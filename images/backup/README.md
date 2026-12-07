@@ -84,7 +84,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | (keiner) | Zeitplan: `backup.sh` täglich um `BACKUP_TIME`; ausgeschaltet nur der Status |
 | `backup.sh` | Ein Backup jetzt; alle `RESTORE_CHECK_DAYS` Tage folgt ein Test-Restore |
 | `restore-check.sh [snapshot]` | Test-Restore jetzt, ersetzt nichts |
-| `restore.sh` / `restore.sh <snapshot\|latest> [weitere]` | Stände anzeigen / nach Rückfrage einspielen; weitere Argumente gehen an `BACKUP_EINSPIELEN` |
+| `restore.sh` / `restore.sh <snapshot\|latest> [weitere]` | Stände anzeigen / nach Rückfrage einspielen |
 | `backup-gesund` | Healthcheck: Exit 1, wenn der letzte Lauf scheiterte oder das letzte erfolgreiche Backup älter als `BACKUP_MAX_AGE_HOURS` ist; ausgeschaltet und vor dem ersten Lauf gesund |
 | `restic …` | restic direkt, etwa `restic snapshots` |
 
