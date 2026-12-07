@@ -595,4 +595,14 @@ describe("Für Apps wie Belegt", () => {
     expect(existsSync(join(p.repo, "snapshots/00000001", p.daten, "beleg.txt"))).toBe(true);
     expect(lauf(["backup.sh"], p, { BACKUP_PATHS: join(arbeit, "gibt-es-nicht"), ...appSkripte() }).code).toBe(1);
   });
+
+  it("Angriff: fehlen ohne BACKUP_ABLEGEN alle Pfade mit ?, zählt kein leeres Backup als Erfolg und räumt keine älteren Stände auf", () => {
+    // Etwa ein Volume, das nach einem Update nicht eingehängt ist: Ein leerer Snapshot als Erfolg hielte den Healthcheck
+    // grün, und restic forget --prune verdrängte nach den Fristen die letzten Stände mit Daten
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { BACKUP_PATHS: `?${join(arbeit, "nicht-eingehaengt")}`, RESTORE_CHECK_DAYS: "0" });
+    expect(r.code).toBe(1);
+    expect(status(p).lastRun).toMatchObject({ ok: false, message: expect.stringContaining("Nichts zu sichern") });
+    expect(aufrufe(p).filter((z) => z.startsWith("backup") || z.startsWith("forget"))).toEqual([]);
+  });
 });
