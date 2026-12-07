@@ -53,8 +53,14 @@ type Fields = Record<string, unknown>;
 const object = (value: unknown, path: string): Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : fail(path, "an object");
 
+/** Only a time that exists: Date rolls 2026-02-30 over to March 2, so it must come back as it was written */
+const existing = (value: string) => {
+  const parsed = new Date(value);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 19) === value.slice(0, 19);
+};
+
 const time = (value: unknown, path: string): string =>
-  typeof value === "string" && UTC_TIME.test(value) && !Number.isNaN(Date.parse(value)) ? value : fail(path, "a time in UTC like 2026-12-07T03:15:40Z");
+  typeof value === "string" && UTC_TIME.test(value) && existing(value) ? value : fail(path, "a time in UTC like 2026-12-07T03:15:40Z");
 
 const boolean = (value: unknown, path: string): boolean => (typeof value === "boolean" ? value : fail(path, "true or false"));
 

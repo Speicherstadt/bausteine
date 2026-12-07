@@ -96,6 +96,8 @@ describe("parseBackupStatus", () => {
     [{ ...EXAMPLE, updatedAt: "07.12.2026 03:16" }, "updatedAt: expected a time in UTC"],
     [{ ...EXAMPLE, lastSuccess: "2026-12-07T03:15:40+01:00" }, "lastSuccess: expected a time in UTC"],
     [{ ...EXAMPLE, lastSuccess: "2026-13-45T99:99:99Z" }, "lastSuccess: expected a time in UTC"],
+    [{ ...EXAMPLE, lastSuccess: "2026-02-30T03:15:40Z" }, "lastSuccess: expected a time in UTC"],
+    [{ ...EXAMPLE, lastSuccess: "2026-12-07T24:00:00Z" }, "lastSuccess: expected a time in UTC"],
     [{ ...EXAMPLE, lastRun: { ...EXAMPLE.lastRun, ok: "true" } }, "lastRun.ok: expected true or false"],
     [{ ...EXAMPLE, lastRun: { ...EXAMPLE.lastRun, sizeBytes: -1 } }, "lastRun.sizeBytes: expected a whole number"],
     [{ ...EXAMPLE, lastRun: { ...EXAMPLE.lastRun, message: "x".repeat(501) } }, "lastRun.message: expected text"],
