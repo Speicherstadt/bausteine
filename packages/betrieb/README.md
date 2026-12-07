@@ -70,13 +70,10 @@ else if (result.problem === "missing") show("backup never ran");
 else log(result.problem); // "lastRun.ok: expected true or false"
 ```
 
-The format is the image's ([README, "Statusdatei"](../../images/backup/README.md#statusdatei)): `format: 1`,
-`enabled`, `target` (without credentials), `updatedAt`, `lastRun` (with `sizeBytes`), `lastSuccess`,
-`lastRestoreCheck` and `lastRestoreCheckSuccess`, times in UTC. Strict where a wrong value would mislead (format,
-times, `ok`); what the image has not written before its first run counts as `null`, and fields a newer image adds are
-left out instead of refused.
+The format is the image's ([README, "Statusdatei"](../../images/backup/README.md#statusdatei)). Strict where a
+wrong value would mislead (format, times in UTC, `ok`); what the image has not written before its first run counts
+as `null`, and fields a newer image adds are left out instead of refused.
 
 `parseBackupStatus` takes parsed JSON, `parseBackupStatusText` the file's text, and `formatBackupStatus` writes the
-text and throws on a status no reader would take. Kontext's `status.json` of today is not format 1 (it has `state`,
-`nextRun`, `warnGb` and `schedule` for its host control and no `format`); it is refused with
-`format: expected 1 …` until Kontext uses the image.
+text and throws on a status no reader would take. Kontext's `status.json` of today is not format 1; it is refused
+with `format: expected 1 …` until Kontext uses the image.
