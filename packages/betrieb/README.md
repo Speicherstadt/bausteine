@@ -2,7 +2,7 @@
 
 What every app needs to run in operation, without a framework: a health answer with the real state, a consistent
 copy of a SQLite database for the backup, and the backup image's status file read with a schema. For Bun
-(`bun:sqlite`); `Request` and `Response` in, so it works in Hono, TanStack Start or plain `Bun.serve`.
+(`bun:sqlite`); `Response` out, so it works in Hono, TanStack Start or plain `Bun.serve`.
 
 | Module | Purpose |
 | --- | --- |
