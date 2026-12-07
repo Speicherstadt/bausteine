@@ -1,0 +1,13 @@
+#!/bin/bash
+# Healthcheck für Compose, Quadlets und Kubernetes: gesund, solange das Backup ausgeschaltet ist, noch kein Lauf war oder
+# der letzte Lauf gelang und das letzte erfolgreiche Backup jünger als BACKUP_MAX_AGE_HOURS (Standard 48) ist.
+# Ein Backup am Tag: ein ausgefallener Lauf ist noch kein Grund, zwei sind es.
+set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/gemeinsam.sh"
+stunden="$(zahl BACKUP_MAX_AGE_HOURS 48)"
+datei="$(status_datei)"
+[ -f "$datei" ] || exit 0
+jq -e --argjson grenze "$(($(date +%s) - stunden * 3600))" '
+  (.enabled != true) or (.lastRun == null)
+  or (.lastRun.ok == true and .lastSuccess != null and (.lastSuccess | fromdate) >= $grenze)' "$datei" > /dev/null \
+  || fail "Backup ungesund: letzter Lauf gescheitert oder kein erfolgreiches seit $stunden Stunden ($datei)."

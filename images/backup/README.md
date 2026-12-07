@@ -12,10 +12,11 @@ Test-Restores. Die Aufbewahrung je Frist und den Gedanken einer Statusdatei für
 
 ## Ein- und ausschalten
 
-Ohne `RESTIC_REPOSITORY` ist das Backup **ausgeschaltet**: Nichts wird gesichert, kein Aufruf scheitert, und die
-Statusdatei sagt `"enabled": false`. Eingeschaltet wird es mit Ziel und Passwort (`RESTIC_REPOSITORY` und
-`RESTIC_PASSWORD` oder `RESTIC_PASSWORD_FILE`) und einem Neustart des Containers. Ein Ziel ohne Passwort ist ein Fehler
-mit Grund im Status.
+Ohne `RESTIC_REPOSITORY` ist das Backup **ausgeschaltet**: Nichts wird gesichert, `backup.sh`, `restore-check.sh` und
+der Zeitplan enden ohne Fehler, `restore.sh` meldet, dass es nichts wiederherzustellen gibt, und die Statusdatei sagt
+`"enabled": false`. Eingeschaltet wird es mit Ziel und Passwort (`RESTIC_REPOSITORY` und `RESTIC_PASSWORD` oder
+`RESTIC_PASSWORD_FILE`) und einem Neustart des Containers; `BACKUP_HOST` und ein Skript `BACKUP_ABLEGEN` oder
+`BACKUP_PATHS` bringt die App mit. Fehlt davon etwas, scheitert der Lauf mit Grund im Status.
 
 ## Einbinden
 
@@ -39,6 +40,7 @@ backup:
     RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
     BACKUP_HOST: meine-app
   volumes: [daten:/daten, backup-zustand:/var/lib/backup]
+  healthcheck: { test: ["CMD", "backup-gesund"], interval: 5m }
 ```
 
 ### Die drei Skripte der App
@@ -49,7 +51,7 @@ Exit-Code 0 heißt Erfolg, alles andere Fehlschlag, und die letzten Zeilen auf s
 | Variable | Aufruf | Aufgabe |
 | --- | --- | --- |
 | `BACKUP_ABLEGEN` | `ablegen <verzeichnis>` | Einen konsistenten Stand in das leere Verzeichnis schreiben (`VACUUM INTO`, `pg_dump`). Legt es nichts ab, scheitert das Backup. |
-| `BACKUP_EINSPIELEN` | `einspielen <stand> <wurzel>` | Den Stand aus dem Snapshot einspielen. Unter `<wurzel>` liegen die Pfade aus `BACKUP_PATHS` mit vollem Pfad (`<wurzel>/daten/…`). Ob die App dafür gestoppt sein muss, prüft das Skript. Snapshots von vor dem Umstieg fehlt `<stand>`; ihr altes Format liegt unter `<wurzel>`. |
+| `BACKUP_EINSPIELEN` | `einspielen <stand> <wurzel>` | Den Stand aus dem Snapshot einspielen. Unter `<wurzel>` liegen die Pfade aus `BACKUP_PATHS` mit vollem Pfad (`<wurzel>/daten/…`). Muss die App dafür gestoppt sein, stellt das Skript das selbst sicher (etwa: keine offenen Verbindungen zur Datenbank). Snapshots von vor dem Umstieg fehlt `<stand>`; ihr altes Format liegt unter `<wurzel>`. |
 | `BACKUP_PRUEFEN` | `pruefen <stand>` | Im Test-Restore prüfen, ob der Stand taugt (etwa in eine Wegwerf-Datenbank einspielen). Die letzte Zeile auf stdout ist die Zusammenfassung. Mit `backup-datei <pfad>` holt es einzelne Dateien aus dem Snapshot (`BACKUP_SNAPSHOT`). |
 
 Fehlt `BACKUP_PRUEFEN`, prüft der Test-Restore nur das Repository und holt den Stand zurück. Pfade, die so, wie sie
@@ -61,7 +63,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | --- | --- | --- |
 | `RESTIC_REPOSITORY` | – | Ziel (`/backups`, `sftp:…`, `s3:…`, `rest:…`, `rclone:<abschnitt>:<pfad>`); leer heißt ausgeschaltet |
 | `RESTIC_PASSWORD` / `RESTIC_PASSWORD_FILE` | – | Passwort des Repositorys |
-| `BACKUP_HOST` | – | Name der Installation an jedem Snapshot; je Instanz in einem Repository ein eigener |
+| `BACKUP_HOST` | Pflicht | Name der Installation an jedem Snapshot; je Instanz in einem Repository ein eigener |
 | `BACKUP_TAG` | `backup` | Tag an jedem Snapshot; aufbewahrt wird je Host und Tag |
 | `BACKUP_PATHS` | – | Weitere Pfade, durch Leerraum getrennt |
 | `BACKUP_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` / `_YEARLY` | 14 / 8 / 12 / 0 | Aufbewahrung; 0 heißt diese Frist nicht. Kontext: die Standards; Haben: 14 / 0 / 24 / 11 |
@@ -69,7 +71,8 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `RESTORE_CHECK_DAYS` | 7 | Abstand der Test-Restores in Tagen, 0 aus |
 | `RESTORE_CHECK_SUBSET` | `5%` | Anteil der Daten, den `restic check` im Test-Restore liest |
 | `BACKUP_LOCK_WAIT` | 3600 | Sekunden, die ein zweiter Lauf auf den ersten wartet |
-| `BACKUP_STATE` | `/var/lib/backup` | Statusdatei, Sperre, Fehlerausgabe; ein Volume, damit der Status Neustarts übersteht |
+| `BACKUP_STATE` | `/var/lib/backup` | Statusdatei, Sperre, Fehlerausgabe und während des Backups der Stand (Platz einplanen); ein Volume, damit der Status Neustarts übersteht. Der Pfad des Stands steht in jedem Snapshot, er bleibt also fest |
+| `BACKUP_MAX_AGE_HOURS` | 48 | Ab diesem Alter des letzten erfolgreichen Backups meldet `backup-gesund` ungesund |
 | `RCLONE_CONFIG` | `$BACKUP_STATE/rclone.conf` | Konfiguration für `rclone:`-Ziele, Modus 600 |
 
 ## Befehle
@@ -80,6 +83,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `backup.sh` | Ein Backup jetzt; alle `RESTORE_CHECK_DAYS` Tage folgt ein Test-Restore |
 | `restore-check.sh [snapshot]` | Test-Restore jetzt, ersetzt nichts |
 | `restore.sh` / `restore.sh <snapshot\|latest>` | Stände anzeigen / nach Rückfrage einspielen |
+| `backup-gesund` | Healthcheck: Exit 1, wenn der letzte Lauf scheiterte oder das letzte erfolgreiche Backup älter als `BACKUP_MAX_AGE_HOURS` ist; ausgeschaltet und vor dem ersten Lauf gesund |
 | `restic …` | restic direkt, etwa `restic snapshots` |
 
 ## Statusdatei
@@ -111,8 +115,9 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `lastRestoreCheck` | Letzter Test-Restore, `null` ohne einen |
 
 Zeiten in UTC, Meldungen höchstens 500 Zeichen und ohne Zugangsdaten. Gegenüber Kontexts heutigem `status.json`
-fehlen `state` (läuft gerade), `nextRun`, `warnGb` und `schedule`, die die Steuerung auf dem Host betreffen; `lastRun`
-heißt gleich, hat aber `ok` immer und dazu Dauer, Größe und Snapshot.
+fehlen `state` (läuft gerade), `nextRun`, `warnGb` und `schedule`, die die Steuerung auf dem Host betreffen, und das
+oberste `sizeBytes` (Größe des Repositorys); `lastRun.sizeBytes` ist hier die Größe des gesicherten Stands. `lastRun`
+hat dazu Dauer und Snapshot.
 
 ## Sicherheit
 

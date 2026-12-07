@@ -73,7 +73,8 @@ an backup.sh > /dev/null || nicht "backup.sh scheitert"
   || nicht "Zusammenfassung des Test-Restores: $(status .lastRestoreCheck.message)"
 [ "$(status .target)" = /repo ] || nicht "Ziel fehlt im Status"
 [ "$(an sh -c 'ls -A /var/lib/backup/stand 2>/dev/null | wc -l')" = 0 ] || nicht "Der abgelegte Stand bleibt nach dem Lauf liegen"
-ok "Backup, Status und Test-Restore mit Stichprobe aus BACKUP_PATHS"
+an backup-gesund || nicht "backup-gesund meldet nach einem erfolgreichen Backup ungesund"
+ok "Backup, Status und Test-Restore mit Stichprobe aus BACKUP_PATHS, Healthcheck gesund"
 
 echo "# Wiederherstellen"
 an sh -c 'sqlite3 /daten/app.db "DELETE FROM notizen" && printf "kaputt" > /daten/dateien/a.txt'
@@ -113,6 +114,7 @@ for ziel in "rest:https://nutzer:ab/GEHEIM-1234@127.0.0.1:9/app" "s3:https://SCH
   done
 done
 [ "$(status .target)" = "rclone::sftp:app" ] || nicht "Ziel im Status: $(status .target)"
+if sq "$tag-sqlite" backup-gesund > /dev/null 2>&1; then nicht "backup-gesund meldet nach einem gescheiterten Lauf gesund"; fi
 ok "Zugangsdaten aus dem Ziel erscheinen in keiner Ausgabe und keinem Status"
 
 echo "# PostgreSQL"

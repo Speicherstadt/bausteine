@@ -33,7 +33,11 @@ trap finish EXIT
 einstellungen_pruefen
 configure_rclone
 mapfile -t keep < <(aufbewahrung)
-days="$(zahl RESTORE_CHECK_DAYS 7)"
+# Ein ungültiger Wert betrifft nur den Test-Restore, das Backup läuft trotzdem
+days="$(zahl RESTORE_CHECK_DAYS 7 2> /dev/null)" || {
+  echo "RESTORE_CHECK_DAYS muss eine Zahl bis 9999 sein, ist aber: $RESTORE_CHECK_DAYS; der Test-Restore läuft alle 7 Tage." >&2
+  days=7
+}
 # Pfade, die so, wie sie sind, ins Backup gehen (etwa Dateien, die nie geändert werden), durch Leerraum getrennt
 read -r -a pfade <<< "${BACKUP_PATHS:-}"
 for pfad in "${pfade[@]}"; do

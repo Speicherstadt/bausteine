@@ -1,7 +1,7 @@
 # Beispiel: Backup-Image einer PostgreSQL-App. Die App bringt pg_dump in der Version ihres Servers mit (hier 18 aus
 # Ubuntu; für einen neueren Server aus apt.postgresql.org) und ihre drei Skripte. Die Verbindung kommt über PGHOST,
 # PGUSER, PGDATABASE und PGPASSWORD.
-ARG BASIS=ghcr.io/speicherstadt/backup:latest
+ARG BASIS=ghcr.io/speicherstadt/backup:0.1
 FROM ${BASIS}
 RUN set -eux; \
     apt-get update; \

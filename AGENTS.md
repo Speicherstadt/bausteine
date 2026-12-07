@@ -50,7 +50,8 @@ Aus diesem Projekt: `checks` (alle Prüfungen).
 - Jede berührte Datei sauberer hinterlassen, ohne das Verhalten zu ändern, und unter „Aufgeräumt“ nennen.
 - Tests für das, was sich ändert; ein Bugfix beginnt mit einem fehlschlagenden Test.
 - Das README des Pakets im selben Pull Request, kurz und für Menschen; den Stand in `PLAN.md` nachtragen.
-- Bricht eine Änderung bestehende Nutzung, steigt die Nebenversion in der `package.json` des Pakets.
+- Bricht eine Änderung bestehende Nutzung, steigt die Nebenversion in der `package.json` des Pakets (beim Backup-Image in
+  `images/backup/VERSION`).
 - Issues mit `Umgesetzt #…` oder `Refs #…`, nie `Closes`/`Fixes`.
 - Prüfungen grün vor jedem Push (Skill `checks`), übersprungene Tests nennen; danach die CI prüfen.
 - Die Beschreibung des Pull Requests wird die Squash-Nachricht und der Text des Releases: bei jedem Push nachziehen,

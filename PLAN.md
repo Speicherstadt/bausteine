@@ -33,18 +33,18 @@ Nach Nutzen: welche Sicherheitslücke ein Paket schließt und in wie vielen Apps
 | 13 | `csv` | RFC-4180-Leser mit Zeichensatz- (UTF-16/UTF-8/Windows-1252) und Trennzeichen-Erkennung; Excel-DE-Schreiber (UTF-8-BOM, Semikolon, CRLF) mit OWASP-Schutz gegen CSV-Formula-Injection | kennwort/soll/kontext (Lesen), haben/soll (Schreiben mit Formelschutz, negative Zahlen ausgenommen) | offen | – | haben, soll, kennwort, kontext, schreibzeug |
 | 14 | `pdf` | Fremde PDFs anzeigen, ohne sie im Prozess der App zu lesen: Seitenbilder und Wörter mit Position aus MuPDF (WebAssembly) in einem Arbeitsprozess mit Zeit- und Speichergrenze, aus der Umgebung der App nur `PATH`; Textebene für den Browser ohne Framework (markieren, kopieren, Wort unter dem Klick) | haben (Render-Prozess mit Zeitgrenze und hartem Abbruch, Speicherstadt/haben#2155), belegt (Seitenbilder aus poppler in Kindprozessen) | im Paket | – | haben zuerst (Belegvorschau statt `iframe`, Speicherstadt/haben#2155; danach poppler ablösen, Speicherstadt/haben#659), dann belegt (poppler und `iframe`), kontext (`pdfjs-dist` im Browser), abgeholt (`iframe` in `src/ui/pages/Invoices.tsx`) |
 
-„Eingebaut“ heißt: die App nimmt das Paket aus bausteine.
+„Eingebaut“ heißt: die App nimmt das Paket aus bausteine. 6 und 7 stammen vom Stand von Haben `main` am 05.12.2026 (`63291b0a`). Haben hat beide Pakete und ihre Releases gelöscht; Änderungen daran kommen nur noch hier. Die alten Releases von Haben bleiben stehen, bis entech-erp umgestellt ist.
 
 ### Backup-Image
 
 Das gemeinsame Backup ([#41](https://github.com/Speicherstadt/bausteine/issues/41)) ist kein TypeScript-Paket, sondern
 ein Container-Image. Entscheidung des Maintainers (07.12.2026): Es lebt hier unter
-[`images/backup`](images/backup), nicht in einem eigenen Repository, und erscheint nach jedem Merge, der es ändert, als
-`ghcr.io/speicherstadt/backup` (`.github/workflows/backup-image.yml`). Ohne Ziel ist es ausgeschaltet.
+[`images/backup`](images/backup), nicht in einem eigenen Repository. Vorschlag für die Veröffentlichung:
+`ghcr.io/speicherstadt/backup` nach jedem Merge, der es ändert (`.github/workflows/backup-image.yml`).
 
 | Inhalt | Vorlage | Stand | Eingebaut | Noch einbauen |
 |---|---|---|---|---|
-| restic und rclone, Zeitplan, Sperre, Aufbewahrung je Frist, Statusdatei (Format 1, übernimmt `betrieb`, #40), Test-Restore; die App liefert „Stand ablegen“, „Stand einspielen“, „Stand prüfen“ | haben (`deploy/backup`, Stand `6778bfa`), kontext (Fristen, Statusdatei) | im Image | – | haben zuerst (eigenes Image, Status in `backup_status`), dann kontext (Host-Skripte mit systemd), belegt (prüfen); steuerzentrale ruft dieselben drei Skripte der App | 6 und 7 stammen vom Stand von Haben `main` am 05.12.2026 (`63291b0a`). Haben hat beide Pakete und ihre Releases gelöscht; Änderungen daran kommen nur noch hier. Die alten Releases von Haben bleiben stehen, bis entech-erp umgestellt ist.
+| restic und rclone, Zeitplan, Sperre, Aufbewahrung je Frist, Statusdatei (Format 1, übernimmt `betrieb`, #40), Test-Restore; die App liefert „Stand ablegen“, „Stand einspielen“, „Stand prüfen“ | haben (`deploy/backup`, Stand `6778bfa`), kontext (Fristen, Statusdatei) | im Image | – | haben zuerst (eigenes Image, Status in `backup_status`), dann kontext (Host-Skripte mit systemd), belegt (prüfen); steuerzentrale ruft dieselben drei Skripte der App |
 
 ## Erst entscheiden, dann bauen
 

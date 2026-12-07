@@ -312,3 +312,48 @@ describe("Kein Name einer App im Image (AGENTS.md, „Nie“)", () => {
     expect(treffer).toEqual([]);
   });
 });
+
+describe("Healthcheck (backup-gesund)", () => {
+  const gesund = (p: Pfade, env: Record<string, string> = {}) => lauf(["backup-gesund"], p, env).code;
+  const statusSetzen = (p: Pfade, inhalt: object) => {
+    mkdirSync(p.state, { recursive: true });
+    writeFileSync(join(p.state, "status.json"), JSON.stringify({ format: 1, ...inhalt }));
+  };
+  const vor = (stunden: number) => new Date(Date.now() - stunden * 3600_000).toISOString().replace(/\.\d+Z$/, "Z");
+
+  it("ist gesund vor dem ersten Lauf und wenn das Backup ausgeschaltet ist", () => {
+    const p = umgebung();
+    expect(gesund(p)).toBe(0);
+    statusSetzen(p, { enabled: false, lastRun: { ok: false }, lastSuccess: null });
+    expect(gesund(p)).toBe(0);
+    statusSetzen(p, { enabled: true, lastRun: null, lastSuccess: null });
+    expect(gesund(p)).toBe(0);
+  });
+
+  it("ist gesund nach einem erfolgreichen Lauf und ungesund nach einem gescheiterten", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, appSkripte());
+    expect(gesund(p)).toBe(0);
+    lauf(["backup.sh"], p, { ...appSkripte(), BACKUP_ABLEGEN: skript("app/kaputt", "exit 1") });
+    expect(gesund(p)).toBe(1);
+  });
+
+  it("ist ungesund, wenn das letzte erfolgreiche Backup älter als BACKUP_MAX_AGE_HOURS ist", () => {
+    const p = umgebung();
+    statusSetzen(p, { enabled: true, lastRun: { ok: true }, lastSuccess: vor(49) });
+    expect(gesund(p)).toBe(1);
+    expect(gesund(p, { BACKUP_MAX_AGE_HOURS: "72" })).toBe(0);
+    statusSetzen(p, { enabled: true, lastRun: { ok: true }, lastSuccess: vor(47) });
+    expect(gesund(p)).toBe(0);
+  });
+});
+
+describe("Ungültiges RESTORE_CHECK_DAYS", () => {
+  it("lässt das Backup laufen und nimmt 7 Tage, wie bisher in haben-backup", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "jede Woche", ...appSkripte() });
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).toContain("der Test-Restore läuft alle 7 Tage");
+    expect(status(p)).toMatchObject({ lastRun: { ok: true }, lastRestoreCheck: { ok: true } });
+  });
+});
