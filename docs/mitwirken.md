@@ -33,7 +33,7 @@ Wer mitbauen will, sucht sich eine Aufgabe im [Board](https://github.com/orgs/Sp
 
 ### Vom Issue zum Release
 
-Jeder Merge, der ein Paket ändert, ist sofort ein Release dieses Pakets (`.github/workflows/release.yml`); der Text des Releases ist die Squash-Nachricht. Das Board zieht die Karte mit, nie zurück: Issue zugewiesen oder Pull Request mit `Refs`/`Umgesetzt` geöffnet → „In Arbeit“; mit `Umgesetzt` gemergt → „Im nächsten Release“; nach dem Release schließt der Workflow die Issues aus `Umgesetzt` mit Link auf das Release → „Erledigt“. Ein Merge ohne Änderung an einem Paket (nur Doku oder Workflows) veröffentlicht nichts; seine Issues schließt der Skill `board-pflegen`, wie alles, was die Automatik nicht sieht.
+Jeder Merge, der ein Paket ändert, ist sofort ein Release dieses Pakets (`.github/workflows/release.yml`); der Text des Releases ist die Squash-Nachricht. Das Board zieht die Karte mit, nie zurück: Issue zugewiesen oder Pull Request mit `Refs`/`Umgesetzt` geöffnet → „In Arbeit“; mit `Umgesetzt` gemergt → „Im nächsten Release“; nach dem Release schließt der Workflow die Issues aus `Umgesetzt` mit Link auf das Release → „Erledigt“. Ein Merge, der `images/backup` ändert, veröffentlicht das Backup-Image (`.github/workflows/backup-image.yml`), aber kein Release auf GitHub. Ein Merge ohne Änderung an einem Paket (nur Doku oder Workflows) veröffentlicht kein Release; seine Issues schließt der Skill `board-pflegen`, wie alles, was die Automatik nicht sieht.
 
 ## Mit KI-Werkzeugen
 
