@@ -48,6 +48,7 @@ function lauf(befehl: string[], p: Pfade, env: Record<string, string> = {}, inpu
       RESTIC_REPOSITORY: p.repo,
       RESTIC_PASSWORD: "test",
       BACKUP_HOST: "app",
+      BACKUP_TAG: "app",
       PROTOKOLL: p.protokoll,
       ...env,
     },
@@ -121,6 +122,7 @@ describe("Zeitplan", () => {
         RESTIC_REPOSITORY: p.repo,
         RESTIC_PASSWORD: "t",
         BACKUP_HOST: "app",
+        BACKUP_TAG: "app",
         BACKUP_TIME: "03:15",
       },
     });
@@ -195,6 +197,7 @@ describe("Backup", () => {
           RESTIC_REPOSITORY: p.repo,
           RESTIC_PASSWORD: "t",
           BACKUP_HOST: "app",
+          BACKUP_TAG: "app",
           ...env,
         },
       });
@@ -497,5 +500,42 @@ describe("Ergebnis melden (BACKUP_MELDEN)", () => {
     const r = lauf(["backup.sh"], p, env);
     expect(r.stderr).toContain("Melde für rest:https://backup.example/app");
     expect(r.stdout + r.stderr).not.toContain("GEHEIM");
+  });
+});
+
+describe("Stände anderer Hosts mit demselben Tag", () => {
+  // Etwa Stände, die eine App vor dem Umstieg unter dem Hostnamen des Servers gesichert hat: Sie werden nach denselben
+  // Fristen weniger (je Host gruppiert) und erscheinen in der Liste von restore.sh
+  it("räumt Stände aller Hosts mit dem Tag auf, je Host gruppiert", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    const forget = aufrufe(p).find((z) => z.startsWith("forget"));
+    expect(forget).toContain("--tag app --group-by host,tags");
+    expect(forget).not.toContain("--host");
+  });
+
+  it("listet in restore.sh ohne Argument die Stände aller Hosts mit dem Tag", () => {
+    const p = umgebung();
+    lauf(["backup.sh"], p, { RESTORE_CHECK_DAYS: "0", ...appSkripte() });
+    expect(lauf(["restore.sh"], p, appSkripte()).code).toBe(2);
+    const liste = aufrufe(p).find((z) => z.startsWith("snapshots") && !z.includes("--json"));
+    expect(liste).toBe("snapshots --tag app");
+  });
+});
+
+describe("Tag der App (BACKUP_TAG)", () => {
+  // Der Tag sagt, welche Stände einer App gehören; aufgeräumt wird alles mit diesem Tag. Mit einem Standard teilten sich
+  // zwei Apps im selben Repository einen Tag, und die Fristen der einen löschten Stände der anderen
+  it("ist Pflicht: ohne Tag scheitert der Lauf mit Grund im Status, bevor restic etwas sichert oder löscht", () => {
+    const p = umgebung();
+    const r = lauf(["backup.sh"], p, { BACKUP_TAG: "", ...appSkripte() });
+    expect(r.code).toBe(1);
+    expect(status(p).lastRun).toMatchObject({ ok: false });
+    expect(status(p).lastRun.message).toContain("BACKUP_TAG");
+    expect(aufrufe(p).some((z) => z.startsWith("backup") || z.startsWith("forget"))).toBe(false);
+  });
+
+  it("hat im Image keinen Standardwert", () => {
+    expect(readFileSync(new URL("../Containerfile", import.meta.url), "utf8")).not.toMatch(/BACKUP_TAG=/);
   });
 });

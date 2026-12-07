@@ -27,7 +27,8 @@ configure_rclone
 
 snapshot="${1:-}"
 if [ -z "$snapshot" ]; then
-  restic snapshots --host "$BACKUP_HOST" --tag "${BACKUP_TAG:-backup}" | stream_without_credentials
+  # Alle Hosts mit diesem Tag, auch ältere Stände unter einem anderen Host; einspielen lassen sie sich mit ihrer ID
+  restic snapshots --tag "$BACKUP_TAG" | stream_without_credentials
   echo "Aufruf: restore.sh <snapshot-id|latest>; latest ist der neueste Stand von Host $BACKUP_HOST." >&2
   exit 2
 fi
@@ -41,7 +42,7 @@ read -r antwort || true
 work="$(mktemp -d)"
 echo "Hole Snapshot $snapshot …"
 # Filter wirken nur auf latest; eine Snapshot-ID gilt unabhängig vom Host
-restic restore "$snapshot" --host "$BACKUP_HOST" --tag "${BACKUP_TAG:-backup}" --target "$work" | stream_without_credentials
+restic restore "$snapshot" --host "$BACKUP_HOST" --tag "$BACKUP_TAG" --target "$work" | stream_without_credentials
 [ -d "$work$stand" ] || echo "Hinweis: Im Snapshot fehlt der Stand unter $stand (älter als dieses Image?); das Skript der App sucht unter der Wurzel." >&2
 echo "Spiele den Stand ein …"
 "$BACKUP_EINSPIELEN" "$work$stand" "$work" || fail "Stand einspielen ist fehlgeschlagen (Exit-Code $?)."

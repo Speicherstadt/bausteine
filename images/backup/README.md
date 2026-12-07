@@ -15,7 +15,7 @@ Test-Restores. Die Aufbewahrung je Frist und den Gedanken einer Statusdatei für
 Ohne `RESTIC_REPOSITORY` ist das Backup **ausgeschaltet**: Nichts wird gesichert, `backup.sh`, `restore-check.sh` und
 der Zeitplan enden ohne Fehler, `restore.sh` meldet, dass es nichts wiederherzustellen gibt, und die Statusdatei sagt
 `"enabled": false`. Eingeschaltet wird es mit Ziel und Passwort (`RESTIC_REPOSITORY` und `RESTIC_PASSWORD` oder
-`RESTIC_PASSWORD_FILE`) und einem Neustart des Containers; `BACKUP_HOST` und ein Skript `BACKUP_ABLEGEN` oder
+`RESTIC_PASSWORD_FILE`) und einem Neustart des Containers; `BACKUP_HOST`, `BACKUP_TAG` und ein Skript `BACKUP_ABLEGEN` oder
 `BACKUP_PATHS` bringt die App mit. Fehlt davon etwas, scheitert der Lauf mit Grund im Status.
 
 ## Einbinden
@@ -24,7 +24,7 @@ Die App baut ein eigenes Image auf diesem, mit ihren Programmen (etwa `pg_dump` 
 Skripten. Vollständige Beispiele für eine SQLite- und eine PostgreSQL-App liegen unter [`beispiel/`](beispiel).
 
 ```dockerfile
-FROM ghcr.io/speicherstadt/backup:0.1
+FROM ghcr.io/speicherstadt/backup:0.2
 RUN apt-get update && apt-get install -y --no-install-recommends sqlite3 && rm -rf /var/lib/apt/lists/*
 COPY ablegen einspielen pruefen /opt/app-backup/
 ENV BACKUP_ABLEGEN=/opt/app-backup/ablegen BACKUP_EINSPIELEN=/opt/app-backup/einspielen \
@@ -65,7 +65,7 @@ sind, ins Backup gehen (Dateien, die nie geändert werden), stehen in `BACKUP_PA
 | `RESTIC_REPOSITORY` | – | Ziel (`/backups`, `sftp:…`, `s3:…`, `rest:…`, `rclone:<abschnitt>:<pfad>`); leer heißt ausgeschaltet |
 | `RESTIC_PASSWORD` / `RESTIC_PASSWORD_FILE` | – | Passwort des Repositorys |
 | `BACKUP_HOST` | Pflicht | Name der Installation an jedem Snapshot; je Instanz in einem Repository ein eigener |
-| `BACKUP_TAG` | `backup` | Tag an jedem Snapshot; aufbewahrt wird je Host und Tag |
+| `BACKUP_TAG` | Pflicht | Name der App an jedem Snapshot, etwa `haben`; aufgeräumt und aufgelistet werden alle Stände mit diesem Tag, je Host nach den Fristen. Apps im selben Repository brauchen verschiedene Tags |
 | `BACKUP_PATHS` | – | Weitere Pfade, durch Leerraum getrennt |
 | `BACKUP_KEEP_DAILY` / `_WEEKLY` / `_MONTHLY` / `_YEARLY` | 14 / 8 / 12 / 0 | Aufbewahrung; 0 heißt diese Frist nicht. Kontext: die Standards; Haben: 14 / 0 / 24 / 11 |
 | `BACKUP_TIME` | `03:15` | Uhrzeit des täglichen Backups, Zeitzone `TZ` (`Europe/Berlin`) |

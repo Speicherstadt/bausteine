@@ -194,6 +194,7 @@ describe("Fehlerausgabe eines Laufs (stream_without_credentials)", () => {
           ...process.env,
           PATH: `${stubs}:${process.env.PATH}`,
           BACKUP_HOST: "app",
+          BACKUP_TAG: "app",
           RESTIC_PASSWORD: "test",
           BACKUP_STATE: stubs,
           RESTIC_REPOSITORY: "rclone::sftp,host=backup.example,user=nutzer,pass=GEHEIM:app",
