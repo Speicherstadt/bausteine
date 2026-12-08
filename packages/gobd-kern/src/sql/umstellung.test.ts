@@ -201,6 +201,24 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     );
   });
 
+  // Die Tabelle der Sperre für Migrationen lebt bis zum Ende der Transaktion; ohne eine bliebe die Datenbank halb umgestellt
+  it("bricht ab, bevor sie etwas ändert, wenn ihre Anweisungen einzeln ohne Transaktion laufen; in einer läuft sie danach durch", async () => {
+    await bestand();
+    const alt = await beleg("RE-1", 100);
+    const einzeln = async () => {
+      for (const anweisung of umstellungSql({ praefix: "kern" }).split(ANWEISUNGSGRENZE)) await sql.unsafe(anweisung);
+    };
+    await expect(einzeln()).rejects.toThrow(/Die Umstellung braucht eine Transaktion um alle ihre Anweisungen/);
+    const stand = await sql`
+      select to_regclass('seal_documents') as dokumente, to_regproc('kern_seal_digest') is not null as alt,
+             (select count(*)::int from information_schema.columns where table_name = 'seals' and column_name = 'format') as format`;
+    expect(stand).toEqual([{ dokumente: null, alt: true, format: 0 }]);
+    expect(await db.befunde()).toEqual([]);
+    await umstellen();
+    expect(await db.dokument(alt)).toMatchObject({ format: 0 });
+    expect(await db.befunde()).toEqual([]);
+  });
+
   it("bricht ab und ändert nichts, wenn die Anmeldung einer Tabelle nicht zum Audit-Log passt oder ihr Siegel-Trigger fehlt", async () => {
     await bestand();
     await beleg("RE-1", 100);

@@ -25,6 +25,7 @@ import { ANWEISUNGSGRENZE, pruefePraefix, type VorlageOptionen } from "./vorlage
 export function umstellungSql({ praefix: p }: VorlageOptionen): string {
   pruefePraefix(p);
   return [
+    ...nurInTransaktion(p),
     ...migrationsSperre(p),
     `SELECT ${p}_migration_begin()`,
     // seals behält columns für die alten Siegel; neue tragen stattdessen ihr Format
@@ -39,6 +40,24 @@ export function umstellungSql({ praefix: p }: VorlageOptionen): string {
     ueberfuehren(p),
     `SELECT ${p}_migration_check()`,
   ].join(`\n${ANWEISUNGSGRENZE}\n`);
+}
+
+/*
+ * Die Umstellung öffnet selbst keine Transaktion. Liefen ihre Anweisungen einzeln, verschwände die Tabelle der Sperre
+ * für Migrationen nach dem Aufruf wieder, und die Datenbank bliebe halb umgestellt. Dieselbe Probe vorab: Die Tabelle
+ * aus der ersten Anweisung überlebt bis zur zweiten nur in einer Transaktion.
+ */
+function nurInTransaktion(p: string): string[] {
+  return [
+    `CREATE TEMP TABLE ${p}_umstellung () ON COMMIT DROP`,
+    `DO $$
+BEGIN
+  IF to_regclass('pg_temp.${p}_umstellung') IS NULL THEN
+    RAISE EXCEPTION 'Die Umstellung braucht eine Transaktion um alle ihre Anweisungen' USING ERRCODE = 'no_active_sql_transaction';
+  END IF;
+END;
+$$`,
+  ];
 }
 
 /** Befunde der alten Prüfung zur Anmeldung in sealed_tables; mit ihnen bricht die Umstellung ab */
