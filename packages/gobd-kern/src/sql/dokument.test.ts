@@ -313,6 +313,20 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(await befundeZu("breit")).toEqual([]);
   });
 
+  // Postgres kürzt Namen auf 63 Bytes: Bei einer Art mit 60 Zeichen heißen <art>_seal und <art>_seal_insert danach gleich.
+  // Mit CREATE OR REPLACE ersetzte der zweite Trigger still den ersten, und Festschreiben versiegelte nichts mehr.
+  it("Angriff: lehnt eine Art ab, deren Trigger Postgres auf denselben Namen kürzt, statt einen durch den anderen zu ersetzen", async () => {
+    const lang = "eingangsrechnungen_mit_einem_sehr_langen_namen_".padEnd(60, "x");
+    await sql.unsafe(`
+      CREATE TABLE ${lang} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      CREATE FUNCTION kern_doc_lang(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC SELECT to_jsonb(t) FROM ${lang} t WHERE t.id = $1; END;
+    `);
+    await expect(sql.unsafe(`SELECT kern_seal_table('${lang}', 'locked_at', 'kern_doc_lang')`)).rejects.toThrow(
+      /kürzt die Namen zweier Trigger der Art auf denselben/,
+    );
+    expect(await sql`select tgname from pg_trigger where tgrelid = ${lang}::regclass and not tgisinternal`).toEqual([]);
+  });
+
   // In einer SQL-Funktion geht ein Spaltenname dem gleichnamigen Parameter vor. Hieße der Parameter im Standard wie eine
   // Spalte, läse die Dokumentfunktion nicht die verlangte Zeile, sondern jede, deren id in dieser Spalte steht.
   it("Angriff: versiegelt auch in einer Tabelle mit einer Spalte rid die festgeschriebene Zeile, nicht eine andere", async () => {
