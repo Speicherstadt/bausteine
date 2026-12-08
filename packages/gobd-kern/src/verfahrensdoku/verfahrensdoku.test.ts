@@ -127,6 +127,18 @@ describe("Textbausteine zum Kern", () => {
     expect(KERN_TEXTE.dokument).toMatch(/Abgleich/);
   });
 
+  it("beschreibt die Prüfung so, wie sie mit Dokumenten läuft: Siegel gegen Dokument, Tabellen gegen Dokument", () => {
+    const mit = kernAbschnitt("U", { versiegelt: ["Belege"], dokumente: true, befunde: 2 }).absaetze;
+    expect(mit).toContain(KERN_TEXTE.pruefungMitDokument);
+    expect(mit).not.toContain(KERN_TEXTE.pruefung);
+    expect(mit).toContain("Die letzte Prüfung von Kette, Kopf, Siegeln und Abgleich fand 2 Befunde.");
+    expect(KERN_TEXTE.pruefungMitDokument).toMatch(/jedes Siegel aus seinem Dokument/);
+    expect(KERN_TEXTE.pruefungMitDokument).toMatch(/verhindert keine Änderung/);
+    const ohne = kernAbschnitt("U", { versiegelt: ["Belege"], befunde: 1 }).absaetze;
+    expect(ohne).toContain(KERN_TEXTE.pruefung);
+    expect(ohne).toContain("Die letzte Prüfung von Kette, Kopf und Siegeln fand einen Befund.");
+  });
+
   it("lässt Dokumente, Dateien, Rollen und Befunde weg, wenn die App sie nicht kennt", () => {
     const a = kernAbschnitt("U", { versiegelt: [] });
     expect(a.absaetze).not.toContain(KERN_TEXTE.dokument);

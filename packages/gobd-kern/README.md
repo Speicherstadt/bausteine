@@ -40,7 +40,7 @@ Danach meldet die Migration ihre Tabellen an:
 | `SELECT belegt_seal_table('eingaenge')` | jede Zeile ab dem Einfügen gesperrt und versiegelt |
 | `SELECT belegt_seal_table('rechnungen', 'locked_at', 'belegt_doc_rechnung')` | wie `belege`, mit eigener Dokumentfunktion, etwa für Kindzeilen |
 
-Eine Transaktion setzt ihren Akteur mit `select set_config('belegt.actor', $1, true)` (`akteurEinstellung("belegt")`). Änderungen mit Eintrag im Audit-Log gehen nur unter READ COMMITTED. Die Zeitpunkte von Eintrag und Siegel setzen die Trigger selbst mit `now()`, nicht die Standardwerte der Spalten; ein Projekt mit einer älteren Vorlage legt dafür `<präfix>_audit_chain()` mit einer neuen Migration neu an, `<präfix>_seal()` ersetzt die Umstellung unter „Bestand überführen“. `belegt_integrity_problems(100)` liefert alle Befunde zu Kette, Kopf, Siegeln und Abgleich. Versiegelte Tabellen brauchen eine Spalte `id` vom Typ `uuid`. Eine Anmeldung lässt sich nicht zurücknehmen.
+Eine Transaktion setzt ihren Akteur mit `select set_config('belegt.actor', $1, true)` (`akteurEinstellung("belegt")`). Änderungen mit Eintrag im Audit-Log gehen nur unter READ COMMITTED. Die Zeitpunkte von Eintrag und Siegel setzen die Trigger selbst mit `now()`, nicht die Standardwerte der Spalten; ein Projekt mit einer älteren Vorlage legt dafür `<präfix>_audit_chain()` mit einer neuen Migration neu an, `<präfix>_seal()` ersetzt die Umstellung unter „Bestand überführen“. `belegt_integrity_problems(100)` liefert alle Befunde zu Kette, Kopf, Siegeln und Abgleich. Versiegelte Tabellen brauchen eine Spalte `id` vom Typ `uuid`. Eine Anmeldung lässt sich nicht zurücknehmen. Die Vorlage braucht PostgreSQL ab 16.
 
 Getrennte Rollen (die App darf Trigger nicht abschalten) richtet das Projekt selbst ein, wie Haben unter [Getrennte Datenbankrollen](https://haben.app/installation-konfiguration.html#getrennte-datenbankrollen).
 
@@ -108,7 +108,7 @@ Haben verwendet die Vorlage nicht, sondern eigene Migrationen, und übernimmt da
 
 ### Was ausgeschlossen bleibt
 
-- Festgeschriebene Daten fachlich ändern, etwa alte Belege in ein neues Modell umrechnen: Das verbieten die GoBD (Rz. 58 ff. und 107 ff.), unabhängig vom Siegel.
+- Festgeschriebene Daten fachlich ändern, etwa alte Belege in ein neues Modell umrechnen: Das verbieten die GoBD (Rz. 58 ff. und 107 ff.), unabhängig vom Siegel. Eine Migration darf nur das Format der Daten umsetzen, nicht ihren Inhalt (Rz. 142 Nr. 1).
 - Eine Spalte entfernen, deren Werte in Dokumenten stehen: Der Abgleich braucht sie weiter. Ob das Dokument später allein gilt und die Tabellen daraus abgeleitet werden, klärt [#48](https://github.com/Speicherstadt/bausteine/issues/48).
 - Ein Siegel neu ausstellen oder ein Dokument ändern: Beide Tabellen lassen sich nur ergänzen.
 
@@ -163,7 +163,7 @@ const markdown = alsMarkdown(doku);
 | `verfahrensdoku`, `abschnitt` | Dokument zusammensetzen, leere Absätze fallen weg, Lücken werden gezählt |
 | `ANGABEN_FELDER`, `angabenZumBetrieb` | Firma, Rechtsform, Anschrift, Verantwortliche, Datensicherung, Ort der Aufbewahrung, Papierbelege und Scannen, Betrieb des Servers, Ablage von Schlüsseln, Ergänzungen: Beschriftung, Hinweis, Lücke, Höchstlänge und Quelle je Feld, dazu das Zod-Schema |
 | `fehlendeAngaben`, `angabenAbsaetze` | Lücken der leeren Felder; Angaben als Absätze „Beschriftung: Text“ |
-| `KERN_TEXTE`, `kernAbschnitt`, `datenbankRollenText` | Texte zu Sperren, Audit-Log, Hash-Kette, Siegel, Dokument und Abgleich (`dokumente: true`, für eine App mit Siegeln über Dokumente), Prüfung, Prüfwert und Dateispeicher mit Randziffern der GoBD, nur was dieses Paket zusagt; dazu die wirksamen Rechte der Datenbankanmeldung |
+| `KERN_TEXTE`, `kernAbschnitt`, `datenbankRollenText` | Texte zu Sperren, Audit-Log, Hash-Kette, Siegel, Prüfung, Prüfwert und Dateispeicher, mit `dokumente: true` (für eine App mit Siegeln über Dokumente) auch zu Dokument und Abgleich, mit Randziffern der GoBD, nur was dieses Paket zusagt; dazu die wirksamen Rechte der Datenbankanmeldung |
 | `alsMarkdown`, `markdownText`, `standText` | Ausgabe als CommonMark, Text aus Angaben maskiert |
 
 Geheimnisse gehören nicht in das Dokument; die App gibt nur Namen, Rollen und Zeitpunkte hinein.

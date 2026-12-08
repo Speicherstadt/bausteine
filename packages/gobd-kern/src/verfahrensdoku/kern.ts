@@ -26,6 +26,8 @@ export const KERN_TEXTE = {
   korrektur: "Eine Korrektur ist deshalb ein neuer Datensatz; der ursprüngliche Inhalt und die Tatsache der Korrektur bleiben erkennbar (Rz. 111).",
   pruefung:
     "Die Prüfung rechnet die Kette Eintrag für Eintrag nach, vergleicht den Kopf mit dem letzten Eintrag und jedes Siegel mit dem heutigen Inhalt seiner Zeile; sie meldet Lücken in der Nummerierung, falsche Verweise auf den Vorgänger und abweichende Inhalte. Die Kette verhindert keine Änderung durch jemanden, der die Datenbank selbst verändern kann; sie macht sie sichtbar (Rz. 60).",
+  pruefungMitDokument:
+    "Die Prüfung rechnet die Kette Eintrag für Eintrag nach, vergleicht den Kopf mit dem letzten Eintrag, rechnet jedes Siegel aus seinem Dokument nach und gleicht die Tabellen mit dem Dokument ab; sie meldet Lücken in der Nummerierung, falsche Verweise auf den Vorgänger, geänderte Dokumente und Tabellen, die vom Dokument abweichen. Die Kette verhindert keine Änderung durch jemanden, der die Datenbank selbst verändern kann; sie macht sie sichtbar (Rz. 60).",
   pruefwert:
     "Der Prüfwert ist Nummer und Hash des letzten Eintrags im Protokoll. Außerhalb des Servers aufbewahrt zeigt er später, ob das Protokoll bis zu diesem Eintrag nachträglich verändert wurde.",
   dateien:
@@ -56,7 +58,7 @@ export interface KernStand {
   versiegelt: string[];
   /** Kopf der Kette bei Erstellung des Dokuments */
   pruefwert?: { seq: number; hash: string } | null;
-  /** Zahl der Befunde der letzten Prüfung von Kette, Kopf und Siegeln; null, wenn keine gelaufen ist */
+  /** Zahl der Befunde der letzten Prüfung von Kette, Kopf und Siegeln, mit Dokumenten auch des Abgleichs; null, wenn keine gelaufen ist */
   befunde?: number | null;
   /** Die Siegel der App gehen über Dokumente mit Formatversion, die Prüfung gleicht die Tabellen damit ab (sql/siegel.ts) */
   dokumente?: boolean;
@@ -68,12 +70,13 @@ export interface KernStand {
 /** Abschnitt zur Unveränderbarkeit aus den Textbausteinen und dem Stand der Instanz */
 export function kernAbschnitt(titel: string, stand: KernStand): VerfahrensdokuAbschnitt {
   const pruefwert = stand.pruefwert ? `${KERN_TEXTE.pruefwert} Bei Erstellung dieses Dokuments: ${formatPruefwert(stand.pruefwert)}.` : KERN_TEXTE.pruefwert;
+  const umfang = stand.dokumente ? "Kette, Kopf, Siegeln und Abgleich" : "Kette, Kopf und Siegeln";
   const befunde =
     stand.befunde === undefined || stand.befunde === null
       ? ""
       : stand.befunde === 0
-        ? "Die letzte Prüfung von Kette, Kopf und Siegeln fand keine Befunde."
-        : `Die letzte Prüfung von Kette, Kopf und Siegeln fand ${stand.befunde === 1 ? "einen Befund" : `${stand.befunde} Befunde`}.`;
+        ? `Die letzte Prüfung von ${umfang} fand keine Befunde.`
+        : `Die letzte Prüfung von ${umfang} fand ${stand.befunde === 1 ? "einen Befund" : `${stand.befunde} Befunde`}.`;
   return abschnitt(titel, {
     absaetze: [
       KERN_TEXTE.unveraenderbarkeit,
@@ -83,7 +86,7 @@ export function kernAbschnitt(titel: string, stand: KernStand): VerfahrensdokuAb
       stand.dokumente ? KERN_TEXTE.dokument : "",
       stand.zugriff ? datenbankRollenText(stand.zugriff) : "",
       stand.dateien ? KERN_TEXTE.dateien : "",
-      KERN_TEXTE.pruefung,
+      stand.dokumente ? KERN_TEXTE.pruefungMitDokument : KERN_TEXTE.pruefung,
       befunde,
       pruefwert,
     ],

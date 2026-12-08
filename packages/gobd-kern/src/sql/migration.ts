@@ -2,6 +2,9 @@
  * Sperre für Migrationen an versiegelten Tabellen: <präfix>_migration_begin() merkt sich die Befunde der Prüfung,
  * <präfix>_migration_check() am Ende bricht ab, wenn einer dazugekommen ist. Ein Befund, den es vorher schon gab (etwa
  * ein erklärter), hält die Migration nicht auf. Beide Aufrufe stehen in derselben Transaktion wie die Migration.
+ *
+ * Quelle: GoBD, BMF-Schreiben vom 28.11.2019, Rz. 142 Nr. 1: Eine Migration darf nur das Format der Daten umsetzen,
+ * nicht ihren Inhalt ändern.
  */
 
 export function migrationsSperre(p: string): string[] {

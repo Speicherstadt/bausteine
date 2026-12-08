@@ -9,6 +9,9 @@
  * Text der Stand bei der Umstellung; er passt nicht zum Siegel, und der Befund bleibt derselbe. Neue Siegel bekommen
  * Format 1. Die Umstellung läuft nur durch, wenn die Prüfung danach keinen Befund meldet, den es vorher nicht gab.
  *
+ * Quelle: GoBD, BMF-Schreiben vom 28.11.2019, Rz. 142 Nr. 1: Bei einer Migration darf nur das Format der Daten umgesetzt
+ * werden, die Änderungen sind zu dokumentieren; dafür steht der Hinweis in der Kette.
+ *
  * Nicht überführen lässt sich ein Befund zur Anmeldung in sealed_tables (die Tabelle liest danach niemand mehr): Die
  * Umstellung bricht dann ab, der Befund ist vorher zu klären.
  */
