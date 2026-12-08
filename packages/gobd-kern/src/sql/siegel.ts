@@ -264,9 +264,17 @@ END;
 $$`,
     // Sperre und Siegel-Trigger einer Art. Die Spalte zum Festschreiben steht in WHEN, nicht in einem Argument: WHEN folgt
     // dem Umbenennen, ein Name im Argument liefe ins Leere und die Sperre wäre still offen.
+    // Postgres kürzt Namen auf 63 Bytes. Fielen dabei zwei Trigger der Art auf denselben Namen, ersetzte CREATE OR REPLACE
+    // den einen still durch den anderen, etwa den Siegel-Trigger; auch die Trigger aus <präfix>_audit_table zählen dazu.
     `CREATE FUNCTION ${p}_seal_triggers(tbl regclass, kind text, locked_column text) RETURNS void
 LANGUAGE plpgsql AS $$
+DECLARE
+  endungen text[] := ARRAY['_audit', '_no_truncate']
+    || CASE WHEN locked_column IS NULL THEN ARRAY['_append_only', '_seal'] ELSE ARRAY['_locked', '_seal', '_seal_insert'] END;
 BEGIN
+  IF (SELECT count(DISTINCT (kind || e)::name) FROM unnest(endungen) AS e) < cardinality(endungen) THEN
+    RAISE EXCEPTION 'Der Name % ist zu lang: Postgres kürzt die Namen zweier Trigger der Art auf denselben', kind USING ERRCODE = 'check_violation';
+  END IF;
   IF locked_column IS NULL THEN
     EXECUTE format('CREATE OR REPLACE TRIGGER %I BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_append_only()',
       kind || '_append_only', tbl);
