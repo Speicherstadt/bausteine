@@ -127,6 +127,24 @@ describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
     expect(await sql`select 1 from seal_formats where table_name = 'fotos'`).toEqual([]);
   });
 
+  // Welche Stellen Verweise sind, steht nur am Format. Zeigt es an den Triggern vorbei auf eine andere Stelle, sucht die
+  // Prüfung dort keinen Inhalt mehr: Ein gelöschter Inhalt fiele nicht auf, das Dokument ließe sich nicht mehr aufbauen.
+  it("Angriff: meldet ein Format, dessen Stellen mit Verweisen an den Triggern vorbei geändert wurden; ein gelöschter Inhalt fiele sonst nicht mehr auf", async () => {
+    await sql.unsafe(`
+      CREATE TABLE gutachten (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), datei bytea, locked_at timestamptz);
+      SELECT kern_seal_table('gutachten', 'locked_at');
+    `);
+    const original = Buffer.from("Gutachten, 12 Seiten");
+    await db.festgeschrieben("gutachten", `'\\x${original.toString("hex")}'`);
+    await db.vorbei(async (tx) => {
+      await tx`update seal_formats set content_paths = ARRAY['$.anderswo']::jsonpath[] where table_name = 'gutachten'`;
+      await tx`delete from seal_contents where content = ${original}`;
+    });
+    expect(await db.befundeZu("gutachten")).toEqual([
+      { art: "siegel", tabelle: "gutachten", zeile: null, befund: "Format weicht vom Eintrag im Audit-Log ab" },
+    ]);
+  });
+
   it("Angriff: Ein Inhalt liegt nie unter einem fremden SHA-256; ein an den Triggern vorbei getauschter fehlt dem Dokument", async () => {
     await sql.unsafe(`
       CREATE TABLE vertraege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), datei bytea, locked_at timestamptz);
