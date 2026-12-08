@@ -100,7 +100,7 @@ const sql = umstellungSql({ praefix: "belegt" });
 
 Kein Siegel wird neu ausgestellt. Zu jedem alten Siegel liegt danach der Text, über den sein Hash ging, als Format 0 in `seal_documents`; Binärdaten stehen auch dort als Verweis, zum Nachrechnen setzt die Prüfung sie wieder ein. Der Abgleich vergleicht die Tabellen mit diesem Text, über eine Dokumentfunktion je Art, die wie oben dem Umbenennen folgt. War ein Siegel schon gebrochen, ist sein Text der Stand bei der Umstellung, er gilt nie als Wahrheit, und der Befund bleibt derselbe. Neue Siegel bekommen Format 1.
 
-Die Umstellung läuft unter der Sperre für Migrationen und steht mit einem Hinweis im Audit-Log. Sie bricht ab, wenn die Anmeldung einer Tabelle in `sealed_tables` nicht zum Audit-Log passt; das ist vorher zu klären. `sealed_tables` liest danach niemand mehr, `seals.columns` bleibt für die alten Siegel. Mit getrennten Rollen braucht die Rolle der App `SELECT` und `INSERT` auf `seal_documents` und `seal_contents` und `SELECT` auf `seal_formats`, sonst scheitert das Festschreiben.
+Die Umstellung läuft unter der Sperre für Migrationen und steht mit einem Hinweis im Audit-Log. Sie bricht ab, wenn die Anmeldung einer Tabelle in `sealed_tables` nicht zum Audit-Log passt; das ist vorher zu klären. `sealed_tables` liest danach niemand mehr, `seals.columns` bleibt für die alten Siegel. Mit getrennten Rollen braucht die Rolle der App `SELECT` und `INSERT` auf `seal_documents` und `seal_contents` und `SELECT` auf `seal_formats` und `seals` (dort genügte zum Festschreiben bisher `INSERT`), sonst scheitern Festschreiben oder Prüfung.
 
 Haben verwendet die Vorlage nicht, sondern eigene Migrationen, und übernimmt das dort ([haben#2780](https://github.com/Speicherstadt/haben/issues/2780)).
 
