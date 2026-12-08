@@ -273,4 +273,18 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(JSON.parse(d.body)).toMatchObject({ id: zeile!.id, s0: 0, s59: 59 });
     expect(await befundeZu("breit")).toEqual([]);
   });
+
+  // In einer SQL-Funktion hat eine Spalte Vorrang vor einem gleichnamigen Parameter; der Parameter des Standards heißt rid
+  // https://www.postgresql.org/docs/19/xfunc-sql.html#XFUNC-SQL-FUNCTION-ARGUMENTS
+  it.each(["text", "uuid"])("baut den Standard auch für eine Tabelle mit einer Spalte rid (%s), die wie sein Parameter heißt", async (typ) => {
+    const tabelle = `verweise_${typ}`;
+    const rid = "0b8f4c1e-7a52-4d3b-9e60-2f1c5a7d9b34";
+    await sql.unsafe(`
+      CREATE TABLE ${tabelle} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rid ${typ}, betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('${tabelle}', 'locked_at');
+    `);
+    const id = await festgeschrieben(tabelle, `'${rid}', 4200`);
+    expect(JSON.parse((await dokument(id)).body)).toEqual({ id, rid, betrag_cent: 4200, locked_at: "2026-03-02T10:00:00+00:00" });
+    expect(await befundeZu(tabelle)).toEqual([]);
+  });
 });
