@@ -4,7 +4,8 @@ import { abschnitt, type VerfahrensdokuAbschnitt } from "./modell.ts";
 /**
  * Textbausteine für das, was dieses Paket selbst leistet: Audit-Log als Hash-Kette, Siegel, Sperren und Prüfung in
  * Postgres (sql/vorlage.ts), Prüfwert (pruefwert.ts) und Dateispeicher (dateispeicher.ts). Sie stehen nur für Zusagen,
- * die der Code des Pakets einhält; was eine App darüber hinaus tut, beschreibt sie selbst.
+ * die der Code des Pakets einhält; was eine App darüber hinaus tut, beschreibt sie selbst. Der Text zum Dokument gilt
+ * einer App, deren Siegel über Dokumente gehen (sql/siegel.ts), nicht einer mit Siegeln über die Zeile.
  *
  * Quelle: GoBD, BMF-Schreiben vom 28.11.2019, Rz. 58 f. und 107 bis 112 (Unveränderbarkeit, Protokollierung), Rz. 60
  * (Nachweis der Kontrollen), Rz. 100 und 103 (Zugriffskontrollen, Schutz gegen unberechtigte Veränderung), Rz. 110
@@ -20,6 +21,8 @@ export const KERN_TEXTE = {
     "Jeder Eintrag im Protokoll trägt eine fortlaufende Nummer und den SHA-256 aus dem Hash seines Vorgängers und seinem eigenen Inhalt (Hash-Kette). Nummer und Hash des letzten Eintrags hält der Kopf der Kette, den nur das Protokoll selbst fortschreibt.",
   siegel:
     "Wird eine Zeile einer versiegelten Tabelle festgeschrieben, bei manchen Tabellen schon beim Einfügen, legt ein Trigger ein Siegel an: den SHA-256 über ihren Inhalt. Ab dann lehnt die Datenbank jede Änderung und das Löschen der Zeile ab. Siegel lassen sich nur ergänzen und stehen selbst im Protokoll (Rz. 58 und 107 bis 110).",
+  dokument:
+    "Versiegelt wird der Inhalt als Dokument: ein Text in fester Form mit einer Formatversion, den die Datenbank beim Festschreiben aus den Tabellen bildet und nur anhängbar ablegt; Binärdaten wie Dateien liegen dazu einmal unter ihrem SHA-256. Das Siegel ist der SHA-256 über diesen Text und lässt sich unabhängig vom heutigen Aufbau der Tabellen nachrechnen. Ein Abgleich vergleicht die Tabellen mit dem Dokument und meldet jede Abweichung. Ändert eine neue Version den Aufbau der Tabellen, bleiben Dokumente und Siegel, wie sie sind.",
   korrektur: "Eine Korrektur ist deshalb ein neuer Datensatz; der ursprüngliche Inhalt und die Tatsache der Korrektur bleiben erkennbar (Rz. 111).",
   pruefung:
     "Die Prüfung rechnet die Kette Eintrag für Eintrag nach, vergleicht den Kopf mit dem letzten Eintrag und jedes Siegel mit dem heutigen Inhalt seiner Zeile; sie meldet Lücken in der Nummerierung, falsche Verweise auf den Vorgänger und abweichende Inhalte. Die Kette verhindert keine Änderung durch jemanden, der die Datenbank selbst verändern kann; sie macht sie sichtbar (Rz. 60).",
@@ -55,6 +58,8 @@ export interface KernStand {
   pruefwert?: { seq: number; hash: string } | null;
   /** Zahl der Befunde der letzten Prüfung von Kette, Kopf und Siegeln; null, wenn keine gelaufen ist */
   befunde?: number | null;
+  /** Die Siegel der App gehen über Dokumente mit Formatversion, die Prüfung gleicht die Tabellen damit ab (sql/siegel.ts) */
+  dokumente?: boolean;
   /** Die App speichert Dateien mit dem Dateispeicher des Pakets */
   dateien?: boolean;
   zugriff?: DatenbankZugriff | null;
@@ -75,6 +80,7 @@ export function kernAbschnitt(titel: string, stand: KernStand): VerfahrensdokuAb
       KERN_TEXTE.auditLog,
       KERN_TEXTE.hashKette,
       `${KERN_TEXTE.siegel} ${KERN_TEXTE.korrektur}`,
+      stand.dokumente ? KERN_TEXTE.dokument : "",
       stand.zugriff ? datenbankRollenText(stand.zugriff) : "",
       stand.dateien ? KERN_TEXTE.dateien : "",
       KERN_TEXTE.pruefung,

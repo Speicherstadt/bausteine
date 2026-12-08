@@ -53,10 +53,12 @@ describe.skipIf(!url)("Sperren gegen einen Sollbestand", () => {
       CREATE TABLE belege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL DEFAULT 0, locked_at timestamptz);
       SELECT probe_seal_table('belege', 'locked_at');
     `);
+    // Die versiegelten Tabellen kennt die Vorlage an ihren Siegel-Triggern
     const versiegelt = (abfrage: Abfrage) =>
-      abfrage<{ name: string }>("select format('%I.%I', 'public', table_name) as name from sealed_tables order by 1").then((zeilen) =>
-        zeilen.map((zeile) => zeile.name),
-      );
+      abfrage<{ name: string }>(
+        `select format('%I.%I', n.nspname, c.relname) as name
+           from public.probe_sealed_relations() r join pg_class c on c.oid = r.relation join pg_namespace n on n.oid = c.relnamespace order by 1`,
+      ).then((zeilen) => zeilen.map((zeile) => zeile.name));
     soll = await leseSollbestand(leser(), { ...optionen, tabellen: versiegelt });
   });
 
@@ -69,6 +71,7 @@ describe.skipIf(!url)("Sperren gegen einen Sollbestand", () => {
   it("liest Trigger, Funktionen mit eigenem Präfix und Standardwerte versiegelter Tabellen", () => {
     expect(soll.triggers).toContainEqual(expect.objectContaining({ table: "public.belege", function: "public.probe_seal()" }));
     expect(soll.functions.map((fn) => fn.name)).toContain("public.probe_reject_locked()");
+    expect(soll.functions.map((fn) => fn.name)).toContain("public.probe_doc_belege_1(rid uuid)");
     expect(soll.functions.every((fn) => fn.name.startsWith("public.probe_"))).toBe(true);
     expect(soll.sealedTables).toEqual(["public.belege"]);
     expect(soll.defaults).toContainEqual({ table: "public.belege", column: "betrag_cent", expression: "0" });
@@ -104,6 +107,17 @@ describe.skipIf(!url)("Sperren gegen einen Sollbestand", () => {
     } finally {
       await sql.unsafe(vorher!.definition);
     }
+    expect(await pruefen()).toEqual({ befunde: [], hinweise: [] });
+  });
+
+  // Die Dokumentfunktion einer Art entscheidet, was versiegelt wird und womit der Abgleich vergleicht. Unter demselben Namen
+  // ersetzt, bleibt die Anmeldung in seal_formats gleich; auffallen kann das nur hier.
+  it("Angriff: meldet eine unter ihrem Namen ersetzte Dokumentfunktion", async () => {
+    const { befunde } = await pruefenZurueckgerollt((tx) =>
+      tx.unsafe(`CREATE OR REPLACE FUNCTION probe_doc_belege_1(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+        BEGIN ATOMIC SELECT jsonb_build_object('id', t.id) FROM belege t WHERE t.id = rid; END`),
+    );
+    expect(befunde).toEqual([expect.objectContaining({ art: "funktion-veraendert", funktion: "public.probe_doc_belege_1(rid uuid)" })]);
     expect(await pruefen()).toEqual({ befunde: [], hinweise: [] });
   });
 

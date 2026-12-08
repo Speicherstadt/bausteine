@@ -1,0 +1,298 @@
+/*
+ * Siegel der SQL-Vorlage (vorlage.ts). Versiegelt wird nicht die Zeile, sondern ein Dokument: ein kanonischer Text mit
+ * festen Feldnamen und einer Formatversion, den eine Dokumentfunktion beim Festschreiben aus den Tabellen baut. Der Hash
+ * geht über diesen Text, er liegt nur anhängbar in seal_documents. Das Siegel prüft sich so ohne Wissen über das heutige
+ * Schema; ob die Tabellen noch zum Dokument passen, zeigt der Abgleich in der Prüfung (pruefung.ts), der dieselbe
+ * Dokumentfunktion aufruft. Benennt eine Migration eine Spalte um, ändert sich deshalb nur die Dokumentfunktion.
+ *
+ * Eine Art heißt wie ihre Tabelle bei der Anmeldung und behält den Namen, auch wenn die Tabelle später anders heißt
+ * (seals.table_name, seal_formats.table_name). Format 0 ist der Bestand aus der Zeit vor den Dokumenten (umstellung.ts).
+ *
+ * Binärdaten stehen nicht im Dokument, sondern einmal unter ihrem SHA-256 in seal_contents; im Dokument steht der Verweis
+ * {"seal_content": "<sha256>"}. Als Hex wäre der Text doppelt so groß wie die Datei, und Postgres komprimiert das nicht.
+ */
+
+/** Feste Textform von Zeitstempeln, Binärdaten, Intervallen und Gleitkommazahlen, unabhängig von der Sitzung */
+const TEXTFORM = "SET TimeZone = 'UTC' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1";
+
+/** Tabellen für Formate, Dokumente und ausgelagerte Inhalte samt ihren Sperren; seals legt die Vorlage selbst an */
+export function dokumentTabellen(p: string): string[] {
+  return [
+    `CREATE TABLE seal_formats (
+  table_name text NOT NULL,
+  format integer NOT NULL,
+  builder text NOT NULL,
+  PRIMARY KEY (table_name, format)
+)`,
+    `CREATE TABLE seal_documents (
+  seal_id bigint PRIMARY KEY REFERENCES seals (id),
+  body text NOT NULL
+)`,
+    // Der Schlüssel ist eine erzeugte Spalte: Ein Inhalt kann nie unter einem fremden Hash liegen, auch nicht nach einer
+    // Änderung an den Triggern vorbei
+    `CREATE TABLE seal_contents (
+  sha256 text GENERATED ALWAYS AS (encode(sha256(content), 'hex')) STORED PRIMARY KEY,
+  content bytea NOT NULL
+)`,
+    ...["seal_formats", "seal_documents", "seal_contents"].flatMap((tabelle) => [
+      `CREATE TRIGGER ${tabelle}_append_only BEFORE UPDATE OR DELETE ON ${tabelle}
+  FOR EACH ROW EXECUTE FUNCTION ${p}_append_only()`,
+      `CREATE TRIGGER ${tabelle}_no_truncate BEFORE TRUNCATE ON ${tabelle}
+  FOR EACH STATEMENT EXECUTE FUNCTION ${p}_reject_truncate()`,
+    ]),
+    // Ein Format gilt nur so, wie es in der Kette steht (pruefung.ts)
+    `CREATE TRIGGER seal_formats_audit AFTER INSERT OR UPDATE OR DELETE ON seal_formats
+  FOR EACH ROW EXECUTE FUNCTION ${p}_audit()`,
+  ];
+}
+
+/** Funktionen rund um Dokument und Siegel; die Umstellung legt dieselben über eine ältere Vorlage */
+export function siegelFunktionen(p: string): string[] {
+  return [...dokument(p), ...bestand(p), ...format(p), ...anmeldung(p)];
+}
+
+function dokument(p: string): string[] {
+  return [
+    // Arten mit ihrer Tabelle und der Spalte zum Festschreiben, gelesen an den Siegel-Triggern statt aus einer Liste: Ein
+    // Trigger folgt dem Umbenennen von Tabelle und Spalte, und wer ihn ändert, fällt in der Prüfung der Sperren auf
+    `CREATE FUNCTION ${p}_sealed_relations() RETURNS TABLE (table_name text, relation regclass, locked_column text)
+LANGUAGE sql STABLE AS $$
+  SELECT convert_from(rtrim(g.tgargs, '\\x00'), 'UTF8'), g.tgrelid::regclass, max(a.attname::text)
+    FROM pg_trigger g
+    LEFT JOIN pg_attribute a ON a.attrelid = g.tgrelid AND a.attnum = g.tgattr[0]
+   WHERE g.tgfoid = to_regproc('${p}_seal') AND NOT g.tgisinternal AND g.tgnargs = 1
+   GROUP BY 1, 2
+$$`,
+    // Ruft eine Dokumentfunktion mit fester Textform auf; NULL, wenn es die Zeile nicht gibt
+    `CREATE FUNCTION ${p}_seal_build(builder text, rid uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE
+${TEXTFORM}
+AS $$
+DECLARE
+  doc jsonb;
+BEGIN
+  EXECUTE format('SELECT %I($1)', builder) INTO doc USING rid;
+  RETURN doc;
+END;
+$$`,
+    // Die SHA-256 aller Inhalte, auf die ein Dokument verweist, auch aus Kindzeilen; leer, wenn es kein JSON ist
+    `CREATE FUNCTION ${p}_seal_refs(body text) RETURNS SETOF text
+LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  IF pg_input_is_valid(body, 'jsonb') THEN
+    RETURN QUERY SELECT DISTINCT r #>> '{}' FROM jsonb_path_query(body::jsonb, '$.**.seal_content ? (@.type() == "string")') AS r;
+  END IF;
+END;
+$$`,
+    // Versiegelt die Zeile mit dem neuesten Format ihrer Art; die Art steht im Argument des Triggers. Inhalte aus der Zeile
+    // selbst, auf die das Dokument verweist, legt der Trigger ab; Inhalte aus Kindzeilen legt die App vorher ab.
+    `CREATE FUNCTION ${p}_seal() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  fmt seal_formats;
+  body text;
+  feld text;
+  seal bigint;
+BEGIN
+  SELECT * INTO fmt FROM seal_formats f WHERE f.table_name = TG_ARGV[0] ORDER BY f.format DESC LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Für % ist kein Format angemeldet', coalesce(TG_ARGV[0], TG_TABLE_NAME) USING ERRCODE = 'check_violation';
+  END IF;
+  body := ${p}_seal_build(fmt.builder, NEW.id)::text;
+  IF body IS NULL THEN
+    RAISE EXCEPTION '% liefert kein Dokument für % %', fmt.builder, fmt.table_name, NEW.id USING ERRCODE = 'check_violation';
+  END IF;
+  FOR feld IN SELECT a.attname FROM pg_attribute a
+               WHERE a.attrelid = TG_RELID AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'bytea'::regtype LOOP
+    EXECUTE format('INSERT INTO seal_contents (content) SELECT ($1).%1$I WHERE encode(sha256(($1).%1$I), ''hex'') IN (SELECT ${p}_seal_refs($2)) ON CONFLICT DO NOTHING', feld)
+      USING NEW, body;
+  END LOOP;
+  SELECT r INTO feld FROM ${p}_seal_refs(body) r WHERE NOT EXISTS (SELECT 1 FROM seal_contents c WHERE c.sha256 = r) LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'Das Dokument für % % verweist auf den Inhalt %, der nicht in seal_contents liegt', fmt.table_name, NEW.id, feld
+      USING ERRCODE = 'check_violation';
+  END IF;
+  INSERT INTO seals (table_name, row_id, format, digest, created_at)
+  VALUES (fmt.table_name, NEW.id, fmt.format, encode(sha256(convert_to(body, 'UTF8')), 'hex'), now())
+  RETURNING id INTO seal;
+  INSERT INTO seal_documents (seal_id, body) VALUES (seal, body);
+  RETURN NULL;
+END;
+$$`,
+  ];
+}
+
+/** Nur für Format 0, den Bestand aus der Zeit vor den Dokumenten: Der Hash ging dort über die Zeile selbst */
+function bestand(p: string): string[] {
+  return [
+    `CREATE FUNCTION ${p}_pick(row_json jsonb, cols jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT coalesce(jsonb_object_agg(k, v), '{}'::jsonb) FROM jsonb_each(row_json) AS e(k, v) WHERE cols ? k
+$$`,
+    // Der Text, über den der Hash eines Siegels aus dem Bestand ging: sein Dokument mit den Inhalten wieder eingesetzt, wo
+    // es auf sie verweist (Zeile unter dem Namen der Tabelle, also eine Ebene darunter). NULL, wenn ein Inhalt fehlt oder
+    // das Dokument kein solches JSON mehr ist; dazu passt kein Siegel.
+    `CREATE FUNCTION ${p}_seal_hashed(body text) RETURNS text
+LANGUAGE plpgsql STABLE
+SET bytea_output = 'hex'
+AS $$
+DECLARE
+  doc jsonb;
+  v record;
+  inhalt bytea;
+BEGIN
+  IF NOT pg_input_is_valid(body, 'jsonb') THEN
+    RETURN NULL;
+  END IF;
+  doc := body::jsonb;
+  IF jsonb_typeof(doc) <> 'object' THEN
+    RETURN NULL;
+  END IF;
+  FOR v IN SELECT t.key AS tbl, f.key AS feld, f.value ->> 'seal_content' AS sha256
+             FROM jsonb_each(doc) AS t
+            CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(t.value) = 'object' THEN t.value ELSE '{}'::jsonb END) AS f
+            WHERE jsonb_typeof(f.value) = 'object' AND jsonb_typeof(f.value -> 'seal_content') = 'string' LOOP
+    SELECT c.content INTO inhalt FROM seal_contents c WHERE c.sha256 = v.sha256;
+    IF NOT FOUND THEN
+      RETURN NULL;
+    END IF;
+    doc := jsonb_set(doc, ARRAY[v.tbl, v.feld], to_jsonb(inhalt));
+  END LOOP;
+  RETURN doc::text;
+END;
+$$`,
+    // Passen die Tabellen zum Dokument? doc ist, was die Dokumentfunktion heute baut. Bei Format 0 zählen nur die Spalten,
+    // die das Siegel damals abdeckte; sie stehen als Schlüssel im Dokument. plpgsql statt SQL mit CASE: Dort rechnet
+    // Postgres die Umwandlung nach jsonb schon beim Planen aus, und ein Dokument, das kein JSON mehr ist, bräche die
+    // ganze Prüfung ab, statt ein Befund zu sein.
+    `CREATE FUNCTION ${p}_seal_matches(body text, doc jsonb, nr integer) RETURNS boolean
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  alt jsonb;
+BEGIN
+  IF doc IS NULL OR NOT pg_input_is_valid(body, 'jsonb') THEN
+    RETURN false;
+  END IF;
+  alt := body::jsonb;
+  IF nr > 0 THEN
+    RETURN doc = alt;
+  END IF;
+  IF jsonb_typeof(alt) <> 'object' OR jsonb_typeof(doc) <> 'object' THEN
+    RETURN false;
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_each(alt) AS e WHERE jsonb_typeof(e.value) <> 'object' OR jsonb_typeof(doc -> e.key) IS DISTINCT FROM 'object') THEN
+    RETURN false;
+  END IF;
+  RETURN (SELECT coalesce(bool_and(${p}_pick(doc -> e.key, (SELECT jsonb_agg(k) FROM jsonb_object_keys(e.value) AS k)) = e.value), false)
+            FROM jsonb_each(alt) AS e);
+END;
+$$`,
+  ];
+}
+
+/** Formate einer Art und die Dokumentfunktion, die der Kern als Standard anlegt */
+function format(p: string): string[] {
+  return [
+    `CREATE FUNCTION ${p}_seal_builder_name(kind text, nr integer) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$ SELECT format('${p}_doc_%s_%s', kind, nr) $$`,
+    // Der Standard: die Zeile als Dokument, jede Spalte unter ihrem heutigen Namen als Feld. BEGIN ATOMIC bindet die Funktion
+    // an die Spalten: Sie folgt dem Umbenennen, die Feldnamen bleiben, und Postgres lehnt es ab, eine Spalte zu löschen oder
+    // ihren Typ zu wechseln, solange die Funktion sie liest. Binärdaten (bytea) stehen als Verweis auf seal_contents im
+    // Dokument. Mit legacy entsteht die Form von Format 0: die Zeile unter dem Namen der Tabelle. jsonb_build_object nimmt
+    // höchstens 100 Argumente, daher die Gruppen.
+    `CREATE FUNCTION ${p}_seal_builder_sql(fn text, rel regclass, legacy text DEFAULT NULL) RETURNS text
+LANGUAGE sql STABLE AS $$
+  SELECT format('CREATE FUNCTION %I(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC SELECT %s FROM %s t WHERE t.id = rid; END',
+           fn, CASE WHEN legacy IS NULL THEN f.felder ELSE format('jsonb_build_object(%L, %s)', legacy, f.felder) END, rel)
+    FROM (
+      SELECT coalesce(string_agg(g.teil, ' || ' ORDER BY g.gruppe), '''{}''::jsonb') AS felder
+        FROM (
+          SELECT a.gruppe, format('jsonb_build_object(%s)', string_agg(format('%L, %s', a.attname,
+                   CASE WHEN a.atttypid = 'bytea'::regtype
+                        THEN format('CASE WHEN t.%1$I IS NOT NULL THEN jsonb_build_object(''seal_content'', encode(sha256(t.%1$I), ''hex'')) END', a.attname)
+                        ELSE format('t.%I', a.attname) END), ', ' ORDER BY a.attnum)) AS teil
+            FROM (SELECT attname, attnum, atttypid, (row_number() OVER (ORDER BY attnum) - 1) / 50 AS gruppe
+                    FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped) a
+           GROUP BY a.gruppe
+        ) g
+    ) f
+$$`,
+    // Neues Format für eine Art, ab jetzt für jedes neue Siegel. Ohne builder der Standard mit den heutigen Spalten, etwa
+    // nach einer neuen Spalte. Eine eigene Funktion trägt das Präfix, damit sie im Sollbestand der Sperren steht.
+    `CREATE FUNCTION ${p}_seal_format(kind text, builder text DEFAULT NULL) RETURNS integer
+LANGUAGE plpgsql AS $$
+DECLARE
+  rel regclass := (SELECT r.relation FROM ${p}_sealed_relations() r WHERE r.table_name = kind);
+  nr integer := (SELECT coalesce(max(f.format), 0) + 1 FROM seal_formats f WHERE f.table_name = kind);
+  fn text := builder;
+  sig regprocedure;
+BEGIN
+  IF rel IS NULL THEN
+    RAISE EXCEPTION 'Die Art % ist nicht versiegelt', kind USING ERRCODE = 'check_violation';
+  END IF;
+  IF fn IS NULL THEN
+    fn := ${p}_seal_builder_name(kind, nr);
+    IF octet_length(fn) > 63 THEN
+      RAISE EXCEPTION 'Der Name % ist für eine Funktion zu lang: eine eigene Dokumentfunktion anmelden', fn USING ERRCODE = 'check_violation';
+    END IF;
+    EXECUTE ${p}_seal_builder_sql(fn, rel);
+  ELSE
+    sig := to_regprocedure(format('%I(uuid)', fn));
+    IF NOT starts_with(fn, '${p}_') OR sig IS NULL OR (SELECT prorettype FROM pg_proc WHERE oid = sig) <> 'jsonb'::regtype THEN
+      RAISE EXCEPTION 'Die Dokumentfunktion % muss mit ${p}_ beginnen, eine uuid nehmen und jsonb liefern', fn USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  INSERT INTO seal_formats (table_name, format, builder) VALUES (kind, nr, fn);
+  RETURN nr;
+END;
+$$`,
+  ];
+}
+
+function anmeldung(p: string): string[] {
+  return [
+    // Lehnt jede Änderung ab; ob die Zeile festgeschrieben ist, entscheidet WHEN am Trigger
+    `CREATE FUNCTION ${p}_reject_locked() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION '% % ist festgeschrieben und kann nicht geändert werden', TG_TABLE_NAME, OLD.id USING ERRCODE = 'check_violation';
+END;
+$$`,
+    // Sperre und Siegel-Trigger einer Art. Die Spalte zum Festschreiben steht in WHEN, nicht in einem Argument: WHEN folgt
+    // dem Umbenennen, ein Name im Argument liefe ins Leere und die Sperre wäre still offen.
+    `CREATE FUNCTION ${p}_seal_triggers(tbl regclass, kind text, locked_column text) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF locked_column IS NULL THEN
+    EXECUTE format('CREATE OR REPLACE TRIGGER %I BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_append_only()',
+      kind || '_append_only', tbl);
+    EXECUTE format('CREATE OR REPLACE TRIGGER %I AFTER INSERT ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_seal(%L)', kind || '_seal', tbl, kind);
+  ELSE
+    EXECUTE format('CREATE OR REPLACE TRIGGER %I BEFORE UPDATE OR DELETE ON %s FOR EACH ROW WHEN (OLD.%I IS NOT NULL) EXECUTE FUNCTION ${p}_reject_locked()',
+      kind || '_locked', tbl, locked_column);
+    EXECUTE format('CREATE OR REPLACE TRIGGER %I AFTER UPDATE OF %I ON %s FOR EACH ROW WHEN (OLD.%I IS NULL AND NEW.%I IS NOT NULL) EXECUTE FUNCTION ${p}_seal(%L)',
+      kind || '_seal', locked_column, tbl, locked_column, locked_column, kind);
+    EXECUTE format('CREATE OR REPLACE TRIGGER %I AFTER INSERT ON %s FOR EACH ROW WHEN (NEW.%I IS NOT NULL) EXECUTE FUNCTION ${p}_seal(%L)',
+      kind || '_seal_insert', tbl, locked_column, kind);
+  END IF;
+END;
+$$`,
+    // Versiegelt eine Tabelle mit uuid-Spalte id als Art unter ihrem Namen. Ohne locked_column ist jede Zeile ab dem Einfügen
+    // fest; mit ihr ab dem Setzen der Spalte, davor bleibt sie änderbar und löschbar (Entwurf). Ohne builder gilt der
+    // Standard, die Zeile als Dokument; eine Art mit Kindzeilen meldet ihre eigene Dokumentfunktion an und sperrt die
+    // Kindzeilen selbst. Audit-Log und TRUNCATE-Sperre inklusive.
+    `CREATE FUNCTION ${p}_seal_table(tbl regclass, locked_column text DEFAULT NULL, builder text DEFAULT NULL) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+  name text := (SELECT relname FROM pg_class WHERE oid = tbl);
+BEGIN
+  IF EXISTS (SELECT 1 FROM seal_formats f WHERE f.table_name = name) THEN
+    RAISE EXCEPTION 'Die Art % ist schon angemeldet', name USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM ${p}_audit_table(tbl);
+  PERFORM ${p}_seal_triggers(tbl, name, locked_column);
+  PERFORM ${p}_seal_format(name, builder);
+END;
+$$`,
+  ];
+}

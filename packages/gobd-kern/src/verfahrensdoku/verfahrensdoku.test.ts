@@ -119,8 +119,17 @@ describe("Textbausteine zum Kern", () => {
     expect(a.luecken).toBeUndefined();
   });
 
-  it("lässt Dateien, Rollen und Befunde weg, wenn die App sie nicht kennt", () => {
+  it("beschreibt Dokument und Abgleich nur für eine App, die über Dokumente versiegelt", () => {
+    const mit = kernAbschnitt("U", { versiegelt: ["Belege"], dokumente: true }).absaetze;
+    expect(mit).toContain(KERN_TEXTE.dokument);
+    expect(mit.indexOf(KERN_TEXTE.dokument)).toBe(mit.findIndex((absatz) => absatz.startsWith(KERN_TEXTE.siegel)) + 1);
+    expect(KERN_TEXTE.dokument).toMatch(/unabhängig vom heutigen Aufbau der Tabellen/);
+    expect(KERN_TEXTE.dokument).toMatch(/Abgleich/);
+  });
+
+  it("lässt Dokumente, Dateien, Rollen und Befunde weg, wenn die App sie nicht kennt", () => {
     const a = kernAbschnitt("U", { versiegelt: [] });
+    expect(a.absaetze).not.toContain(KERN_TEXTE.dokument);
     expect(a.absaetze).not.toContain(KERN_TEXTE.dateien);
     expect(a.absaetze.join("\n")).not.toMatch(/Befund|meldet sich/);
     expect(a.liste).toBeUndefined();

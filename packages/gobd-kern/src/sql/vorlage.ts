@@ -4,11 +4,13 @@
  * Änderung wird eine neue Migration. Die Unveränderbarkeit hängt so an Triggern in der Datenbank, nicht am App-Code.
  *
  * Unterschiede zu Haben: Tabellen werden nicht im SQL aufgezählt, sondern mit <präfix>_audit_table und
- * <präfix>_seal_table angemeldet; ein Siegel gilt einer Zeile (abhängige Zeilen bekommen ihr eigenes Siegel); eine
- * leere Kette ist gültig. Gleich sind Hash, Kopf der Kette, Sperren und Prüfung.
+ * <präfix>_seal_table angemeldet; versiegelt wird ein Dokument mit Formatversion statt der Zeile (siegel.ts); eine
+ * leere Kette ist gültig. Gleich sind Kette, Kopf der Kette und Sperren.
  */
 
+import { migrationsSperre } from "./migration.ts";
 import { pruefung } from "./pruefung.ts";
+import { dokumentTabellen, siegelFunktionen } from "./siegel.ts";
 
 export interface VorlageOptionen {
   /** Präfix für Funktionen, die Einstellung des Akteurs (<präfix>.actor) und die Sperre der Kette, etwa „belegt“ */
@@ -24,21 +26,20 @@ export function akteurEinstellung(praefix: string): string {
   return `${praefix}.actor`;
 }
 
-function pruefePraefix(praefix: string): void {
+export function pruefePraefix(praefix: string): void {
   if (!/^[a-z][a-z0-9_]{0,30}$/.test(praefix)) {
     throw new Error(`Ungültiges Präfix „${praefix}“: Kleinbuchstaben, Ziffern und _, höchstens 31 Zeichen`);
   }
 }
 
-/** Die Vorlage als Anweisungen, getrennt mit ANWEISUNGSGRENZE */
+/** Die Vorlage für ein neues Projekt als Anweisungen, getrennt mit ANWEISUNGSGRENZE */
 export function vorlageSql({ praefix: p }: VorlageOptionen): string {
   pruefePraefix(p);
-  return anweisungen(p).join(`\n${ANWEISUNGSGRENZE}\n`);
+  return [...tabellen(), ...sperren(p), ...auditLog(p), ...siegel(p), pruefung(p), ...migrationsSperre(p)].join(`\n${ANWEISUNGSGRENZE}\n`);
 }
 
-function anweisungen(p: string): string[] {
+function tabellen(): string[] {
   return [
-    // Tabellen ------------------------------------------------------------------------------------------------
     `CREATE TABLE audit_log (
   id bigserial PRIMARY KEY,
   at timestamp with time zone NOT NULL DEFAULT now(),
@@ -59,21 +60,21 @@ function anweisungen(p: string): string[] {
   hash bytea NOT NULL,
   CONSTRAINT audit_chain_single_row CHECK (id = 1)
 )`,
+    // table_name ist die Art, format die Version ihres Dokuments; der Hash geht über den Text in seal_documents
     `CREATE TABLE seals (
   id bigserial PRIMARY KEY,
   table_name text NOT NULL,
   row_id uuid NOT NULL,
-  columns jsonb NOT NULL,
+  format integer NOT NULL,
   digest text NOT NULL,
   created_at timestamp with time zone NOT NULL DEFAULT now()
 )`,
     "CREATE UNIQUE INDEX seals_row ON seals (table_name, row_id)",
-    // Angemeldete versiegelte Tabellen; locked_column NULL heißt: jede Zeile ist ab dem Einfügen fest
-    `CREATE TABLE sealed_tables (
-  table_name text PRIMARY KEY,
-  locked_column text
-)`,
-    // Sperren -------------------------------------------------------------------------------------------------
+  ];
+}
+
+function sperren(p: string): string[] {
+  return [
     `CREATE FUNCTION ${p}_append_only() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -88,21 +89,11 @@ BEGIN
     USING ERRCODE = 'check_violation';
 END;
 $$`,
-    // Festgeschriebene Zeilen: die Spalte steht im ersten Argument des Triggers
-    `CREATE FUNCTION ${p}_reject_locked() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-  IF to_jsonb(OLD) ->> TG_ARGV[0] IS NOT NULL THEN
-    RAISE EXCEPTION '% % ist festgeschrieben und kann nicht geändert werden', TG_TABLE_NAME, to_jsonb(OLD) ->> 'id'
-      USING ERRCODE = 'check_violation';
-  END IF;
-  IF TG_OP = 'DELETE' THEN
-    RETURN OLD;
-  END IF;
-  RETURN NEW;
-END;
-$$`,
-    // Audit-Log -----------------------------------------------------------------------------------------------
+  ];
+}
+
+function auditLog(p: string): string[] {
+  return [
     // Spalten in den Argumenten des Triggers (etwa ciphertext) kommen nicht ins Protokoll
     `CREATE FUNCTION ${p}_audit() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -163,6 +154,26 @@ BEGIN
   RETURN NEW;
 END;
 $$`,
+    ...kopf(p),
+    // Jede Änderung der Tabelle ins Audit-Log, TRUNCATE gesperrt; ausgelassene Spalten (etwa ciphertext) als Argumente
+    `CREATE FUNCTION ${p}_audit_table(tbl regclass, VARIADIC skip text[] DEFAULT '{}') RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+  name text := (SELECT relname FROM pg_class WHERE oid = tbl);
+  args text := (SELECT string_agg(quote_literal(s), ', ') FROM unnest(skip) AS s);
+BEGIN
+  EXECUTE format('CREATE TRIGGER %I AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_audit(%s)',
+    name || '_audit', tbl, coalesce(args, ''));
+  EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION ${p}_reject_truncate()',
+    name || '_no_truncate', tbl);
+END;
+$$`,
+  ];
+}
+
+/** Kopf der Kette und die Trigger, die Audit-Log und Kopf schützen */
+function kopf(p: string): string[] {
+  return [
     // Den Kopf erst beim Commit fortschreiben, mit dem letzten Eintrag der Transaktion
     `CREATE FUNCTION ${p}_audit_chain_head() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -199,102 +210,18 @@ $$`,
   FOR EACH ROW EXECUTE FUNCTION ${p}_audit_chain_guard()`,
     `CREATE TRIGGER audit_chain_no_truncate BEFORE TRUNCATE ON audit_chain
   FOR EACH STATEMENT EXECUTE FUNCTION ${p}_append_only()`,
-    ...siegel(p),
-    ...anmeldung(p),
-    pruefung(p),
   ];
 }
 
 function siegel(p: string): string[] {
   return [
-    `CREATE FUNCTION ${p}_columns(tbl regclass) RETURNS jsonb
-LANGUAGE sql STABLE AS $$
-  SELECT coalesce(jsonb_agg(attname::text ORDER BY attnum), '[]'::jsonb)
-    FROM pg_attribute
-   WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped
-$$`,
-    `CREATE FUNCTION ${p}_pick(row_json jsonb, cols jsonb) RETURNS jsonb
-LANGUAGE sql IMMUTABLE AS $$
-  SELECT coalesce(jsonb_object_agg(k, v), '{}'::jsonb) FROM jsonb_each(row_json) AS e(k, v) WHERE cols ? k
-$$`,
-    // SHA-256 über die Zeile, beschränkt auf die Spalten des Siegels. Neue Spalten ändern bestehende Siegel nicht; eine
-    // Migration, die eine dieser Spalten umbenennt, löscht oder umrechnet, schon. Die Einstellungen legen die Textform
-    // von Zeitstempeln und Binärdaten fest, damit der Hash nicht von der Sitzung abhängt.
-    `CREATE FUNCTION ${p}_seal_digest(tbl text, rid uuid, cols jsonb) RETURNS text
-LANGUAGE plpgsql STABLE
-SET TimeZone = 'UTC' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1
-AS $$
-DECLARE
-  content jsonb;
-BEGIN
-  EXECUTE format('SELECT jsonb_build_object(%L, ${p}_pick(to_jsonb(t), $1)) FROM %I t WHERE t.id = $2', tbl, tbl)
-    INTO content USING cols -> tbl, rid;
-  RETURN encode(sha256(convert_to(coalesce(content, '{}'::jsonb)::text, 'UTF8')), 'hex');
-END;
-$$`,
-    `CREATE FUNCTION ${p}_seal() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-  cols jsonb := jsonb_build_object(TG_TABLE_NAME, ${p}_columns(TG_RELID));
-BEGIN
-  INSERT INTO seals (table_name, row_id, columns, digest, created_at)
-  VALUES (TG_TABLE_NAME, NEW.id, cols, ${p}_seal_digest(TG_TABLE_NAME, NEW.id, cols), now());
-  RETURN NULL;
-END;
-$$`,
     `CREATE TRIGGER seals_append_only BEFORE UPDATE OR DELETE ON seals
   FOR EACH ROW EXECUTE FUNCTION ${p}_append_only()`,
     `CREATE TRIGGER seals_no_truncate BEFORE TRUNCATE ON seals
   FOR EACH STATEMENT EXECUTE FUNCTION ${p}_append_only()`,
     `CREATE TRIGGER seals_audit AFTER INSERT ON seals
   FOR EACH ROW EXECUTE FUNCTION ${p}_audit()`,
-    // Wie die Liste in Haben ändert sich die Anmeldung nur per Migration (neue Tabelle), nie per UPDATE oder DELETE
-    `CREATE TRIGGER sealed_tables_append_only BEFORE UPDATE OR DELETE ON sealed_tables
-  FOR EACH ROW EXECUTE FUNCTION ${p}_append_only()`,
-    `CREATE TRIGGER sealed_tables_audit AFTER INSERT OR UPDATE OR DELETE ON sealed_tables
-  FOR EACH ROW EXECUTE FUNCTION ${p}_audit()`,
-    `CREATE TRIGGER sealed_tables_no_truncate BEFORE TRUNCATE ON sealed_tables
-  FOR EACH STATEMENT EXECUTE FUNCTION ${p}_reject_truncate()`,
-  ];
-}
-
-function anmeldung(p: string): string[] {
-  return [
-    // Jede Änderung der Tabelle ins Audit-Log, TRUNCATE gesperrt; ausgelassene Spalten (etwa ciphertext) als Argumente
-    `CREATE FUNCTION ${p}_audit_table(tbl regclass, VARIADIC skip text[] DEFAULT '{}') RETURNS void
-LANGUAGE plpgsql AS $$
-DECLARE
-  name text := (SELECT relname FROM pg_class WHERE oid = tbl);
-  args text := (SELECT string_agg(quote_literal(s), ', ') FROM unnest(skip) AS s);
-BEGIN
-  EXECUTE format('CREATE TRIGGER %I AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_audit(%s)',
-    name || '_audit', tbl, coalesce(args, ''));
-  EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION ${p}_reject_truncate()',
-    name || '_no_truncate', tbl);
-END;
-$$`,
-    // Versiegelt eine Tabelle mit uuid-Spalte id. Ohne locked_column ist jede Zeile ab dem Einfügen fest; mit ihr ab dem
-    // Setzen der Spalte, davor bleibt sie änderbar und löschbar (Entwurf). Audit-Log und TRUNCATE-Sperre inklusive.
-    `CREATE FUNCTION ${p}_seal_table(tbl regclass, locked_column text DEFAULT NULL) RETURNS void
-LANGUAGE plpgsql AS $$
-DECLARE
-  name text := (SELECT relname FROM pg_class WHERE oid = tbl);
-BEGIN
-  PERFORM ${p}_audit_table(tbl);
-  INSERT INTO sealed_tables (table_name, locked_column) VALUES (name, locked_column);
-  IF locked_column IS NULL THEN
-    EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_append_only()',
-      name || '_append_only', tbl);
-    EXECUTE format('CREATE TRIGGER %I AFTER INSERT ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_seal()', name || '_seal', tbl);
-  ELSE
-    EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_reject_locked(%L)',
-      name || '_locked', tbl, locked_column);
-    EXECUTE format('CREATE TRIGGER %I AFTER UPDATE OF %I ON %s FOR EACH ROW WHEN (OLD.%I IS NULL AND NEW.%I IS NOT NULL) EXECUTE FUNCTION ${p}_seal()',
-      name || '_seal', locked_column, tbl, locked_column, locked_column);
-    EXECUTE format('CREATE TRIGGER %I AFTER INSERT ON %s FOR EACH ROW WHEN (NEW.%I IS NOT NULL) EXECUTE FUNCTION ${p}_seal()',
-      name || '_seal_insert', tbl, locked_column);
-  END IF;
-END;
-$$`,
+    ...dokumentTabellen(p),
+    ...siegelFunktionen(p),
   ];
 }

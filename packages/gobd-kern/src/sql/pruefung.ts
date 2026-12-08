@@ -1,18 +1,31 @@
 /*
- * Prüfung der SQL-Vorlage (vorlage.ts): <präfix>_integrity_problems meldet Befunde zu Kette, Kopf, Anmeldungen und Siegeln.
- * Vorbild ist haben_integrity_problems in Haben, zuletzt drizzle/0311 dort (Siegel, die im Audit-Log stehen, aber fehlen).
+ * Prüfung der SQL-Vorlage (vorlage.ts): <präfix>_integrity_problems meldet Befunde zu Kette, Kopf, Formaten, Siegeln und
+ * zum Abgleich der Tabellen mit den versiegelten Dokumenten (siegel.ts). Vorbild ist haben_integrity_problems in Haben,
+ * zuletzt drizzle/0311 dort (Siegel, die im Audit-Log stehen, aber fehlen), für den Abgleich drizzle/0339.
  */
 
 export function pruefung(p: string): string {
-  // Alle Befunde, je Art höchstens max_rows. art: kette (Audit-Log), kopf (Kopf der Kette), siegel
+  // Alle Befunde, je Art höchstens max_rows (NULL: alle). art: kette (Audit-Log), kopf (Kopf der Kette), siegel, abgleich
   return `CREATE FUNCTION ${p}_integrity_problems(max_rows integer DEFAULT 100)
 RETURNS TABLE (art text, tabelle text, zeile text, seq bigint, befund text)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-  st sealed_tables;
+  k record;
   locked text;
 BEGIN
-  RETURN QUERY
+${kette(p)}
+
+${formate()}
+
+${siegelJeArt(p)}
+
+${siegelGegenKette()}
+END;
+$$`;
+}
+
+function kette(p: string): string {
+  return `  RETURN QUERY
   SELECT 'kette'::text, 'audit_log'::text, c.id::text, c.seq,
     CASE
       WHEN c.seq <> coalesce(c.before_seq, 0) + 1 THEN format('Lücke: auf Eintrag %s folgt %s', coalesce(c.before_seq, 0), c.seq)
@@ -44,50 +57,113 @@ BEGIN
   LEFT JOIN LATERAL (SELECT a.seq, a.row_hash FROM audit_log a ORDER BY a.seq DESC LIMIT 1) last ON true
   WHERE h.id IS NULL
      OR coalesce(last.seq, 0) IS DISTINCT FROM h.seq
-     OR coalesce(last.row_hash, ${p}_audit_genesis()) IS DISTINCT FROM h.hash;
+     OR coalesce(last.row_hash, ${p}_audit_genesis()) IS DISTINCT FROM h.hash;`;
+}
 
-  -- Eine Anmeldung gilt nur so, wie sie in der Kette steht; sonst fiele eine an den Triggern vorbei entfernte Tabelle
-  -- unbemerkt aus der Prüfung
+function formate(): string {
+  return `  -- Ein Format gilt nur so, wie es in der Kette steht; sonst ließe sich an den Triggern vorbei die Dokumentfunktion
+  -- austauschen oder eine Art aus der Prüfung nehmen
   RETURN QUERY
-  SELECT 'siegel'::text, coalesce(t.table_name, a.new_value ->> 'table_name'), NULL::text, a.seq,
+  SELECT 'siegel'::text, coalesce(f.table_name, a.new_value ->> 'table_name'), NULL::text, a.seq,
     CASE
-      WHEN t.table_name IS NULL THEN 'Angemeldete Tabelle fehlt in sealed_tables'
-      WHEN a.id IS NULL THEN 'Anmeldung fehlt im Audit-Log'
-      ELSE 'Anmeldung weicht vom Eintrag im Audit-Log ab'
+      WHEN f.table_name IS NULL THEN 'Angemeldetes Format fehlt in seal_formats'
+      WHEN a.id IS NULL THEN 'Format fehlt im Audit-Log'
+      ELSE 'Format weicht vom Eintrag im Audit-Log ab'
     END
-    FROM sealed_tables t
-    FULL JOIN (SELECT * FROM audit_log WHERE table_name = 'sealed_tables' AND action = 'INSERT') a
-      ON a.new_value ->> 'table_name' = t.table_name
-   WHERE t.table_name IS NULL OR a.id IS NULL OR a.new_value ->> 'locked_column' IS DISTINCT FROM t.locked_column
-   ORDER BY 2
+    FROM seal_formats f
+    FULL JOIN (SELECT * FROM audit_log WHERE table_name = 'seal_formats' AND action = 'INSERT') a
+      ON a.new_value ->> 'table_name' = f.table_name AND a.new_value ->> 'format' = f.format::text
+   WHERE f.table_name IS NULL OR a.id IS NULL OR a.new_value ->> 'builder' IS DISTINCT FROM f.builder
+   ORDER BY 2, 4
    LIMIT max_rows;
 
-  FOR st IN SELECT * FROM sealed_tables ORDER BY table_name LOOP
-    locked := CASE WHEN st.locked_column IS NULL THEN 'true' ELSE format('t.%I IS NOT NULL', st.locked_column) END;
-    RETURN QUERY EXECUTE format($q$
-      (SELECT 'siegel'::text, %1$L::text, s.row_id::text, NULL::bigint,
-         CASE
-           WHEN t.id IS NULL THEN 'Versiegelter Datensatz fehlt'
-           WHEN NOT (%2$s) THEN 'Festschreibung aufgehoben'
-           ELSE 'Inhalt passt nicht zum Siegel'
-         END
-         FROM seals s
-         LEFT JOIN %1$I t ON t.id = s.row_id
-        WHERE s.table_name = %1$L
-          AND (t.id IS NULL OR NOT (%2$s) OR ${p}_seal_digest(s.table_name, s.row_id, s.columns) <> s.digest)
-        ORDER BY s.id
-        LIMIT $1)
-      UNION ALL
-      (SELECT 'siegel'::text, %1$L::text, t.id::text, NULL::bigint, 'Festgeschrieben, aber ohne Siegel'
-         FROM %1$I t
-        WHERE %2$s
-          AND NOT EXISTS (SELECT 1 FROM seals s WHERE s.table_name = %1$L AND s.row_id = t.id)
-        ORDER BY t.id
-        LIMIT $1)
-    $q$, st.table_name, locked) USING max_rows;
-  END LOOP;
+  RETURN QUERY
+  SELECT 'siegel'::text, s.table_name, s.row_id::text, NULL::bigint, 'Format des Siegels ist nicht angemeldet'::text
+    FROM seals s
+   WHERE NOT EXISTS (SELECT 1 FROM seal_formats f WHERE f.table_name = s.table_name AND f.format = s.format)
+   ORDER BY s.id
+   LIMIT max_rows;`;
+}
 
-  -- Jedes Siegel aus der Kette gibt es noch: Wer eine festgeschriebene Zeile samt Siegel an den Triggern vorbei löscht,
+/*
+ * Je Art und Format: das Siegel gegen sein Dokument (ohne Blick auf die Tabellen; bei Format 0 mit den Inhalten wieder
+ * eingesetzt), die Inhalte, auf die es verweist, dann die Tabellen gegen das Dokument.
+ * Fehlt die Zeile oder ist ihre Festschreibung aufgehoben, steht nur das da; so behält ein Siegel aus dem Bestand, das
+ * schon vor der Umstellung gebrochen war, denselben Befund. Mit dem neuesten Format je Art außerdem: festgeschriebene
+ * Zeilen ohne Siegel und, beim Standard, Spalten, die nach dem Anlegen des Formats dazukamen.
+ */
+function siegelJeArt(p: string): string {
+  return `  FOR k IN
+    SELECT f.table_name AS kind, f.format AS nr, f.builder, r.relation, r.locked_column,
+           f.format = max(f.format) OVER (PARTITION BY f.table_name) AS newest
+      FROM seal_formats f
+      LEFT JOIN ${p}_sealed_relations() r ON r.table_name = f.table_name
+     ORDER BY f.table_name, f.format
+  LOOP
+    IF k.relation IS NULL THEN
+      IF k.newest THEN
+        RETURN QUERY SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint, 'Siegel-Trigger der Art fehlt'::text;
+      END IF;
+      CONTINUE;
+    END IF;
+    IF to_regprocedure(format('%I(uuid)', k.builder)) IS NULL THEN
+      RETURN QUERY SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint, format('Dokumentfunktion %s fehlt', k.builder);
+      CONTINUE;
+    END IF;
+    locked := CASE WHEN k.locked_column IS NULL THEN 'true' ELSE format('t.%I IS NOT NULL', k.locked_column) END;
+    RETURN QUERY EXECUTE format($q$
+      SELECT x.art, %1$L::text, s.row_id::text, NULL::bigint, x.befund
+        FROM seals s
+        LEFT JOIN seal_documents d ON d.seal_id = s.id
+        LEFT JOIN %2$s t ON t.id = s.row_id
+       CROSS JOIN LATERAL (SELECT t.id IS NOT NULL AS da, t.id IS NOT NULL AND (%3$s) AS fest) z
+       CROSS JOIN LATERAL (
+         SELECT 'siegel'::text AS art, 'Versiegelter Datensatz fehlt'::text AS befund WHERE NOT z.da
+         UNION ALL
+         SELECT 'siegel', 'Festschreibung aufgehoben' WHERE z.da AND NOT z.fest
+         UNION ALL
+         SELECT 'siegel', 'Dokument zum Siegel fehlt' WHERE z.fest AND d.seal_id IS NULL
+         UNION ALL
+         SELECT 'siegel', 'Inhalt passt nicht zum Siegel' WHERE z.fest AND d.seal_id IS NOT NULL
+            AND encode(sha256(convert_to(%6$s, 'UTF8')), 'hex') IS DISTINCT FROM s.digest
+         UNION ALL
+         SELECT 'siegel', 'Inhalt zum Dokument fehlt' WHERE z.fest AND d.seal_id IS NOT NULL
+            AND EXISTS (SELECT 1 FROM ${p}_seal_refs(d.body) r WHERE NOT EXISTS (SELECT 1 FROM seal_contents c WHERE c.sha256 = r))
+         UNION ALL
+         SELECT 'abgleich', 'Tabellen weichen vom Dokument ab' WHERE z.fest AND d.seal_id IS NOT NULL
+            AND NOT ${p}_seal_matches(d.body, ${p}_seal_build(%4$L, s.row_id), %5$s)
+       ) x
+       WHERE s.table_name = %1$L AND s.format = %5$s
+       ORDER BY s.id, x.art DESC, x.befund
+       LIMIT $1
+    $q$, k.kind, k.relation, locked, k.builder, k.nr, CASE WHEN k.nr = 0 THEN '${p}_seal_hashed(d.body)' ELSE 'd.body' END) USING max_rows;
+    CONTINUE WHEN NOT k.newest;
+    RETURN QUERY EXECUTE format($q$
+      SELECT 'siegel'::text, %1$L::text, t.id::text, NULL::bigint, 'Festgeschrieben, aber ohne Siegel'::text
+        FROM %2$s t
+       WHERE %3$s
+         AND NOT EXISTS (SELECT 1 FROM seals s WHERE s.table_name = %1$L AND s.row_id = t.id)
+       ORDER BY t.id
+       LIMIT $1
+    $q$, k.kind, k.relation, locked) USING max_rows;
+    -- Der Standard nennt jede Spalte; eine neue steht erst mit einem neuen Format im Dokument (<präfix>_seal_format).
+    -- Welche Spalten die Funktion liest, weiß der Katalog (pg_depend), weil sie mit BEGIN ATOMIC angelegt ist.
+    IF k.builder = ${p}_seal_builder_name(k.kind, k.nr) THEN
+      RETURN QUERY
+      SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint, format('Spalte %s steht nicht im Dokument', a.attname)
+        FROM pg_attribute a
+       WHERE a.attrelid = k.relation AND a.attnum > 0 AND NOT a.attisdropped
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_depend d
+            WHERE d.classid = 'pg_proc'::regclass AND d.objid = to_regprocedure(format('%I(uuid)', k.builder))
+              AND d.refclassid = 'pg_class'::regclass AND d.refobjid = k.relation AND d.refobjsubid = a.attnum)
+       ORDER BY a.attnum;
+    END IF;
+  END LOOP;`;
+}
+
+function siegelGegenKette(): string {
+  return `  -- Jedes Siegel aus der Kette gibt es noch: Wer eine festgeschriebene Zeile samt Siegel an den Triggern vorbei löscht,
   -- hinterlässt keine Zeile, von der die Prüfungen oben ausgehen. Der Eintrag des Siegels im Audit-Log bleibt, seals ist
   -- nur anhängbar; ihn zu löschen reißt eine Lücke in die Kette.
   RETURN QUERY
@@ -98,7 +174,7 @@ BEGIN
    ORDER BY a.seq
    LIMIT max_rows;
 
-  -- Ein Siegel gilt nur so, wie es in der Kette steht
+  -- Ein Siegel gilt nur so, wie es in der Kette steht. Einträge aus der Zeit vor den Dokumenten nennen kein Format: Format 0.
   RETURN QUERY
   SELECT 'siegel'::text, s.table_name, s.row_id::text, a.seq,
     CASE WHEN a.id IS NULL THEN 'Siegel fehlt im Audit-Log' ELSE 'Siegel weicht vom Eintrag im Audit-Log ab' END
@@ -106,11 +182,11 @@ BEGIN
     LEFT JOIN audit_log a ON a.table_name = 'seals' AND a.row_id = s.id::text AND a.action = 'INSERT'
    WHERE a.id IS NULL
       OR a.new_value ->> 'digest' IS DISTINCT FROM s.digest
-      OR a.new_value -> 'columns' IS DISTINCT FROM s.columns
+      OR coalesce(a.new_value ->> 'format', '0') IS DISTINCT FROM s.format::text
+      -- seals.columns gibt es nur nach einer Umstellung (umstellung.ts); dort gilt die Spaltenliste eines alten Siegels weiter
+      OR a.new_value -> 'columns' IS DISTINCT FROM to_jsonb(s) -> 'columns'
       OR a.new_value ->> 'row_id' IS DISTINCT FROM s.row_id::text
       OR a.new_value ->> 'table_name' IS DISTINCT FROM s.table_name
    ORDER BY s.id
-   LIMIT max_rows;
-END;
-$$`;
+   LIMIT max_rows;`;
 }
