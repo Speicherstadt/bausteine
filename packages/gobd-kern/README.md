@@ -64,6 +64,8 @@ Ein Siegel schützt ein Dokument, die App liest aber aus den Tabellen. Die Prüf
 | `siegel` | Versiegelter Datensatz fehlt, Festschreibung aufgehoben, Festgeschrieben, aber ohne Siegel | die Zeile, an der Sperre vorbei |
 | `abgleich` | Tabellen weichen vom Dokument ab | ein Wert einer festgeschriebenen Zeile oder Kindzeile |
 
+Ein geändertes Dokument meldet auch der Abgleich, weil die Tabellen nicht mehr dazu passen; `abgleich` allein heißt, dass die Tabellen geändert wurden.
+
 Wie das alte Schema auf das neue abgebildet wird, steht allein in den Dokumentfunktionen; sie sind der Teil, den eine Migration anpasst. Eine ersetzte Dokumentfunktion zeigt die Prüfung der Sperren unten, ein in `seal_formats` ausgetauschter Name der Vergleich mit dem Audit-Log.
 
 ### Schema einer versiegelten Tabelle ändern
