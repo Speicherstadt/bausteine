@@ -54,7 +54,7 @@ export function dokumentTabellen(p: string): string[] {
 
 /** Funktionen rund um Dokument und Siegel; die Umstellung legt dieselben über eine ältere Vorlage */
 export function siegelFunktionen(p: string): string[] {
-  return [...dokument(p), ...bestand(p), ...format(p), ...anmeldung(p)];
+  return [...dokument(p), ...bestand(p), ...standard(p), ...format(p), ...anmeldung(p)];
 }
 
 function dokument(p: string): string[] {
@@ -206,8 +206,8 @@ $$`,
   ];
 }
 
-/** Formate einer Art und die Dokumentfunktion, die der Kern als Standard anlegt */
-function format(p: string): string[] {
+/** Die Dokumentfunktion, die der Kern als Standard anlegt: Name, Rumpf und ihre Verweise auf Inhalte */
+function standard(p: string): string[] {
   return [
     // Name der Dokumentfunktion, die der Kern anlegt. Passt der Name der Art nicht in die 63 Bytes, die Postgres einem
     // Namen lässt, steht an seiner Stelle der Anfang seines SHA-256.
@@ -248,6 +248,11 @@ LANGUAGE sql STABLE AS $$
     FROM pg_attribute a
    WHERE a.attrelid = rel AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'bytea'::regtype
 $$`,
+  ];
+}
+
+function format(p: string): string[] {
+  return [
     // Neues Format für eine Art, ab jetzt für jedes neue Siegel. Ohne builder der Standard mit den heutigen Spalten, etwa
     // nach einer neuen Spalte. Eine eigene Funktion trägt das Präfix, damit sie im Sollbestand der Sperren steht, und ist
     // mit BEGIN ATOMIC angelegt, damit sie an ihren Spalten hängt wie der Standard; contents nennt als JSON-Pfade, wo
