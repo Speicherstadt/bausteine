@@ -202,10 +202,11 @@ LANGUAGE sql IMMUTABLE AS $$ SELECT format('${p}_doc_%s_%s', kind, nr) $$`,
     // an die Spalten: Sie folgt dem Umbenennen, die Feldnamen bleiben, und Postgres lehnt es ab, eine Spalte zu löschen oder
     // ihren Typ zu wechseln, solange die Funktion sie liest. Binärdaten (bytea) stehen als Verweis auf seal_contents im
     // Dokument. Mit legacy entsteht die Form von Format 0: die Zeile unter dem Namen der Tabelle. jsonb_build_object nimmt
-    // höchstens 100 Argumente, daher die Gruppen.
+    // höchstens 100 Argumente, daher die Gruppen. Die Zeile sucht die Funktion über $1: Dem Namen rid ginge eine Spalte,
+    // die so heißt, vor.
     `CREATE FUNCTION ${p}_seal_builder_sql(fn text, rel regclass, legacy text DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE AS $$
-  SELECT format('CREATE FUNCTION %I(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC SELECT %s FROM %s t WHERE t.id = rid; END',
+  SELECT format('CREATE FUNCTION %I(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC SELECT %s FROM %s t WHERE t.id = $1; END',
            fn, CASE WHEN legacy IS NULL THEN f.felder ELSE format('jsonb_build_object(%L, %s)', legacy, f.felder) END, rel)
     FROM (
       SELECT coalesce(string_agg(g.teil, ' || ' ORDER BY g.gruppe), '''{}''::jsonb') AS felder
