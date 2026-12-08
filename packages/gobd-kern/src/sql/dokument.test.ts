@@ -237,6 +237,45 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     ]);
   });
 
+  // Ein neues Format braucht keine Sperre zu umgehen, seal_formats lässt sich ergänzen. Die eingebaute uuid_hash(uuid)
+  // liefert eine Zahl aus der id: Als Dokumentfunktion versiegelte sie nichts aus der Zeile, und der Abgleich vergliche
+  // die Zahl mit sich selbst.
+  it("Angriff: ein direkt in seal_formats eingefügtes Format mit einer Funktion ohne Präfix macht neue Siegel nicht blind", async () => {
+    await sql.unsafe(`
+      CREATE TABLE zahlungen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('zahlungen', 'locked_at');
+    `);
+    const anmelden = () => sql`insert into seal_formats (table_name, format, builder) values ('zahlungen', 2, 'uuid_hash')`;
+    await anmelden().catch(() => undefined);
+    const id = await festgeschrieben("zahlungen", "9900");
+    expect(JSON.parse((await dokument(id)).body)).toMatchObject({ betrag_cent: 9900 });
+    await db.vorbei((tx) => tx`update zahlungen set betrag_cent = 1 where id = ${id}`);
+    expect(await befundeZu("zahlungen")).toEqual([{ art: "abgleich", tabelle: "zahlungen", zeile: id, befund: "Tabellen weichen vom Dokument ab" }]);
+    await expect(anmelden()).rejects.toThrow(/seal_formats_builder_prefix/);
+  });
+
+  it("Angriff: meldet ein Format mit einer Funktion ohne Präfix, das mit Rechten am Schema an der Einschränkung vorbei angemeldet wurde", async () => {
+    await sql.unsafe(`
+      CREATE TABLE abschlaege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('abschlaege', 'locked_at');
+    `);
+    const zurueck = new Error("zurückrollen");
+    let gefunden: Awaited<ReturnType<typeof befundeZu>> = [];
+    await sql
+      .begin(async (tx) => {
+        await tx.unsafe(`
+          ALTER TABLE seal_formats DROP CONSTRAINT IF EXISTS seal_formats_builder_prefix;
+          INSERT INTO seal_formats (table_name, format, builder) VALUES ('abschlaege', 2, 'uuid_hash');
+        `);
+        gefunden = await tx<typeof gefunden>`select art, tabelle, zeile, befund from kern_integrity_problems(100) where tabelle = 'abschlaege'`;
+        throw zurueck;
+      })
+      .catch((fehler: unknown) => {
+        if (fehler !== zurueck) throw fehler;
+      });
+    expect(gefunden).toEqual([{ art: "siegel", tabelle: "abschlaege", zeile: null, befund: "Dokumentfunktion uuid_hash trägt nicht das Präfix kern_" }]);
+  });
+
   it("hält eine Migration nur bei einem neuen Befund auf, nicht bei einem, den es schon gab", async () => {
     await sql.unsafe(`
       CREATE TABLE lieferscheine (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), menge integer NOT NULL, locked_at timestamptz);
