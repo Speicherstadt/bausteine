@@ -127,6 +127,32 @@ describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
     expect(await sql`select 1 from seal_formats where table_name = 'fotos'`).toEqual([]);
   });
 
+  // Sonst legte der Kern für neue Siegel still keinen Inhalt mehr ab und vermisste keinen
+  it("lehnt ein weiteres Format mit eigener Dokumentfunktion ab, das die Verweise des Formats davor nicht wieder nennt", async () => {
+    const funktion = (name: string) => `
+      CREATE FUNCTION ${name}(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'bild', encode(sha256(t.bild), 'hex'), 'locked_at', t.locked_at) FROM skizzen t WHERE t.id = $1; END;`;
+    await sql.unsafe(`
+      CREATE TABLE skizzen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bild bytea, locked_at timestamptz);
+      ${funktion("kern_doc_skizze_2")}
+      ${funktion("kern_doc_skizze_3")}
+      SELECT kern_seal_table('skizzen', 'locked_at');
+    `);
+    await expect(sql`select kern_seal_format('skizzen', 'kern_doc_skizze_2')`).rejects.toThrow(/Das Format davor nennt Verweise auf Inhalte: contents angeben/);
+    await sql`select kern_seal_format('skizzen', 'kern_doc_skizze_2', ARRAY['$.bild'])`;
+    const bild = Buffer.from("Skizze");
+    const id = await db.festgeschrieben("skizzen", `'\\x${bild.toString("hex")}'`);
+    expect(await db.dokument(id)).toMatchObject({ format: 2 });
+    expect(await sql`select content from seal_contents where sha256 = ${createHash("sha256").update(bild).digest("hex")}`).toEqual([{ content: bild }]);
+    // Ausdrücklich ohne Verweise geht: Das Dokument trägt dann nur den SHA-256
+    await sql`select kern_seal_format('skizzen', 'kern_doc_skizze_3', ARRAY[]::text[])`;
+    expect(await sql`select format, content_paths from seal_formats where table_name = 'skizzen' order by 1`).toEqual([
+      { format: 1, content_paths: ['$."bild"'] },
+      { format: 2, content_paths: ['$."bild"'] },
+      { format: 3, content_paths: [] },
+    ]);
+  });
+
   it("Angriff: Ein Inhalt liegt nie unter einem fremden SHA-256; ein an den Triggern vorbei getauschter fehlt dem Dokument", async () => {
     await sql.unsafe(`
       CREATE TABLE vertraege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), datei bytea, locked_at timestamptz);

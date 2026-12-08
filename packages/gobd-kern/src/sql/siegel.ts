@@ -278,6 +278,10 @@ BEGIN
       RAISE EXCEPTION 'Die Dokumentfunktion % muss mit ${p}_ beginnen, eine uuid nehmen, jsonb liefern und mit BEGIN ATOMIC angelegt sein', fn
         USING ERRCODE = 'check_violation';
     END IF;
+    -- Ohne Pfade legte der Trigger keinen Inhalt mehr ab und vermisste keinen; wer keine mehr will, sagt es mit '{}'
+    IF contents IS NULL AND EXISTS (SELECT FROM seal_formats f WHERE f.table_name = kind AND f.format = nr - 1 AND cardinality(f.content_paths) > 0) THEN
+      RAISE EXCEPTION 'Das Format davor nennt Verweise auf Inhalte: contents angeben, ohne Verweise als leere Liste' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   INSERT INTO seal_formats (table_name, format, builder, content_paths) VALUES (kind, nr, fn, paths);
   RETURN nr;
