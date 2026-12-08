@@ -312,4 +312,19 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(JSON.parse(d.body)).toMatchObject({ id: zeile!.id, s0: 0, s59: 59 });
     expect(await befundeZu("breit")).toEqual([]);
   });
+
+  // In einer SQL-Funktion geht ein Spaltenname dem gleichnamigen Parameter vor. Hieße der Parameter im Standard wie eine
+  // Spalte, läse die Dokumentfunktion nicht die verlangte Zeile, sondern jede, deren id in dieser Spalte steht.
+  it("Angriff: versiegelt auch in einer Tabelle mit einer Spalte rid die festgeschriebene Zeile, nicht eine andere", async () => {
+    await sql.unsafe(`
+      CREATE TABLE retouren (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rid uuid, betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('retouren', 'locked_at');
+    `);
+    const [erste] = await db.mitAkteur("anna", (tx) => tx`insert into retouren (betrag_cent) values (100) returning id`);
+    await db.mitAkteur("anna", (tx) => tx`update retouren set rid = id where id = ${erste!.id}`);
+    const id = await festgeschrieben("retouren", `'${erste!.id}', 7700`);
+    expect(JSON.parse((await dokument(id)).body)).toEqual({ id, rid: erste!.id, betrag_cent: 7700, locked_at: "2026-03-02T10:00:00+00:00" });
+    await db.vorbei((tx) => tx`update retouren set betrag_cent = 1 where id = ${id}`);
+    expect(await befundeZu("retouren")).toEqual([{ art: "abgleich", tabelle: "retouren", zeile: id, befund: "Tabellen weichen vom Dokument ab" }]);
+  });
 });
