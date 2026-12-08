@@ -66,7 +66,7 @@ Ein Siegel schützt ein Dokument, die App liest aber aus den Tabellen. Die Prüf
 
 Ein geändertes Dokument meldet auch der Abgleich, weil die Tabellen nicht mehr dazu passen; `abgleich` allein heißt, dass die Tabellen geändert wurden.
 
-Wie das alte Schema auf das neue abgebildet wird, steht allein in den Dokumentfunktionen; sie sind der Teil, den eine Migration anpasst. Eine ersetzte Dokumentfunktion zeigt die Prüfung der Sperren unten, ein in `seal_formats` ausgetauschter Name der Vergleich mit dem Audit-Log.
+Wie das alte Schema auf das neue abgebildet wird, steht allein in den Dokumentfunktionen; sie sind der Teil, den eine Migration anpasst. Eine ersetzte Dokumentfunktion zeigt die Prüfung der Sperren unten, ein in `seal_formats` ausgetauschter Name der Vergleich mit dem Audit-Log. Eine Funktion ohne das Präfix nimmt `seal_formats` nicht an, auch nicht mit einem `INSERT` an `<präfix>_seal_format` vorbei; steht doch eine dort, meldet es die Prüfung.
 
 ### Schema einer versiegelten Tabelle ändern
 

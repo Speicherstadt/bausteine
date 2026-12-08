@@ -20,12 +20,15 @@ const TEXTFORM = "SET TimeZone = 'UTC' SET bytea_output = 'hex' SET IntervalStyl
 /** Tabellen für Formate, Dokumente und ausgelagerte Inhalte samt ihren Sperren; seals legt die Vorlage selbst an */
 export function dokumentTabellen(p: string): string[] {
   return [
+    // Das Präfix gilt für die Tabelle, nicht nur für <präfix>_seal_format: Ein INSERT meldete sonst eine eingebaute Funktion
+    // an, die nichts aus der Zeile liest und in keinem Sollbestand der Sperren steht
     `CREATE TABLE seal_formats (
   table_name text NOT NULL,
   format integer NOT NULL,
   builder text NOT NULL,
   content_paths jsonpath[] NOT NULL DEFAULT '{}',
-  PRIMARY KEY (table_name, format)
+  PRIMARY KEY (table_name, format),
+  CONSTRAINT seal_formats_builder_prefix CHECK (starts_with(builder, '${p}_'))
 )`,
     `CREATE TABLE seal_documents (
   seal_id bigint PRIMARY KEY REFERENCES seals (id),
@@ -293,16 +296,17 @@ BEGIN
 END;
 $$`,
     // Sperre und Siegel-Trigger einer Art. Die Spalte zum Festschreiben steht in WHEN, nicht in einem Argument: WHEN folgt
-    // dem Umbenennen, ein Name im Argument liefe ins Leere und die Sperre wäre still offen. Postgres kürzt Namen auf
-    // 63 Bytes: Fielen dabei zwei Trigger der Art zusammen, ersetzte der zweite still den ersten.
+    // dem Umbenennen, ein Name im Argument liefe ins Leere und die Sperre wäre still offen.
+    // Postgres kürzt Namen auf 63 Bytes. Fielen dabei zwei Trigger der Art auf denselben Namen, ersetzte CREATE OR REPLACE
+    // den einen still durch den anderen, etwa den Siegel-Trigger; auch die Trigger aus <präfix>_audit_table zählen dazu.
     `CREATE FUNCTION ${p}_seal_triggers(tbl regclass, kind text, locked_column text) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
-  namen text[] := ARRAY[kind || '_audit', kind || '_no_truncate', kind || '_seal']
-    || CASE WHEN locked_column IS NULL THEN ARRAY[kind || '_append_only'] ELSE ARRAY[kind || '_locked', kind || '_seal_insert'] END;
+  endungen text[] := ARRAY['_audit', '_no_truncate']
+    || CASE WHEN locked_column IS NULL THEN ARRAY['_append_only', '_seal'] ELSE ARRAY['_locked', '_seal', '_seal_insert'] END;
 BEGIN
-  IF (SELECT count(DISTINCT n::name) FROM unnest(namen) AS n) < cardinality(namen) THEN
-    RAISE EXCEPTION 'Der Name der Art % ist zu lang: Ihre Trigger bekämen denselben Namen', kind USING ERRCODE = 'check_violation';
+  IF (SELECT count(DISTINCT (kind || e)::name) FROM unnest(endungen) AS e) < cardinality(endungen) THEN
+    RAISE EXCEPTION 'Der Name % ist zu lang: Postgres kürzt die Namen zweier Trigger der Art auf denselben', kind USING ERRCODE = 'check_violation';
   END IF;
   IF locked_column IS NULL THEN
     EXECUTE format('CREATE OR REPLACE TRIGGER %I BEFORE UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${p}_append_only()',

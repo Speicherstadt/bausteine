@@ -312,6 +312,49 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(await befundeZu("zahlungen")).toEqual([{ art: "siegel", tabelle: "zahlungen", zeile: null, befund: "Siegel-Trigger der Art fehlt" }]);
   });
 
+  // Ein neues Format braucht keine Sperre zu umgehen, seal_formats lässt sich ergänzen. Die eingebaute uuid_hash(uuid)
+  // liefert eine Zahl aus der id: Als Dokumentfunktion versiegelte sie nichts aus der Zeile, und der Abgleich vergliche
+  // die Zahl mit sich selbst.
+  it("Angriff: ein direkt in seal_formats eingefügtes Format mit einer Funktion ohne Präfix macht neue Siegel nicht blind", async () => {
+    await sql.unsafe(`
+      CREATE TABLE ueberweisungen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('ueberweisungen', 'locked_at');
+    `);
+    const anmelden = () => sql`insert into seal_formats (table_name, format, builder) values ('ueberweisungen', 2, 'uuid_hash')`;
+    await anmelden().catch(() => undefined);
+    const id = await festgeschrieben("ueberweisungen", "9900");
+    expect(JSON.parse((await dokument(id)).body)).toMatchObject({ betrag_cent: 9900 });
+    await db.vorbei((tx) => tx`update ueberweisungen set betrag_cent = 1 where id = ${id}`);
+    expect(await befundeZu("ueberweisungen")).toEqual([{ art: "abgleich", tabelle: "ueberweisungen", zeile: id, befund: "Tabellen weichen vom Dokument ab" }]);
+    await expect(anmelden()).rejects.toThrow(/seal_formats_builder_prefix/);
+  });
+
+  it("Angriff: meldet ein Format mit einer Funktion ohne Präfix, das mit Rechten am Schema an der Einschränkung vorbei angemeldet wurde", async () => {
+    await sql.unsafe(`
+      CREATE TABLE abschlaege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('abschlaege', 'locked_at');
+    `);
+    const zurueck = new Error("zurückrollen");
+    let gefunden: Awaited<ReturnType<typeof befundeZu>> = [];
+    await sql
+      .begin(async (tx) => {
+        await tx.unsafe(`
+          ALTER TABLE seal_formats DROP CONSTRAINT IF EXISTS seal_formats_builder_prefix;
+          INSERT INTO seal_formats (table_name, format, builder) VALUES ('abschlaege', 2, 'uuid_hash');
+        `);
+        gefunden = await tx<typeof gefunden>`select art, tabelle, zeile, befund from kern_integrity_problems(100) where tabelle = 'abschlaege'`;
+        throw zurueck;
+      })
+      .catch((fehler: unknown) => {
+        if (fehler !== zurueck) throw fehler;
+      });
+    // uuid_hash liest auch keine Spalte der Tabelle
+    expect(gefunden.map((b) => b.befund)).toEqual([
+      "Dokumentfunktion uuid_hash trägt nicht das Präfix kern_",
+      ...["id", "betrag_cent", "locked_at"].map((spalte) => `Spalte ${spalte} steht nicht im Dokument`),
+    ]);
+  });
+
   it("hält eine Migration nur bei einem neuen Befund auf, nicht bei einem, den es schon gab", async () => {
     await sql.unsafe(`
       CREATE TABLE lieferscheine (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), menge integer NOT NULL, locked_at timestamptz);
@@ -380,20 +423,46 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(await befundeZu(lang)).toEqual([]);
   });
 
-  // Mit CREATE OR REPLACE ersetzte der Trigger für das Einfügen sonst still den für das Festschreiben: Zeilen blieben ohne Siegel
-  it("Angriff: lehnt eine Art ab, deren Trigger Postgres auf denselben Namen kürzt", async () => {
-    const lang = `kasse_${"y".repeat(52)}`; // 58 Bytes: <art>_seal hat 63, <art>_seal_insert wird darauf gekürzt
+  // Die Grenzen aus dem README: 57 Bytes mit Spalte zum Festschreiben, 60 ohne (oben)
+  it("nimmt eine Art mit Spalte zum Festschreiben bis 57 Bytes an und lehnt sie ab 58 auch mit dem Standard ab", async () => {
+    const tabelle = (bytes: number) => `kasse_${"y".repeat(bytes - 6)}`;
+    for (const bytes of [57, 58]) {
+      await sql.unsafe(`CREATE TABLE ${tabelle(bytes)} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz)`);
+    }
+    await sql.unsafe(`SELECT kern_seal_table('${tabelle(57)}', 'locked_at')`);
+    const id = await festgeschrieben(tabelle(57), "100");
+    expect(await dokument(id)).toMatchObject({ table_name: tabelle(57), format: 1 });
+    expect(await befundeZu(tabelle(57))).toEqual([]);
+    await expect(sql.unsafe(`SELECT kern_seal_table('${tabelle(58)}', 'locked_at')`)).rejects.toThrow(/kürzt die Namen zweier Trigger der Art auf denselben/);
+    expect(await sql`select 1 from seal_formats where table_name = ${tabelle(58)}`).toEqual([]);
+  });
+
+  // Postgres kürzt Namen auf 63 Bytes: Bei einer Art mit 60 Zeichen heißen <art>_seal und <art>_seal_insert danach gleich.
+  // Mit CREATE OR REPLACE ersetzte der zweite Trigger still den ersten, und Festschreiben versiegelte nichts mehr.
+  it("Angriff: lehnt eine Art ab, deren Trigger Postgres auf denselben Namen kürzt, statt einen durch den anderen zu ersetzen", async () => {
+    const lang = "eingangsrechnungen_mit_einem_sehr_langen_namen_".padEnd(60, "x");
     await sql.unsafe(`
       CREATE TABLE ${lang} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
-      CREATE FUNCTION kern_doc_kasse(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
-      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'betrag_cent', t.betrag_cent, 'locked_at', t.locked_at) FROM ${lang} t WHERE t.id = $1; END;
+      CREATE FUNCTION kern_doc_lang(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC SELECT to_jsonb(t) FROM ${lang} t WHERE t.id = $1; END;
     `);
-    for (const funktion of [null, "kern_doc_kasse"]) {
-      await expect(sql`select kern_seal_table(${lang}::regclass, 'locked_at', ${funktion})`).rejects.toThrow(
-        /ist zu lang: Ihre Trigger bekämen denselben Namen/,
-      );
-    }
-    expect(await sql`select 1 from seal_formats where table_name = ${lang}`).toEqual([]);
+    await expect(sql.unsafe(`SELECT kern_seal_table('${lang}', 'locked_at', 'kern_doc_lang')`)).rejects.toThrow(
+      /kürzt die Namen zweier Trigger der Art auf denselben/,
+    );
     expect(await sql`select tgname from pg_trigger where tgrelid = ${lang}::regclass and not tgisinternal`).toEqual([]);
+  });
+
+  // In einer SQL-Funktion geht ein Spaltenname dem gleichnamigen Parameter vor. Hieße der Parameter im Standard wie eine
+  // Spalte, läse die Dokumentfunktion nicht die verlangte Zeile, sondern jede, deren id in dieser Spalte steht.
+  it("Angriff: versiegelt auch in einer Tabelle mit einer Spalte rid die festgeschriebene Zeile, nicht eine andere", async () => {
+    await sql.unsafe(`
+      CREATE TABLE retouren (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rid uuid, betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('retouren', 'locked_at');
+    `);
+    const [erste] = await db.mitAkteur("anna", (tx) => tx`insert into retouren (betrag_cent) values (100) returning id`);
+    await db.mitAkteur("anna", (tx) => tx`update retouren set rid = id where id = ${erste!.id}`);
+    const id = await festgeschrieben("retouren", `'${erste!.id}', 7700`);
+    expect(JSON.parse((await dokument(id)).body)).toEqual({ id, rid: erste!.id, betrag_cent: 7700, locked_at: "2026-03-02T10:00:00+00:00" });
+    await db.vorbei((tx) => tx`update retouren set betrag_cent = 1 where id = ${id}`);
+    expect(await befundeZu("retouren")).toEqual([{ art: "abgleich", tabelle: "retouren", zeile: id, befund: "Tabellen weichen vom Dokument ab" }]);
   });
 });
