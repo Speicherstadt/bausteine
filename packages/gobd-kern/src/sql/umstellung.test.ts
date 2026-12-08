@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
@@ -172,6 +173,29 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     ]);
     await db.vorbei((tx) => tx`update eingangsbelege set brutto_cent = 11900, scan = ${Buffer.from("untergeschoben")} where id = ${alt}`);
     expect(sortiert(await db.befundeZu("belege"))).toEqual([`abgleich belege ${alt}: Tabellen weichen vom Dokument ab`]);
+  });
+
+  // Neben einer Datei steht oft ihr SHA-256 als Text. Im Text eines alten Siegels sieht er aus wie der Verweis auf die
+  // Datei; wieder eingesetzt wird beim Nachrechnen nur, was das Format als Verweis nennt.
+  it("rechnet ein altes Siegel auch nach, wenn neben der Datei ihr SHA-256 als Text steht: eingesetzt wird nur der Verweis des Formats", async () => {
+    await bestand();
+    await sql`alter table belege add column pruefsumme text`;
+    const sha = createHash("sha256").update(datei).digest("hex");
+    const id = await beleg("RE-1", 11900, `${LEER}, '\\x${hex}', NULL, '${sha}'`);
+    expect(await db.befunde()).toEqual([]);
+    const [alt] = await sql`select digest from seals where row_id = ${id}`;
+
+    await umstellen();
+
+    expect(await db.befunde()).toEqual([]);
+    const d = await db.dokument(id);
+    expect(JSON.parse(d.body).belege).toMatchObject({ datei: sha, pruefsumme: sha });
+    // Ohne die Funktionen des Kerns nachgerechnet: nur die Datei wieder eingesetzt, wie Postgres sie als Text schreibt
+    const text = d.body.replace(`"datei": "${sha}"`, `"datei": "\\\\x${hex}"`);
+    expect(createHash("sha256").update(text, "utf8").digest("hex")).toBe(alt!.digest);
+    // Die Prüfsumme bleibt ein Wert der Zeile wie jeder andere
+    await db.vorbei((tx) => tx`update belege set pruefsumme = ${"0".repeat(64)} where id = ${id}`);
+    expect(sortiert(await db.befunde())).toEqual([`abgleich belege ${id}: Tabellen weichen vom Dokument ab`]);
   });
 
   // 0.3 versiegelte jede Tabelle, deren Trigger-Namen sich nach dem Kürzen auf 63 Bytes noch unterscheiden

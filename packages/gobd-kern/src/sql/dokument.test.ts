@@ -437,6 +437,16 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(await sql`select 1 from seal_formats where table_name = ${tabelle(58)}`).toEqual([]);
   });
 
+  // Ohne Spalte zum Festschreiben fallen ab 61 Bytes <art>_audit und <art>_append_only auf denselben Namen: Die Sperre
+  // ersetzte den Trigger des Audit-Logs, und Änderungen an der Tabelle stünden nicht mehr in der Kette.
+  it("Angriff: lehnt eine Art ohne Spalte zum Festschreiben ab 61 Bytes ab, statt ihren Audit-Trigger durch die Sperre zu ersetzen", async () => {
+    const lang = `hauptbuch_${"z".repeat(51)}`; // 61 Bytes
+    await sql.unsafe(`CREATE TABLE ${lang} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), text text NOT NULL)`);
+    await expect(sql.unsafe(`SELECT kern_seal_table('${lang}')`)).rejects.toThrow(/kürzt die Namen zweier Trigger der Art auf denselben/);
+    expect(await sql`select tgname from pg_trigger where tgrelid = ${lang}::regclass and not tgisinternal`).toEqual([]);
+    expect(await sql`select 1 from seal_formats where table_name = ${lang}`).toEqual([]);
+  });
+
   // Postgres kürzt Namen auf 63 Bytes: Bei einer Art mit 60 Zeichen heißen <art>_seal und <art>_seal_insert danach gleich.
   // Mit CREATE OR REPLACE ersetzte der zweite Trigger still den ersten, und Festschreiben versiegelte nichts mehr.
   it("Angriff: lehnt eine Art ab, deren Trigger Postgres auf denselben Namen kürzt, statt einen durch den anderen zu ersetzen", async () => {
