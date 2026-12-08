@@ -100,6 +100,10 @@ function siegelJeArt(p: string): string {
       LEFT JOIN ${p}_sealed_relations() r ON r.table_name = f.table_name
      ORDER BY f.table_name, f.format
   LOOP
+    -- seal_formats nimmt nur Funktionen mit Präfix; eine andere kam an der Einschränkung vorbei hinein
+    IF NOT starts_with(k.builder, '${p}_') THEN
+      RETURN QUERY SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint, format('Dokumentfunktion %s trägt nicht das Präfix ${p}_', k.builder);
+    END IF;
     IF k.relation IS NULL THEN
       IF k.newest THEN
         RETURN QUERY SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint, 'Siegel-Trigger der Art fehlt'::text;

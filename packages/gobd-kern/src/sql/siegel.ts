@@ -18,11 +18,14 @@ const TEXTFORM = "SET TimeZone = 'UTC' SET bytea_output = 'hex' SET IntervalStyl
 /** Tabellen für Formate, Dokumente und ausgelagerte Inhalte samt ihren Sperren; seals legt die Vorlage selbst an */
 export function dokumentTabellen(p: string): string[] {
   return [
+    // Das Präfix gilt für die Tabelle, nicht nur für <präfix>_seal_format: Ein INSERT meldete sonst eine eingebaute Funktion
+    // an, die nichts aus der Zeile liest und in keinem Sollbestand der Sperren steht
     `CREATE TABLE seal_formats (
   table_name text NOT NULL,
   format integer NOT NULL,
   builder text NOT NULL,
-  PRIMARY KEY (table_name, format)
+  PRIMARY KEY (table_name, format),
+  CONSTRAINT seal_formats_builder_prefix CHECK (starts_with(builder, '${p}_'))
 )`,
     `CREATE TABLE seal_documents (
   seal_id bigint PRIMARY KEY REFERENCES seals (id),
