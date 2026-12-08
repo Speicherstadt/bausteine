@@ -23,6 +23,6 @@ Die Maßstäbe stehen in docs/mitwirken.md des Projekts, „Beiträge annehmen�
 - Je Hunk des Diffs das Akzeptanzkriterium nennen, dem er dient; was keins hat und kein Aufräumen nach der Pfadfinder-Regel ist, ist der Kandidat zum Streichen.
 - Mit `git grep` im Repository nach einer Funktion, Komponente oder Tabelle für dasselbe suchen.
 - Ein Umweg, den nur ein Kommentar erklärt, deutet auf einen einfacheren Weg.
-- Modulgrenzen und Paketaufteilung des Projekts eingehalten (Architektur-Doku)?
+- Modulgrenzen und Paketaufteilung des Projekts eingehalten (Architektur-Doku)? Keine relativen Imports quer über Paketgrenzen (`../../../../packages/…`) und keine Bundler-Magie (wie `import.meta.glob`) in Code, den auch andere Laufzeiten (CLI, Worker, Tests) laden.
 - **Eine Stelle:** Muss ein künftiger Weg (neue Variante, neue Spalte) etwas von Hand mitziehen, etwa derselbe Aufruf an jeder Stelle oder eine Feldliste je neuer Spalte? Die wiederholten Stellen im Diff belegen und die gemeinsame Stelle benennen; sonst kein Befund.
 - **Besserer Weg:** Unabhängig von der Länge fragen, ob ein anderer Ansatz besser wäre: vorhandenen Code oder ein Muster aus dem Repo nutzen, die Ursache beheben statt einer Stelle, an der sie sich zeigt (wo entsteht der falsche Zustand?), Randfälle (leer, null, sehr groß, gleichzeitig, Fehler der Gegenstelle) und die Bedienung (Wege, Meldungen, Tastatur, Handy) bedenken. Den besseren Weg mit Stelle benennen; nur dann Befund, sonst Vorschlag.
