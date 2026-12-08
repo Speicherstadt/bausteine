@@ -237,6 +237,53 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     ]);
   });
 
+  it("Angriff: meldet ein an den Triggern vorbei angemeldetes Format, mit dem neue Siegel einen Wert nicht mehr abdecken", async () => {
+    await sql.unsafe(`
+      CREATE TABLE abschluesse (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), summe_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('abschluesse', 'locked_at');
+      -- lässt die Summe aus
+      CREATE FUNCTION kern_doc_ohne_summe(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'locked_at', t.locked_at) FROM abschluesse t WHERE t.id = rid; END;
+    `);
+    await db.vorbei((tx) => tx`insert into seal_formats (table_name, format, builder) values ('abschluesse', 2, 'kern_doc_ohne_summe')`);
+    const id = await festgeschrieben("abschluesse", "123400");
+    expect(await dokument(id)).toMatchObject({ format: 2 });
+    await db.vorbei((tx) => tx`update abschluesse set summe_cent = 1 where id = ${id}`);
+    expect(await befundeZu("abschluesse")).toEqual([{ art: "siegel", tabelle: "abschluesse", zeile: null, befund: "Format fehlt im Audit-Log" }]);
+  });
+
+  it("Angriff: meldet ein Siegel, das an den Triggern vorbei auf ein Format umgestellt wurde, das einen Wert nicht abdeckt", async () => {
+    // Zwei Formate, die für eine Zeile ohne Notiz dasselbe Dokument liefern; erst das zweite deckt die Notiz ab
+    const funktion = (name: string, felder: string) => `
+      CREATE FUNCTION ${name}(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_strip_nulls(jsonb_build_object('id', t.id, 'wert_cent', t.wert_cent, 'locked_at', t.locked_at${felder})) FROM vertraege t WHERE t.id = rid; END;`;
+    await sql.unsafe(`
+      CREATE TABLE vertraege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), wert_cent bigint NOT NULL, notiz text, locked_at timestamptz);
+      ${funktion("kern_doc_vertrag_1", "")}
+      ${funktion("kern_doc_vertrag_2", ", 'notiz', t.notiz")}
+      SELECT kern_seal_table('vertraege', 'locked_at', 'kern_doc_vertrag_1');
+      SELECT kern_seal_format('vertraege', 'kern_doc_vertrag_2');
+    `);
+    const id = await festgeschrieben("vertraege", "5000, NULL");
+    expect(await dokument(id)).toMatchObject({ format: 2 });
+    await db.vorbei(async (tx) => {
+      await tx`update seals set format = 1 where row_id = ${id}`;
+      await tx`update vertraege set notiz = 'nachträglich' where id = ${id}`;
+    });
+    expect(await befundeZu("vertraege")).toEqual([{ art: "siegel", tabelle: "vertraege", zeile: id, befund: "Siegel weicht vom Eintrag im Audit-Log ab" }]);
+  });
+
+  it("Angriff: meldet eine Art, deren Siegel-Trigger gelöscht wurden; ihre Siegel und Zeilen prüft dann niemand", async () => {
+    await sql.unsafe(`
+      CREATE TABLE zahlungen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('zahlungen', 'locked_at');
+    `);
+    const id = await festgeschrieben("zahlungen", "8800");
+    await sql.unsafe("DROP TRIGGER zahlungen_seal ON zahlungen; DROP TRIGGER zahlungen_seal_insert ON zahlungen");
+    await db.vorbei((tx) => tx`update zahlungen set betrag_cent = 1 where id = ${id}`);
+    expect(await befundeZu("zahlungen")).toEqual([{ art: "siegel", tabelle: "zahlungen", zeile: null, befund: "Siegel-Trigger der Art fehlt" }]);
+  });
+
   it("hält eine Migration nur bei einem neuen Befund auf, nicht bei einem, den es schon gab", async () => {
     await sql.unsafe(`
       CREATE TABLE lieferscheine (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), menge integer NOT NULL, locked_at timestamptz);
@@ -272,5 +319,19 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(Object.keys(JSON.parse(d.body))).toHaveLength(61);
     expect(JSON.parse(d.body)).toMatchObject({ id: zeile!.id, s0: 0, s59: 59 });
     expect(await befundeZu("breit")).toEqual([]);
+  });
+
+  // In einer SQL-Funktion hat eine Spalte Vorrang vor einem gleichnamigen Parameter; der Parameter des Standards heißt rid
+  // https://www.postgresql.org/docs/19/xfunc-sql.html#XFUNC-SQL-FUNCTION-ARGUMENTS
+  it.each(["text", "uuid"])("baut den Standard auch für eine Tabelle mit einer Spalte rid (%s), die wie sein Parameter heißt", async (typ) => {
+    const tabelle = `verweise_${typ}`;
+    const rid = "0b8f4c1e-7a52-4d3b-9e60-2f1c5a7d9b34";
+    await sql.unsafe(`
+      CREATE TABLE ${tabelle} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rid ${typ}, betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('${tabelle}', 'locked_at');
+    `);
+    const id = await festgeschrieben(tabelle, `'${rid}', 4200`);
+    expect(JSON.parse((await dokument(id)).body)).toEqual({ id, rid, betrag_cent: 4200, locked_at: "2026-03-02T10:00:00+00:00" });
+    expect(await befundeZu(tabelle)).toEqual([]);
   });
 });

@@ -184,4 +184,18 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
       { dokumente: null, alt: true },
     ]);
   });
+
+  // Die Umstellung baut die Sperre aus sealed_tables.locked_column neu. Eine dort untergeschobene Spalte machte aus
+  // „fest ab dem Einfügen“ ein „fest ab dem Setzen der Spalte“: Neue Zeilen blieben ohne Siegel.
+  it("Angriff: bricht ab, wenn die Spalte zum Festschreiben in sealed_tables an den Triggern vorbei geändert wurde", async () => {
+    await bestand();
+    await sql`alter table protokoll add column erledigt_am timestamptz`;
+    await db.vorbei((tx) => tx`update sealed_tables set locked_column = 'erledigt_am' where table_name = 'protokoll'`);
+    await expect(umstellen()).rejects.toThrow(
+      /Die Anmeldung der versiegelten Tabelle protokoll passt nicht zum Audit-Log; das ist vor der Umstellung zu klären/,
+    );
+    expect(await sql`select to_regclass('seal_documents') as dokumente, to_regproc('kern_seal_digest') is not null as alt`).toEqual([
+      { dokumente: null, alt: true },
+    ]);
+  });
 });
