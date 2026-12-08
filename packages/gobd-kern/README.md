@@ -50,7 +50,7 @@ Versiegelt wird nicht die Zeile, sondern ein **Dokument**: ein JSON-Text mit fes
 
 - **Format:** `seal_formats` zählt je Art die Formate ab 1 und nennt zu jedem die Dokumentfunktion; ein Siegel trägt das Format, mit dem es entstand (`seals.format`). Ein Feld, das neu geschützt sein soll, braucht ein neues Format, ältere Siegel behalten ihres.
 - **Standard:** Ohne eigene Funktion ist die Zeile das Dokument, jede Spalte ein Feld unter ihrem Namen bei der Anmeldung. Die Funktion `<präfix>_doc_<art>_<format>` legt der Kern mit `BEGIN ATOMIC` an: Sie folgt dem Umbenennen, die Feldnamen bleiben.
-- **Eigene Dokumentfunktion:** `<präfix>_…(uuid) RETURNS jsonb`, `NULL`, wenn es die Zeile nicht gibt. Sie ist verlustfrei: alles, was mit dem Festschreiben gesperrt ist, samt `id` und Kindzeilen in fester Reihenfolge, sodass sich die Zeilen aus dem Dokument aufbauen lassen. Die Kindzeilen sperrt die App selbst.
+- **Eigene Dokumentfunktion:** `<präfix>_…(uuid) RETURNS jsonb`, `NULL`, wenn es die Zeile nicht gibt. Sie ist verlustfrei: alles, was mit dem Festschreiben gesperrt ist, samt `id` und Kindzeilen in fester Reihenfolge, sodass sich die Zeilen aus dem Dokument aufbauen lassen. Die Kindzeilen sperrt die App selbst. Mit `BEGIN ATOMIC` angelegt, folgt auch sie dem Umbenennen, und Postgres lehnt es ab, eine Spalte, die sie liest, zu löschen oder im Typ zu wechseln; mit dem Rumpf als Text gilt beides nicht, und nach einem Umbenennen scheitert das Festschreiben.
 - **Binärdaten:** Ein `bytea` steht nicht im Dokument (als Hex wäre es doppelt so groß wie die Datei, und Postgres komprimiert das nicht), sondern einmal unter seinem SHA-256 in `seal_contents`, nur anhängbar; im Dokument steht der Verweis `{"seal_content": "<sha256>"}`, ein Feld heißt deshalb nicht selbst `seal_content`. Inhalte aus der Zeile selbst legt der Trigger ab. Inhalte aus Kindzeilen legt die App vor dem Festschreiben ab (`INSERT INTO seal_contents (content) … ON CONFLICT DO NOTHING`); fehlt einer, lehnt der Kern das Festschreiben ab.
 
 ### Abgleich
@@ -68,7 +68,7 @@ Wie das alte Schema auf das neue abgebildet wird, steht allein in den Dokumentfu
 
 ### Schema einer versiegelten Tabelle ändern
 
-Eine Migration an einer versiegelten Tabelle steht in einer Transaktion zwischen `SELECT belegt_migration_begin()` und `SELECT belegt_migration_check()`. Meldet die Prüfung danach einen Befund, den es vorher nicht gab, bricht sie ab; ein Befund, den es schon gab, hält sie nicht auf.
+Eine Migration an einer versiegelten Tabelle steht in einer Transaktion zwischen `SELECT belegt_migration_begin()` und `SELECT belegt_migration_check()`. Meldet die Prüfung danach einen Befund, den es vorher nicht gab, bricht sie ab; ein Befund, den es schon gab, hält sie nicht auf. Die Tabelle gilt für Dokumentfunktionen mit `BEGIN ATOMIC`.
 
 | Änderung | Was die Migration dazu tut |
 | --- | --- |
