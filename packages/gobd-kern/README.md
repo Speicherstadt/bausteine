@@ -73,7 +73,7 @@ Eine Migration an einer versiegelten Tabelle steht in einer Transaktion zwischen
 | Änderung | Was die Migration dazu tut |
 | --- | --- |
 | Tabelle oder Spalte umbenennen, auch die Spalte zum Festschreiben | nichts |
-| Neue Spalte | `SELECT belegt_seal_format('belege')`, bei eigener Funktion `SELECT belegt_seal_format('rechnungen', 'belegt_doc_rechnung_2')`; bis dahin meldet die Prüfung „Spalte … steht nicht im Dokument“. Ältere Siegel decken die Spalte nicht ab, deshalb kein Standardwert, der an festgeschriebenen Zeilen etwas einträgt |
+| Neue Spalte | `SELECT belegt_seal_format('belege')`, bei eigener Funktion `SELECT belegt_seal_format('rechnungen', 'belegt_doc_rechnung_2')`; beim Standard meldet die Prüfung bis dahin „Spalte … steht nicht im Dokument“, bei eigener Funktion nichts. Ältere Siegel decken die Spalte nicht ab, deshalb kein Standardwert, der an festgeschriebenen Zeilen etwas einträgt |
 | Typ wechseln, Spalte in eine andere Tabelle verlegen | Postgres lehnt das ab, solange eine Dokumentfunktion die Spalte liest. Die Migration löscht die Funktion, ändert das Schema und legt die Funktion unter demselben Namen neu an, sodass sie für die alten Zeilen dasselbe Dokument liefert; ein neues Format deckt für neue Siegel den neuen Typ ab |
 
 ```sql
