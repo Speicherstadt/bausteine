@@ -115,6 +115,12 @@ function siegelJeArt(p: string): string {
       RETURN QUERY SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint, format('Dokumentfunktion %s fehlt', k.builder);
       CONTINUE;
     END IF;
+    -- Die Anmeldung verlangt BEGIN ATOMIC; wer die Funktion danach mit dem Rumpf als Text neu anlegt, löst sie von ihren
+    -- Spalten: Sie folgte keinem Umbenennen mehr, und die nächste Schemaänderung bräche die Prüfung ab.
+    IF (SELECT f.prosqlbody IS NULL FROM pg_proc f WHERE f.oid = to_regprocedure(format('%I(uuid)', k.builder))) THEN
+      RETURN QUERY SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint,
+        format('Dokumentfunktion %s ist nicht mit BEGIN ATOMIC angelegt', k.builder);
+    END IF;
     locked := CASE WHEN k.locked_column IS NULL THEN 'true' ELSE format('t.%I IS NOT NULL', k.locked_column) END;
     RETURN QUERY EXECUTE format($q$
       SELECT x.art, %1$L::text, s.row_id::text, NULL::bigint, x.befund
