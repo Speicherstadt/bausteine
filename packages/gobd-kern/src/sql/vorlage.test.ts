@@ -75,7 +75,7 @@ describe.skipIf(!testUrl)("SQL-Vorlage gegen Postgres", () => {
     await mitAkteur("anna", (tx) => tx`insert into eingaenge (sha256) values ('ef')`);
     await sql`insert into seal_contents (content) values ('\\x2550')`;
     await expect(sql`update seals set digest = 'x'`).rejects.toThrow(/darf nur ergänzt werden/);
-    await expect(sql`truncate seals cascade`).rejects.toThrow(/darf nur ergänzt werden|darf nicht geleert werden/);
+    await expect(sql`truncate seals cascade`).rejects.toThrow(/seals darf nur ergänzt werden/);
     for (const [tabelle, spalte] of [
       ["seal_documents", "body"],
       ["seal_formats", "builder"],

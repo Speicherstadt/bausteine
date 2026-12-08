@@ -5,8 +5,8 @@ import { type TestDatenbank, testDatenbank, testUrl } from "../testing/datenbank
 import { vorlageSql } from "./vorlage.ts";
 
 /*
- * Binärdaten stehen nicht im Dokument, sondern einmal unter ihrem SHA-256 in seal_contents (siegel.ts); gegen eine eigene
- * Datenbank, ohne TEST_DATABASE_URL übersprungen.
+ * Binärdaten stehen nicht im Dokument, sondern einmal unter ihrem SHA-256 in seal_contents (siegel.ts); welche Stellen
+ * eines Dokuments so ein Verweis sind, steht am Format. Gegen eine eigene Datenbank, ohne TEST_DATABASE_URL übersprungen.
  */
 describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
   let db: TestDatenbank;
@@ -14,7 +14,7 @@ describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
 
   const datei = Buffer.from("%PDF-1.7 Rechnung 4711 \u0000ÿ");
   const hex = datei.toString("hex");
-  const verweis = { seal_content: createHash("sha256").update(datei).digest("hex") };
+  const verweis = createHash("sha256").update(datei).digest("hex");
 
   beforeAll(async () => {
     db = await testDatenbank("kern");
@@ -40,11 +40,12 @@ describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
     expect(JSON.parse((await db.dokument(kopie)).body).datei).toEqual(verweis);
     expect(JSON.parse((await db.dokument(ohne)).body).datei).toBeNull();
     // Ein Entwurf hinterlässt nichts in der nur anhängbaren Ablage
-    expect(await sql`select sha256, content from seal_contents`).toEqual([{ sha256: verweis.seal_content, content: datei }]);
+    expect(await sql`select sha256, content from seal_contents`).toEqual([{ sha256: verweis, content: datei }]);
+    expect(await sql`select format, content_paths from seal_formats where table_name = 'scans'`).toEqual([{ format: 1, content_paths: ['$."datei"'] }]);
 
     const [aufgebaut] = await sql`
       select jsonb_populate_record(null::scans, d.body::jsonb - 'datei') = (select t from (select id, name, null::bytea as datei, locked_at from scans) t where t.id = s.row_id) as zeile,
-             (select c.content from seal_contents c where c.sha256 = d.body::jsonb -> 'datei' ->> 'seal_content') = (select t.datei from scans t where t.id = s.row_id) as inhalt
+             (select c.content from seal_contents c where c.sha256 = d.body::jsonb ->> 'datei') = (select t.datei from scans t where t.id = s.row_id) as inhalt
         from seals s join seal_documents d on d.seal_id = s.id where s.row_id = ${erste}`;
     expect(aufgebaut).toEqual({ zeile: true, inhalt: true });
     expect(await db.befundeZu("scans")).toEqual([]);
@@ -76,11 +77,11 @@ describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
       CREATE FUNCTION kern_doc_mail(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
       BEGIN ATOMIC
         SELECT jsonb_build_object('id', m.id, 'betreff', m.betreff, 'locked_at', m.locked_at, 'anhaenge', coalesce((
-                 SELECT jsonb_agg(jsonb_build_object('id', a.id, 'mail_id', a.mail_id, 'datei', jsonb_build_object('seal_content', encode(sha256(a.datei), 'hex'))) ORDER BY a.id)
+                 SELECT jsonb_agg(jsonb_build_object('id', a.id, 'mail_id', a.mail_id, 'datei', encode(sha256(a.datei), 'hex')) ORDER BY a.id)
                    FROM anhaenge a WHERE a.mail_id = m.id), '[]'::jsonb))
-          FROM mails m WHERE m.id = rid;
+          FROM mails m WHERE m.id = $1;
       END;
-      SELECT kern_seal_table('mails', 'locked_at', 'kern_doc_mail');
+      SELECT kern_seal_table('mails', 'locked_at', 'kern_doc_mail', ARRAY['$.anhaenge[*].datei']);
     `);
     const anhang = Buffer.from("Anhang zur Mail");
     const erwartet = createHash("sha256").update(anhang).digest("hex");
@@ -94,7 +95,54 @@ describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
       await tx`insert into seal_contents (content) select datei from anhaenge where mail_id = ${mail!.id} on conflict do nothing`;
       await festschreiben(tx);
     });
-    expect(JSON.parse((await db.dokument(mail!.id)).body).anhaenge).toEqual([expect.objectContaining({ datei: { seal_content: erwartet } })]);
+    expect(JSON.parse((await db.dokument(mail!.id)).body).anhaenge).toEqual([expect.objectContaining({ datei: erwartet })]);
     expect(await db.befundeZu("mails")).toEqual([]);
+    // Angriff: Der Inhalt der Kindzeile verschwindet an den Triggern vorbei aus der Ablage
+    await db.vorbei((tx) => tx`delete from seal_contents where sha256 = ${erwartet}`);
+    expect(await db.befundeZu("mails")).toEqual([{ art: "siegel", tabelle: "mails", zeile: mail!.id, befund: "Inhalt zum Dokument fehlt" }]);
+  });
+
+  // Ein Verweis ist, was das Format als Verweis nennt, nicht was so aussieht: Nutzdaten dürfen jede Form haben
+  it("versiegelt Nutzdaten, die wie ein Verweis aussehen, als das, was sie sind", async () => {
+    await sql.unsafe(`
+      CREATE TABLE formulare (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), antwort jsonb, pruefsumme text, datei bytea, locked_at timestamptz);
+      SELECT kern_seal_table('formulare', 'locked_at');
+    `);
+    const antwort = { seal_content: "abc", tief: [{ seal_content: verweis }], datei: "f".repeat(64) };
+    const id = await db.festgeschrieben("formulare", `'${JSON.stringify(antwort)}', '${"e".repeat(64)}', NULL`);
+    expect(JSON.parse((await db.dokument(id)).body)).toEqual({ id, antwort, pruefsumme: "e".repeat(64), datei: null, locked_at: "2026-03-02T10:00:00+00:00" });
+    expect(await db.befundeZu("formulare")).toEqual([]);
+  });
+
+  it("nimmt als Stellen mit Verweisen nur gültige Pfade und nur zu einer eigenen Dokumentfunktion", async () => {
+    await sql.unsafe(`
+      CREATE TABLE fotos (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bild bytea, locked_at timestamptz);
+      CREATE FUNCTION kern_doc_foto(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'bild', encode(sha256(t.bild), 'hex'), 'locked_at', t.locked_at) FROM fotos t WHERE t.id = $1; END;
+    `);
+    await expect(sql`select kern_seal_table('fotos', 'locked_at', 'kern_doc_foto', ARRAY['bild['])`).rejects.toThrow(/jsonpath/);
+    await expect(sql`select kern_seal_table('fotos', 'locked_at', NULL, ARRAY['$.bild'])`).rejects.toThrow(
+      /Der Standard nennt seine Verweise selbst; contents gehört zu einer eigenen Dokumentfunktion/,
+    );
+    expect(await sql`select 1 from seal_formats where table_name = 'fotos'`).toEqual([]);
+  });
+
+  it("Angriff: Ein Inhalt liegt nie unter einem fremden SHA-256; ein an den Triggern vorbei getauschter fehlt dem Dokument", async () => {
+    await sql.unsafe(`
+      CREATE TABLE vertraege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), datei bytea, locked_at timestamptz);
+      SELECT kern_seal_table('vertraege', 'locked_at');
+    `);
+    const original = Buffer.from("Vertrag, unterschrieben");
+    const sha = createHash("sha256").update(original).digest("hex");
+    const id = await db.festgeschrieben("vertraege", `'\\x${original.toString("hex")}'`);
+    await expect(sql`insert into seal_contents (sha256, content) values (${"0".repeat(64)}, ${original})`).rejects.toThrow(
+      /cannot insert a non-DEFAULT value into column "sha256"/,
+    );
+    await expect(db.vorbei((tx) => tx`update seal_contents set sha256 = ${"0".repeat(64)} where sha256 = ${sha}`)).rejects.toThrow(
+      /column "sha256" can only be updated to DEFAULT/,
+    );
+    await db.vorbei((tx) => tx`update seal_contents set content = ${Buffer.from("Vertrag, gefälscht")} where sha256 = ${sha}`);
+    expect(await sql`select count(*)::int as unter_altem_hash from seal_contents where sha256 = ${sha}`).toEqual([{ unter_altem_hash: 0 }]);
+    expect(await db.befundeZu("vertraege")).toEqual([{ art: "siegel", tabelle: "vertraege", zeile: id, befund: "Inhalt zum Dokument fehlt" }]);
   });
 });

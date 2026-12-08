@@ -74,6 +74,7 @@ function formate(): string {
     FULL JOIN (SELECT * FROM audit_log WHERE table_name = 'seal_formats' AND action = 'INSERT') a
       ON a.new_value ->> 'table_name' = f.table_name AND a.new_value ->> 'format' = f.format::text
    WHERE f.table_name IS NULL OR a.id IS NULL OR a.new_value ->> 'builder' IS DISTINCT FROM f.builder
+      OR a.new_value -> 'content_paths' IS DISTINCT FROM to_jsonb(f.content_paths)
    ORDER BY 2, 4
    LIMIT max_rows;
 
@@ -87,14 +88,14 @@ function formate(): string {
 
 /*
  * Je Art und Format: das Siegel gegen sein Dokument (ohne Blick auf die Tabellen; bei Format 0 mit den Inhalten wieder
- * eingesetzt), die Inhalte, auf die es verweist, dann die Tabellen gegen das Dokument.
+ * eingesetzt), die Inhalte, auf die es an den Stellen seines Formats verweist, dann die Tabellen gegen das Dokument.
  * Fehlt die Zeile oder ist ihre Festschreibung aufgehoben, steht nur das da; so behält ein Siegel aus dem Bestand, das
  * schon vor der Umstellung gebrochen war, denselben Befund. Mit dem neuesten Format je Art außerdem: festgeschriebene
- * Zeilen ohne Siegel und, beim Standard, Spalten, die nach dem Anlegen des Formats dazukamen.
+ * Zeilen ohne Siegel und Spalten der Tabelle, die das Dokument nicht nennt.
  */
 function siegelJeArt(p: string): string {
   return `  FOR k IN
-    SELECT f.table_name AS kind, f.format AS nr, f.builder, r.relation, r.locked_column,
+    SELECT f.table_name AS kind, f.format AS nr, f.builder, f.content_paths AS paths, r.relation, r.locked_column,
            f.format = max(f.format) OVER (PARTITION BY f.table_name) AS newest
       FROM seal_formats f
       LEFT JOIN ${p}_sealed_relations() r ON r.table_name = f.table_name
@@ -128,7 +129,7 @@ function siegelJeArt(p: string): string {
             AND encode(sha256(convert_to(%6$s, 'UTF8')), 'hex') IS DISTINCT FROM s.digest
          UNION ALL
          SELECT 'siegel', 'Inhalt zum Dokument fehlt' WHERE z.fest AND d.seal_id IS NOT NULL
-            AND EXISTS (SELECT 1 FROM ${p}_seal_refs(d.body) r WHERE NOT EXISTS (SELECT 1 FROM seal_contents c WHERE c.sha256 = r))
+            AND EXISTS (SELECT 1 FROM ${p}_seal_refs(d.body, %7$L::jsonpath[]) r WHERE NOT EXISTS (SELECT 1 FROM seal_contents c WHERE c.sha256 = r))
          UNION ALL
          SELECT 'abgleich', 'Tabellen weichen vom Dokument ab' WHERE z.fest AND d.seal_id IS NOT NULL
             AND NOT ${p}_seal_matches(d.body, ${p}_seal_build(%4$L, s.row_id), %5$s)
@@ -136,7 +137,8 @@ function siegelJeArt(p: string): string {
        WHERE s.table_name = %1$L AND s.format = %5$s
        ORDER BY s.id, x.art DESC, x.befund
        LIMIT $1
-    $q$, k.kind, k.relation, locked, k.builder, k.nr, CASE WHEN k.nr = 0 THEN '${p}_seal_hashed(d.body)' ELSE 'd.body' END) USING max_rows;
+    $q$, k.kind, k.relation, locked, k.builder, k.nr,
+      CASE WHEN k.nr = 0 THEN format('${p}_seal_hashed(d.body, %L::jsonpath[])', k.paths) ELSE 'd.body' END, k.paths) USING max_rows;
     CONTINUE WHEN NOT k.newest;
     RETURN QUERY EXECUTE format($q$
       SELECT 'siegel'::text, %1$L::text, t.id::text, NULL::bigint, 'Festgeschrieben, aber ohne Siegel'::text
@@ -146,19 +148,19 @@ function siegelJeArt(p: string): string {
        ORDER BY t.id
        LIMIT $1
     $q$, k.kind, k.relation, locked) USING max_rows;
-    -- Der Standard nennt jede Spalte; eine neue steht erst mit einem neuen Format im Dokument (<präfix>_seal_format).
-    -- Welche Spalten die Funktion liest, weiß der Katalog (pg_depend), weil sie mit BEGIN ATOMIC angelegt ist.
-    IF k.builder = ${p}_seal_builder_name(k.kind, k.nr) THEN
-      RETURN QUERY
-      SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint, format('Spalte %s steht nicht im Dokument', a.attname)
-        FROM pg_attribute a
-       WHERE a.attrelid = k.relation AND a.attnum > 0 AND NOT a.attisdropped
-         AND NOT EXISTS (
-           SELECT 1 FROM pg_depend d
-            WHERE d.classid = 'pg_proc'::regclass AND d.objid = to_regprocedure(format('%I(uuid)', k.builder))
-              AND d.refclassid = 'pg_class'::regclass AND d.refobjid = k.relation AND d.refobjsubid = a.attnum)
-       ORDER BY a.attnum;
-    END IF;
+    -- Die Sperre hält die ganze Zeile fest, also gehört jede Spalte der Tabelle ins Dokument; eine neue steht dort erst
+    -- mit einem neuen Format (<präfix>_seal_format). Welche Spalten die Funktion liest, weiß der Katalog (pg_depend),
+    -- weil sie mit BEGIN ATOMIC angelegt ist; die Zeile als Ganzes (to_jsonb(t)) zählt nicht, ihre Feldnamen folgten
+    -- dem Umbenennen. Ob eine gelesene Spalte auch im Ergebnis steht, weiß der Katalog nicht.
+    RETURN QUERY
+    SELECT 'siegel'::text, k.kind::text, NULL::text, NULL::bigint, format('Spalte %s steht nicht im Dokument', a.attname)
+      FROM pg_attribute a
+     WHERE a.attrelid = k.relation AND a.attnum > 0 AND NOT a.attisdropped
+       AND NOT EXISTS (
+         SELECT 1 FROM pg_depend d
+          WHERE d.classid = 'pg_proc'::regclass AND d.objid = to_regprocedure(format('%I(uuid)', k.builder))
+            AND d.refclassid = 'pg_class'::regclass AND d.refobjid = k.relation AND d.refobjsubid = a.attnum)
+     ORDER BY a.attnum;
   END LOOP;`;
 }
 

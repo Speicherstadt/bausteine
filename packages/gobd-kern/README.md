@@ -40,7 +40,7 @@ Danach meldet die Migration ihre Tabellen an:
 | `SELECT belegt_seal_table('eingaenge')` | jede Zeile ab dem Einfügen gesperrt und versiegelt |
 | `SELECT belegt_seal_table('rechnungen', 'locked_at', 'belegt_doc_rechnung')` | wie `belege`, mit eigener Dokumentfunktion, etwa für Kindzeilen |
 
-Eine Transaktion setzt ihren Akteur mit `select set_config('belegt.actor', $1, true)` (`akteurEinstellung("belegt")`). Änderungen mit Eintrag im Audit-Log gehen nur unter READ COMMITTED. Die Zeitpunkte von Eintrag und Siegel setzen die Trigger selbst mit `now()`, nicht die Standardwerte der Spalten; ein Projekt mit einer älteren Vorlage legt dafür `<präfix>_audit_chain()` mit einer neuen Migration neu an, `<präfix>_seal()` ersetzt die Umstellung unter „Bestand überführen“. `belegt_integrity_problems(100)` liefert alle Befunde zu Kette, Kopf, Siegeln und Abgleich. Versiegelte Tabellen brauchen eine Spalte `id` vom Typ `uuid`. Eine Anmeldung lässt sich nicht zurücknehmen. Die Vorlage braucht PostgreSQL ab 16.
+Eine Transaktion setzt ihren Akteur mit `select set_config('belegt.actor', $1, true)` (`akteurEinstellung("belegt")`). Änderungen mit Eintrag im Audit-Log gehen nur unter READ COMMITTED. Die Zeitpunkte von Eintrag und Siegel setzen die Trigger selbst mit `now()`, nicht die Standardwerte der Spalten; ein Projekt mit einer älteren Vorlage legt dafür `<präfix>_audit_chain()` mit einer neuen Migration neu an, `<präfix>_seal()` ersetzt die Umstellung unter „Bestand überführen“. `belegt_integrity_problems(100)` liefert alle Befunde zu Kette, Kopf, Siegeln und Abgleich. Versiegelte Tabellen brauchen eine Spalte `id` vom Typ `uuid` und einen Namen von höchstens 57 Bytes (ohne Spalte zum Festschreiben 60), sonst fielen ihre Trigger unter einem Namen zusammen. Eine Anmeldung lässt sich nicht zurücknehmen. Die Vorlage braucht PostgreSQL ab 16.
 
 Getrennte Rollen (die App darf Trigger nicht abschalten) richtet das Projekt selbst ein, wie Haben unter [Getrennte Datenbankrollen](https://haben.app/installation-konfiguration.html#getrennte-datenbankrollen).
 
@@ -49,9 +49,9 @@ Getrennte Rollen (die App darf Trigger nicht abschalten) richtet das Projekt sel
 Versiegelt wird nicht die Zeile, sondern ein **Dokument**: ein JSON-Text mit festen Feldnamen, den eine Dokumentfunktion beim Festschreiben aus den Tabellen baut. Er liegt nur anhängbar in `seal_documents`, und das Siegel (`seals.digest`) ist der SHA-256 über genau diesen Text. Das Siegel lässt sich so nachrechnen, ohne das heutige Schema zu kennen; eine Spalte oder Tabelle umzubenennen bricht es nicht. Eine **Art** heißt wie ihre Tabelle bei der Anmeldung und behält diesen Namen (`seals.table_name`), auch wenn die Tabelle später anders heißt.
 
 - **Format:** `seal_formats` zählt je Art die Formate ab 1 und nennt zu jedem die Dokumentfunktion; ein Siegel trägt das Format, mit dem es entstand (`seals.format`). Ein Feld, das neu geschützt sein soll, braucht ein neues Format, ältere Siegel behalten ihres.
-- **Standard:** Ohne eigene Funktion ist die Zeile das Dokument, jede Spalte ein Feld unter ihrem Namen beim Anlegen des Formats. Die Funktion `<präfix>_doc_<art>_<format>` legt der Kern mit `BEGIN ATOMIC` an: Sie folgt dem Umbenennen, die Feldnamen bleiben.
-- **Eigene Dokumentfunktion:** `<präfix>_…(uuid) RETURNS jsonb`, `NULL`, wenn es die Zeile nicht gibt. Sie ist verlustfrei: alles, was mit dem Festschreiben gesperrt ist, samt `id` und Kindzeilen in fester Reihenfolge, sodass sich die Zeilen aus dem Dokument aufbauen lassen. Die Kindzeilen sperrt die App selbst. Mit `BEGIN ATOMIC` angelegt, folgt auch sie dem Umbenennen, und Postgres lehnt es ab, eine Spalte, die sie liest, zu löschen oder im Typ zu wechseln; mit dem Rumpf als Text gilt beides nicht, und nach einem Umbenennen scheitert das Festschreiben.
-- **Binärdaten:** Ein `bytea` steht nicht im Dokument (als Hex wäre es doppelt so groß wie die Datei, und Postgres komprimiert das nicht), sondern einmal unter seinem SHA-256 in `seal_contents`, nur anhängbar; im Dokument steht der Verweis `{"seal_content": "<sha256>"}`, ein Feld heißt deshalb nicht selbst `seal_content`. Inhalte aus der Zeile selbst legt der Trigger ab. Inhalte aus Kindzeilen legt die App vor dem Festschreiben ab (`INSERT INTO seal_contents (content) … ON CONFLICT DO NOTHING`); fehlt einer, lehnt der Kern das Festschreiben ab.
+- **Standard:** Ohne eigene Funktion ist die Zeile das Dokument, jede Spalte ein Feld unter ihrem Namen beim Anlegen des Formats. Die Funktion `<präfix>_doc_<art>_<format>` legt der Kern mit `BEGIN ATOMIC` an: Sie folgt dem Umbenennen, die Feldnamen bleiben. Passt der Name nicht in die 63 Bytes von Postgres, steht statt der Art der Anfang ihres SHA-256; `seal_formats.builder` nennt ihn.
+- **Eigene Dokumentfunktion:** `<präfix>_…(uuid) RETURNS jsonb` mit `BEGIN ATOMIC`, `NULL`, wenn es die Zeile nicht gibt. Sie ist verlustfrei: alles, was mit dem Festschreiben gesperrt ist, samt `id` und Kindzeilen in fester Reihenfolge, sodass sich die Zeilen aus dem Dokument aufbauen lassen. Jede Spalte nennt sie einzeln (`t.betrag_cent`, nicht `to_jsonb(t)`), ihren Parameter liest sie als `$1`: Unter seinem Namen hätte eine gleichnamige Spalte Vorrang. Die Kindzeilen sperrt die App selbst. Durch `BEGIN ATOMIC` folgt auch sie dem Umbenennen, und Postgres lehnt es ab, eine Spalte, die sie liest, zu löschen oder im Typ zu wechseln; eine Funktion mit dem Rumpf als Text nimmt der Kern deshalb nicht an.
+- **Binärdaten:** Ein `bytea` steht nicht im Dokument (als Hex wäre es doppelt so groß wie die Datei, und Postgres komprimiert das nicht), sondern einmal unter seinem SHA-256 in `seal_contents`, nur anhängbar; im Dokument steht an seiner Stelle der SHA-256 (`encode(sha256(t.datei), 'hex')`). Welche Stellen Verweise sind, nennt das Format als JSON-Pfade (`seal_formats.content_paths`): beim Standard von selbst, bei einer eigenen Dokumentfunktion als viertes Argument, etwa `SELECT belegt_seal_table('mails', 'locked_at', 'belegt_doc_mail', ARRAY['$.anhaenge[*].datei'])`. Inhalte aus der Zeile selbst legt der Trigger ab. Inhalte aus Kindzeilen legt die App vor dem Festschreiben ab (`INSERT INTO seal_contents (content) … ON CONFLICT DO NOTHING`); fehlt einer, lehnt der Kern das Festschreiben ab.
 
 ### Abgleich
 
@@ -70,12 +70,12 @@ Wie das alte Schema auf das neue abgebildet wird, steht allein in den Dokumentfu
 
 ### Schema einer versiegelten Tabelle ändern
 
-Eine Migration an einer versiegelten Tabelle steht in einer Transaktion zwischen `SELECT belegt_migration_begin()` und `SELECT belegt_migration_check()`. Meldet die Prüfung danach einen Befund, den es vorher nicht gab, bricht sie ab; ein Befund, den es schon gab, hält sie nicht auf. Die Tabelle gilt für Dokumentfunktionen mit `BEGIN ATOMIC`.
+Eine Migration an einer versiegelten Tabelle steht in einer Transaktion zwischen `SELECT belegt_migration_begin()` und `SELECT belegt_migration_check()`. Meldet die Prüfung danach einen Befund, den es vorher nicht gab, bricht sie ab; ein Befund, den es schon gab, hält sie nicht auf.
 
 | Änderung | Was die Migration dazu tut |
 | --- | --- |
 | Tabelle oder Spalte umbenennen, auch die Spalte zum Festschreiben | nichts |
-| Neue Spalte | `SELECT belegt_seal_format('belege')`, bei eigener Funktion `SELECT belegt_seal_format('rechnungen', 'belegt_doc_rechnung_2')`; beim Standard meldet die Prüfung bis dahin „Spalte … steht nicht im Dokument“, bei eigener Funktion nichts. Ältere Siegel decken die Spalte nicht ab, deshalb kein Standardwert, der an festgeschriebenen Zeilen etwas einträgt |
+| Neue Spalte | `SELECT belegt_seal_format('belege')`, bei eigener Funktion `SELECT belegt_seal_format('rechnungen', 'belegt_doc_rechnung_2')`; bis dahin meldet die Prüfung „Spalte … steht nicht im Dokument“, für die versiegelte Tabelle, nicht für Kindtabellen. Ältere Siegel decken die Spalte nicht ab, deshalb kein Standardwert, der an festgeschriebenen Zeilen etwas einträgt |
 | Typ wechseln, Spalte in eine andere Tabelle verlegen | Postgres lehnt das ab, solange eine Dokumentfunktion die Spalte liest. Die Migration löscht die Funktion, ändert das Schema und legt die Funktion unter demselben Namen neu an, sodass sie für die alten Zeilen dasselbe Dokument liefert; ein neues Format deckt für neue Siegel den neuen Typ ab |
 
 ```sql
@@ -84,7 +84,7 @@ DROP FUNCTION belegt_doc_spesen_1(uuid);
 ALTER TABLE spesen ALTER COLUMN tag TYPE timestamp;
 CREATE FUNCTION belegt_doc_spesen_1(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
 BEGIN ATOMIC
-  SELECT jsonb_build_object('id', t.id, 'tag', t.tag::date, 'locked_at', t.locked_at) FROM spesen t WHERE t.id = rid;
+  SELECT jsonb_build_object('id', t.id, 'tag', t.tag::date, 'locked_at', t.locked_at) FROM spesen t WHERE t.id = $1;
 END;
 SELECT belegt_seal_format('spesen'); -- neue Siegel mit dem Zeitpunkt statt des Tags
 SELECT belegt_migration_check();
@@ -100,9 +100,9 @@ import { umstellungSql } from "@speicherstadt/gobd-kern/sql";
 const sql = umstellungSql({ praefix: "belegt" });
 ```
 
-Kein Siegel wird neu ausgestellt. Zu jedem alten Siegel liegt danach der Text, über den sein Hash ging, als Format 0 in `seal_documents`; Binärdaten stehen auch dort als Verweis, zum Nachrechnen setzt die Prüfung sie wieder ein. Der Abgleich vergleicht die Tabellen mit diesem Text, über eine Dokumentfunktion je Art, die wie oben dem Umbenennen folgt. War ein Siegel schon gebrochen, ist sein Text der Stand bei der Umstellung, er gilt nie als Wahrheit, und der Befund bleibt derselbe. Neue Siegel bekommen Format 1.
+Kein Siegel wird neu ausgestellt. Zu jedem alten Siegel liegt danach der Text, über den sein Hash ging, als Format 0 in `seal_documents`; Binärdaten stehen auch dort als Verweis, zum Nachrechnen setzt die Prüfung sie wieder ein; die Umstellung legt dafür jede versiegelte Binärdatei ein zweites Mal ab, in `seal_contents`. Der Abgleich vergleicht die Tabellen mit diesem Text, über eine Dokumentfunktion je Art, die wie oben dem Umbenennen folgt. War ein Siegel schon gebrochen, ist sein Text der Stand bei der Umstellung, er gilt nie als Wahrheit, und der Befund bleibt derselbe. Neue Siegel bekommen Format 1.
 
-Die Umstellung läuft unter der Sperre für Migrationen und steht mit einem Hinweis im Audit-Log. Sie bricht ab, wenn die Anmeldung einer Tabelle in `sealed_tables` nicht zum Audit-Log passt; das ist vorher zu klären. `sealed_tables` liest danach niemand mehr, `seals.columns` bleibt für die alten Siegel. Mit getrennten Rollen braucht die Rolle der App `SELECT` und `INSERT` auf `seal_documents` und `seal_contents` und `SELECT` auf `seal_formats` und `seals` (dort genügte zum Festschreiben bisher `INSERT`), sonst scheitern Festschreiben oder Prüfung.
+Die Umstellung läuft in einer Transaktion unter der Sperre für Migrationen und steht mit einem Hinweis im Audit-Log. Sie bricht ab, wenn die Anmeldung einer Tabelle in `sealed_tables` nicht zum Audit-Log passt; das ist vorher zu klären. `sealed_tables` liest danach niemand mehr, `seals.columns` bleibt für die alten Siegel. Mit getrennten Rollen braucht die Rolle der App `SELECT` und `INSERT` auf `seal_documents` und `seal_contents` und `SELECT` auf `seal_formats` und `seals` (dort genügte zum Festschreiben bisher `INSERT`), sonst scheitern Festschreiben oder Prüfung.
 
 Haben verwendet die Vorlage nicht, sondern eigene Migrationen, und übernimmt das dort ([haben#2780](https://github.com/Speicherstadt/haben/issues/2780)).
 

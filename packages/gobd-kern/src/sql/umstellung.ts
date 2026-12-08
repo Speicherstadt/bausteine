@@ -3,7 +3,7 @@
  * im Hash), auf Dokumente mit Formatversion (siegel.ts). Als eine neue Migration des Projekts, in einer Transaktion.
  *
  * Kein Siegel wird neu ausgestellt. Je altem Siegel legt die Umstellung den Text ab, über den sein Hash ging, als
- * Format 0; Binärdaten (bytea) daraus liegen einmal unter ihrem SHA-256 in seal_contents, im Text steht der Verweis. Die
+ * Format 0; Binärdaten (bytea) daraus liegen einmal unter ihrem SHA-256 in seal_contents, im Text steht der SHA-256. Die
  * Prüfung rechnet ein altes Siegel danach aus diesem Text nach, und der Abgleich vergleicht die Tabellen mit ihm, über
  * eine Dokumentfunktion je Art, die das alte Schema auf das heutige abbildet. War ein Siegel schon gebrochen, ist sein
  * Text der Stand bei der Umstellung; er passt nicht zum Siegel, und der Befund bleibt derselbe. Neue Siegel bekommen
@@ -68,14 +68,14 @@ BEGIN
   END IF;
   FOR st IN SELECT * FROM sealed_tables ORDER BY table_name LOOP
     SELECT g.tgrelid::regclass INTO rel FROM pg_trigger g
-     WHERE g.tgfoid = to_regproc('${p}_seal') AND NOT g.tgisinternal AND g.tgname = left(st.table_name || '_seal', 63);
+     WHERE g.tgfoid = to_regproc('${p}_seal') AND NOT g.tgisinternal AND g.tgname = (st.table_name || '_seal')::name;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Zur versiegelten Tabelle % fehlt der Siegel-Trigger', st.table_name USING ERRCODE = 'check_violation';
     END IF;
     PERFORM ${p}_seal_triggers(rel, st.table_name, st.locked_column);
     fn := ${p}_seal_builder_name(st.table_name, 0);
     EXECUTE ${p}_seal_builder_sql(fn, rel, st.table_name);
-    INSERT INTO seal_formats (table_name, format, builder) VALUES (st.table_name, 0, fn);
+    INSERT INTO seal_formats (table_name, format, builder, content_paths) VALUES (st.table_name, 0, fn, ${p}_seal_paths(rel, st.table_name));
     FOR feld IN SELECT a.attname FROM pg_attribute a
                  WHERE a.attrelid = rel AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'bytea'::regtype LOOP
       EXECUTE format($q$

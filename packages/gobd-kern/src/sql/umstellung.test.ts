@@ -54,6 +54,8 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     const geloescht = await beleg("RE-4", 4000);
     const offen = await beleg("RE-5", 5000);
     const spalten = await beleg("RE-6", 6000);
+    // Nutzdaten, die wie ein Verweis auf einen Inhalt aussehen
+    const wieVerweis = await beleg("RE-8", 8000, `NULL, NULL, NULL, NULL, NULL, NULL, NULL, '{"seal_content": "abc"}', NULL, NULL, NULL`);
     // Eine Spalte, die ältere Siegel nicht abdecken
     await sql`alter table belege add column notiz text`;
     const spaeter = await beleg("RE-7", 7000, `${LEER}, NULL, NULL, 'mit Notiz'`);
@@ -83,7 +85,7 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     expect(sortiert(await db.befunde())).toEqual(befundeDavor);
     expect(await sql`select id, table_name, row_id, columns, digest, created_at from seals order by id`).toEqual(siegelDavor);
     expect(await sql`select format, count(*)::int as anzahl from seals s join seal_documents d on d.seal_id = s.id group by format`).toEqual([
-      { format: 0, anzahl: 8 },
+      { format: 0, anzahl: 9 },
     ]);
 
     // Der Text eines heilen Siegels: die Zeile unter dem Namen der Tabelle, die Datei nur als Verweis
@@ -100,15 +102,16 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     expect(JSON.parse((await db.dokument(spaeter)).body).belege).toMatchObject({ notiz: "mit Notiz" });
     expect(d.body).not.toContain(hex);
     expect(await sql`select content from seal_contents`).toEqual([{ content: datei }]);
+    expect(JSON.parse((await db.dokument(wieVerweis)).body).belege.merkmale).toEqual({ seal_content: "abc" });
     // Ohne die Funktionen des Kerns nachgerechnet: Verweis im Text durch den Inhalt ersetzt, dann SHA-256
     const nachgerechnet = await sql`
-      select s.row_id, encode(sha256(convert_to(replace(d.body, format('{"seal_content": "%s"}', c.sha256), to_jsonb(c.content)::text), 'UTF8')), 'hex') = s.digest as stimmt
+      select s.row_id, encode(sha256(convert_to(replace(d.body, format('"datei": "%s"', c.sha256), format('"datei": %s', to_jsonb(c.content))), 'UTF8')), 'hex') = s.digest as stimmt
         from seals s join seal_documents d on d.seal_id = s.id cross join seal_contents c where s.row_id in ${sql([heil, kopie])}`;
     expect(nachgerechnet.map((n) => n.stimmt)).toEqual([true, true]);
     const [ohneDatei] = await sql`
       select count(*)::int as anzahl from seals s join seal_documents d on d.seal_id = s.id
        where encode(sha256(convert_to(d.body, 'UTF8')), 'hex') = s.digest`;
-    expect(ohneDatei!.anzahl).toBe(8 - 2 - 4); // ohne die zwei mit Datei und die vier, die vorher schon gebrochen waren
+    expect(ohneDatei!.anzahl).toBe(9 - 2 - 4); // ohne die zwei mit Datei und die vier, die vorher schon gebrochen waren
 
     // Ein gebrochenes Siegel trägt den Stand bei der Umstellung, eine fehlende Zeile das leere Dokument
     expect(JSON.parse((await db.dokument(geaendert)).body).belege.betrag_cent).toBe(1);
@@ -116,13 +119,13 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     expect(JSON.parse((await db.dokument(zeile!.id)).body)).toEqual({ protokoll: { id: zeile!.id, text: "fest ab dem Einfügen" } });
 
     const [hinweis] = await sql`select actor, table_name, action, new_value from audit_log order by seq desc limit 1`;
-    expect(hinweis).toMatchObject({ actor: "system:migration", table_name: "seal_documents", action: "INSERT", new_value: { anzahl: 8 } });
+    expect(hinweis).toMatchObject({ actor: "system:migration", table_name: "seal_documents", action: "INSERT", new_value: { anzahl: 9 } });
     expect(hinweis!.new_value.hinweis).toMatch(/Kein Siegel wurde neu ausgestellt/);
-    expect(await sql`select table_name, format, builder from seal_formats order by 1, 2`).toEqual([
-      { table_name: "belege", format: 0, builder: "kern_doc_belege_0" },
-      { table_name: "belege", format: 1, builder: "kern_doc_belege_1" },
-      { table_name: "protokoll", format: 0, builder: "kern_doc_protokoll_0" },
-      { table_name: "protokoll", format: 1, builder: "kern_doc_protokoll_1" },
+    expect(await sql`select table_name, format, builder, content_paths from seal_formats order by 1, 2`).toEqual([
+      { table_name: "belege", format: 0, builder: "kern_doc_belege_0", content_paths: ['$."belege"."datei"'] },
+      { table_name: "belege", format: 1, builder: "kern_doc_belege_1", content_paths: ['$."datei"'] },
+      { table_name: "protokoll", format: 0, builder: "kern_doc_protokoll_0", content_paths: [] },
+      { table_name: "protokoll", format: 1, builder: "kern_doc_protokoll_1", content_paths: [] },
     ]);
     expect(await sql`select to_regproc('kern_seal_digest') as digest, to_regproc('kern_columns') as columns`).toEqual([{ digest: null, columns: null }]);
   });
@@ -169,6 +172,33 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     ]);
     await db.vorbei((tx) => tx`update eingangsbelege set brutto_cent = 11900, scan = ${Buffer.from("untergeschoben")} where id = ${alt}`);
     expect(sortiert(await db.befundeZu("belege"))).toEqual([`abgleich belege ${alt}: Tabellen weichen vom Dokument ab`]);
+  });
+
+  // 0.3 versiegelte jede Tabelle, deren Trigger-Namen sich nach dem Kürzen auf 63 Bytes noch unterscheiden
+  it("stellt auch einen Bestand um, dessen Tabellenname für den üblichen Namen der Dokumentfunktion zu lang ist", async () => {
+    await bestand();
+    const lang = `kassenbuch_${"x".repeat(43)}`; // 54 Bytes
+    await sql.unsafe(`
+      CREATE TABLE ${lang} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('${lang}', 'locked_at');
+    `);
+    const alt = await db.festgeschrieben(lang, "100");
+    await umstellen();
+    const neu = await db.festgeschrieben(lang, "200");
+    expect(await db.dokument(alt)).toMatchObject({ table_name: lang, format: 0 });
+    expect(await db.dokument(neu)).toMatchObject({ table_name: lang, format: 1 });
+    const formate =
+      await sql`select format, builder, to_regprocedure(format('%I(uuid)', builder)) is not null as da from seal_formats where table_name = ${lang} order by 1`;
+    expect(formate.map((f) => [f.format, Buffer.byteLength(f.builder) <= 63, f.da])).toEqual([
+      [0, true, true],
+      [1, true, true],
+    ]);
+    expect(new Set(formate.map((f) => f.builder)).size).toBe(2);
+    expect(await db.befunde()).toEqual([]);
+    await db.vorbei((tx) => tx.unsafe(`update ${lang} set betrag_cent = 1`));
+    expect(sortiert(await db.befunde())).toEqual(
+      [`abgleich ${lang} ${alt}: Tabellen weichen vom Dokument ab`, `abgleich ${lang} ${neu}: Tabellen weichen vom Dokument ab`].sort(),
+    );
   });
 
   it("bricht ab und ändert nichts, wenn die Anmeldung einer Tabelle nicht zum Audit-Log passt oder ihr Siegel-Trigger fehlt", async () => {

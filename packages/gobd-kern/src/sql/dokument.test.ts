@@ -54,7 +54,7 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
                  SELECT jsonb_agg(jsonb_build_object('id', p.id, 'rechnung_id', p.rechnung_id, 'nr', p.nr, 'text', p.text,
                           'betrag_cent', p.betrag_cent, 'satz', p.satz) ORDER BY p.nr)
                    FROM positionen p WHERE p.rechnung_id = r.id), '[]'::jsonb))
-          FROM rechnungen r WHERE r.id = rid;
+          FROM rechnungen r WHERE r.id = $1;
       END;
       SELECT kern_seal_table('rechnungen', 'locked_at', 'kern_doc_rechnung');
     `);
@@ -198,19 +198,46 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(await befundeZu("mahnungen")).toEqual([{ art: "siegel", tabelle: "mahnungen", zeile: null, befund: "Spalte notiz steht nicht im Dokument" }]);
   });
 
-  it("nimmt als eigene Dokumentfunktion nur eine mit Präfix, uuid und jsonb", async () => {
+  // Nur eine Funktion mit BEGIN ATOMIC hängt an ihren Spalten: Sie folgt dem Umbenennen, und der Katalog weiß, was sie liest.
+  // Eine mit Text als Rumpf bräche nach dem Umbenennen einer Spalte die ganze Prüfung ab.
+  it("nimmt als eigene Dokumentfunktion nur eine mit Präfix, uuid, jsonb und BEGIN ATOMIC", async () => {
+    const felder = "jsonb_build_object('id', t.id, 'titel', t.titel, 'locked_at', t.locked_at)";
     await sql.unsafe(`
       CREATE TABLE angebote (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), titel text, locked_at timestamptz);
-      CREATE FUNCTION fremd_doc(rid uuid) RETURNS jsonb LANGUAGE sql STABLE AS 'SELECT to_jsonb(t) FROM angebote t WHERE t.id = rid';
-      CREATE FUNCTION kern_doc_text(rid uuid) RETURNS text LANGUAGE sql STABLE AS 'SELECT t.titel FROM angebote t WHERE t.id = rid';
-      CREATE FUNCTION kern_doc_zahl(nr integer) RETURNS jsonb LANGUAGE sql STABLE AS 'SELECT to_jsonb(nr)';
+      CREATE FUNCTION fremd_doc(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC SELECT ${felder} FROM angebote t WHERE t.id = $1; END;
+      CREATE FUNCTION kern_doc_text(rid uuid) RETURNS text LANGUAGE sql STABLE BEGIN ATOMIC SELECT t.titel FROM angebote t WHERE t.id = $1; END;
+      CREATE FUNCTION kern_doc_zahl(nr integer) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC SELECT to_jsonb($1); END;
+      CREATE FUNCTION kern_doc_lose(rid uuid) RETURNS jsonb LANGUAGE sql STABLE AS 'SELECT ${felder.replaceAll("'", "''")} FROM angebote t WHERE t.id = $1';
+      CREATE FUNCTION kern_doc_plpgsql(rid uuid) RETURNS jsonb LANGUAGE plpgsql STABLE AS
+        'BEGIN RETURN (SELECT ${felder.replaceAll("'", "''")} FROM angebote t WHERE t.id = rid); END';
     `);
-    for (const funktion of ["fremd_doc", "kern_doc_text", "kern_doc_zahl", "kern_doc_gibt_es_nicht"]) {
-      await expect(sql`select kern_seal_table('angebote', 'locked_at', ${funktion})`).rejects.toThrow(
-        /muss mit kern_ beginnen, eine uuid nehmen und jsonb liefern/,
+    for (const funktion of ["fremd_doc", "kern_doc_text", "kern_doc_zahl", "kern_doc_gibt_es_nicht", "kern_doc_lose", "kern_doc_plpgsql"]) {
+      await expect(sql`select kern_seal_table('angebote', 'locked_at', ${funktion})`, funktion).rejects.toThrow(
+        /muss mit kern_ beginnen, eine uuid nehmen, jsonb liefern und mit BEGIN ATOMIC angelegt sein/,
       );
     }
     expect(await sql`select 1 from seal_formats where table_name = 'angebote'`).toEqual([]);
+  });
+
+  // Die Sperre hält die ganze Zeile fest; was das Dokument auslässt, ließe sich an ihr vorbei unbemerkt ändern
+  it("meldet eine Spalte der versiegelten Tabelle, die eine eigene Dokumentfunktion auslässt oder nur über die ganze Zeile liest", async () => {
+    await sql.unsafe(`
+      CREATE TABLE kassenbons (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, notiz text, locked_at timestamptz);
+      CREATE FUNCTION kern_doc_kassenbon_1(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'betrag_cent', t.betrag_cent, 'locked_at', t.locked_at) FROM kassenbons t WHERE t.id = $1; END;
+      CREATE FUNCTION kern_doc_kassenbon_2(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT to_jsonb(t) FROM kassenbons t WHERE t.id = $1; END;
+      CREATE FUNCTION kern_doc_kassenbon_3(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'betrag_cent', t.betrag_cent, 'notiz', t.notiz, 'locked_at', t.locked_at) FROM kassenbons t WHERE t.id = $1; END;
+      SELECT kern_seal_table('kassenbons', 'locked_at', 'kern_doc_kassenbon_1');
+    `);
+    const spalten = async () => (await befundeZu("kassenbons")).map((b) => b.befund);
+    expect(await spalten()).toEqual(["Spalte notiz steht nicht im Dokument"]);
+    // id liest die Funktion in ihrer Bedingung; mehr als „liest die Spalte“ weiß der Katalog nicht
+    await sql`select kern_seal_format('kassenbons', 'kern_doc_kassenbon_2')`;
+    expect(await spalten()).toEqual(["betrag_cent", "notiz", "locked_at"].map((spalte) => `Spalte ${spalte} steht nicht im Dokument`));
+    await sql`select kern_seal_format('kassenbons', 'kern_doc_kassenbon_3')`;
+    expect(await spalten()).toEqual([]);
   });
 
   it("Angriff: meldet eine an den Triggern vorbei ausgetauschte Dokumentfunktion, auch wenn sie den Abgleich blind macht", async () => {
@@ -226,8 +253,9 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
       await tx`update seal_formats set builder = 'kern_doc_blind' where table_name = 'gutschriften'`;
       await tx`update gutschriften set betrag_cent = 1 where id = ${id}`;
     });
-    expect(await befundeZu("gutschriften")).toEqual([
-      { art: "siegel", tabelle: "gutschriften", zeile: null, befund: "Format weicht vom Eintrag im Audit-Log ab" },
+    expect((await befundeZu("gutschriften")).map((b) => b.befund)).toEqual([
+      "Format weicht vom Eintrag im Audit-Log ab",
+      ...["id", "betrag_cent", "locked_at"].map((spalte) => `Spalte ${spalte} steht nicht im Dokument`),
     ]);
 
     await db.vorbei((tx) => tx`update seal_formats set builder = 'kern_doc_fehlt' where table_name = 'gutschriften'`);
@@ -243,20 +271,20 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
       SELECT kern_seal_table('abschluesse', 'locked_at');
       -- lässt die Summe aus
       CREATE FUNCTION kern_doc_ohne_summe(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
-      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'locked_at', t.locked_at) FROM abschluesse t WHERE t.id = rid; END;
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'locked_at', t.locked_at) FROM abschluesse t WHERE t.id = $1; END;
     `);
     await db.vorbei((tx) => tx`insert into seal_formats (table_name, format, builder) values ('abschluesse', 2, 'kern_doc_ohne_summe')`);
     const id = await festgeschrieben("abschluesse", "123400");
     expect(await dokument(id)).toMatchObject({ format: 2 });
     await db.vorbei((tx) => tx`update abschluesse set summe_cent = 1 where id = ${id}`);
-    expect(await befundeZu("abschluesse")).toEqual([{ art: "siegel", tabelle: "abschluesse", zeile: null, befund: "Format fehlt im Audit-Log" }]);
+    expect((await befundeZu("abschluesse")).map((b) => b.befund)).toEqual(["Format fehlt im Audit-Log", "Spalte summe_cent steht nicht im Dokument"]);
   });
 
   it("Angriff: meldet ein Siegel, das an den Triggern vorbei auf ein Format umgestellt wurde, das einen Wert nicht abdeckt", async () => {
     // Zwei Formate, die für eine Zeile ohne Notiz dasselbe Dokument liefern; erst das zweite deckt die Notiz ab
     const funktion = (name: string, felder: string) => `
       CREATE FUNCTION ${name}(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
-      BEGIN ATOMIC SELECT jsonb_strip_nulls(jsonb_build_object('id', t.id, 'wert_cent', t.wert_cent, 'locked_at', t.locked_at${felder})) FROM vertraege t WHERE t.id = rid; END;`;
+      BEGIN ATOMIC SELECT jsonb_strip_nulls(jsonb_build_object('id', t.id, 'wert_cent', t.wert_cent, 'locked_at', t.locked_at${felder})) FROM vertraege t WHERE t.id = $1; END;`;
     await sql.unsafe(`
       CREATE TABLE vertraege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), wert_cent bigint NOT NULL, notiz text, locked_at timestamptz);
       ${funktion("kern_doc_vertrag_1", "")}
@@ -333,5 +361,39 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     const id = await festgeschrieben(tabelle, `'${rid}', 4200`);
     expect(JSON.parse((await dokument(id)).body)).toEqual({ id, rid, betrag_cent: 4200, locked_at: "2026-03-02T10:00:00+00:00" });
     expect(await befundeZu(tabelle)).toEqual([]);
+  });
+
+  // Postgres kürzt Namen auf 63 Bytes
+  it("legt den Standard auch für eine Tabelle an, deren Name für den üblichen Namen der Dokumentfunktion zu lang ist", async () => {
+    const lang = `journal_${"x".repeat(52)}`; // 60 Bytes
+    await sql.unsafe(`CREATE TABLE ${lang} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), text text NOT NULL); SELECT kern_seal_table('${lang}');`);
+    await sql.unsafe(`ALTER TABLE ${lang} ADD COLUMN betrag_cent bigint; SELECT kern_seal_format('${lang}');`);
+    const [zeile] = await db.mitAkteur("anna", (tx) => tx.unsafe(`insert into ${lang} (text, betrag_cent) values ('fest', 5) returning id`));
+    expect(JSON.parse((await dokument(zeile!.id)).body)).toEqual({ id: zeile!.id, text: "fest", betrag_cent: 5 });
+    const formate =
+      await sql`select format, builder, to_regprocedure(format('%I(uuid)', builder)) is not null as da from seal_formats where table_name = ${lang} order by 1`;
+    expect(formate.map((f) => [f.format, Buffer.byteLength(f.builder) <= 63, f.da])).toEqual([
+      [1, true, true],
+      [2, true, true],
+    ]);
+    expect(formate[0]!.builder).not.toBe(formate[1]!.builder);
+    expect(await befundeZu(lang)).toEqual([]);
+  });
+
+  // Mit CREATE OR REPLACE ersetzte der Trigger für das Einfügen sonst still den für das Festschreiben: Zeilen blieben ohne Siegel
+  it("Angriff: lehnt eine Art ab, deren Trigger Postgres auf denselben Namen kürzt", async () => {
+    const lang = `kasse_${"y".repeat(52)}`; // 58 Bytes: <art>_seal hat 63, <art>_seal_insert wird darauf gekürzt
+    await sql.unsafe(`
+      CREATE TABLE ${lang} (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      CREATE FUNCTION kern_doc_kasse(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'betrag_cent', t.betrag_cent, 'locked_at', t.locked_at) FROM ${lang} t WHERE t.id = $1; END;
+    `);
+    for (const funktion of [null, "kern_doc_kasse"]) {
+      await expect(sql`select kern_seal_table(${lang}::regclass, 'locked_at', ${funktion})`).rejects.toThrow(
+        /ist zu lang: Ihre Trigger bekämen denselben Namen/,
+      );
+    }
+    expect(await sql`select 1 from seal_formats where table_name = ${lang}`).toEqual([]);
+    expect(await sql`select tgname from pg_trigger where tgrelid = ${lang}::regclass and not tgisinternal`).toEqual([]);
   });
 });
