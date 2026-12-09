@@ -14,6 +14,8 @@ export type Befund =
   | { art: "trigger-aus"; tabelle: string; trigger: string; zustand: "D" | "R" }
   /** zusätzlicher Trigger auf audit_log oder audit_chain */
   | { art: "trigger-am-audit-log"; tabelle: string; trigger: string }
+  /** zusätzlicher Trigger auf seals, seal_formats, seal_documents oder seal_contents */
+  | { art: "trigger-an-siegeln"; tabelle: string; trigger: string }
   /** `tabelle` ist die Tabelle des ersten Triggers, der die Funktion aufruft, oder null */
   | { art: "funktion-fehlt" | "funktion-veraendert"; tabelle: string | null; funktion: string }
   | { art: "standardwert-fehlt" | "standardwert-veraendert" | "standardwert-zusaetzlich"; tabelle: string; spalte: string }
@@ -39,7 +41,7 @@ const nachName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * Vergleicht eine Momentaufnahme mit dem ausgelieferten Sollbestand. Der Sollbestand stammt aus frischen Migrationen,
- * niemals aus der geprüften Instanz. Befunde in fester Reihenfolge: Vorgaben, Trigger (auch zusätzliche auf dem Audit-Log),
+ * niemals aus der geprüften Instanz. Befunde in fester Reihenfolge: Vorgaben, Trigger (auch zusätzliche auf Audit-Log und Siegeln),
  * Funktionen, Standardwerte, Zeilensicherheit, Regeln, fremde Objekte, eingebaute Funktionen.
  */
 export function vergleiche(soll: Sollbestand, ist: Momentaufnahme, schema: string): { befunde: Befund[]; hinweise: Hinweis[] } {
@@ -62,13 +64,20 @@ export function vergleiche(soll: Sollbestand, ist: Momentaufnahme, schema: strin
     triggers.delete(schluessel(trigger));
   }
   // Eigene Betreibertrigger gehören nicht zum Sollbestand und beweisen keine beschädigte Sperre, auch wenn sie aus sind;
-  // auf dem Audit-Log aber schon: Ein BEFORE-Trigger, der vor dem der Kette feuert, kann einen Eintrag verwerfen (RETURN NULL)
-  // oder vor dem Hashen ändern, und die Kette bleibt in sich stimmig. Die Tabellen heißen fest so (sql/vorlage.ts). Gelesen
-  // sind nur Trigger des Schemas; verglichen wird ohne den Schemanamen, der mit %I in Anführungszeichen stehen kann.
+  // auf Audit-Log und Siegeln aber schon: Ein BEFORE-Trigger, der vor dem der Kette feuert, kann einen Eintrag verwerfen
+  // (RETURN NULL) oder vor dem Hashen ändern, und die Kette bleibt in sich stimmig; auf den Siegeln ebenso ein Siegel, sein
+  // Dokument, einen Inhalt oder ein Format. Die Tabellen heißen fest so (sql/vorlage.ts, sql/siegel.ts). Gelesen sind nur
+  // Trigger des Schemas; verglichen wird ohne den Schemanamen, der mit %I in Anführungszeichen stehen kann.
   // https://www.postgresql.org/docs/18/trigger-definition.html
   const zusaetzlich = [...triggers.values()];
-  const amAuditLog = (trigger: (typeof zusaetzlich)[number]) => trigger.table.endsWith(".audit_log") || trigger.table.endsWith(".audit_chain");
-  for (const trigger of zusaetzlich.filter(amAuditLog)) befunde.push({ art: "trigger-am-audit-log", tabelle: trigger.table, trigger: trigger.name });
+  const auf = (namen: string[]) => (trigger: (typeof zusaetzlich)[number]) => namen.some((name) => trigger.table.endsWith(`.${name}`));
+  const amAuditLog = auf(["audit_log", "audit_chain"]);
+  const anSiegeln = auf(["seals", "seal_formats", "seal_documents", "seal_contents"]);
+  for (const trigger of zusaetzlich) {
+    const ort = { tabelle: trigger.table, trigger: trigger.name };
+    if (amAuditLog(trigger)) befunde.push({ art: "trigger-am-audit-log", ...ort });
+    else if (anSiegeln(trigger)) befunde.push({ art: "trigger-an-siegeln", ...ort });
+  }
   for (const fn of soll.functions) {
     const gefunden = funktionen.get(fn.name);
     const tabelle = soll.triggers.find((trigger) => trigger.function === fn.name)?.table ?? null;
@@ -88,7 +97,9 @@ export function vergleiche(soll: Sollbestand, ist: Momentaufnahme, schema: strin
   });
   const eingebaute = eingebauteBefunde(soll.builtins, ist.bestand.builtins);
   befunde.push(...fremde.befunde, ...eingebaute.befunde);
-  for (const trigger of zusaetzlich) if (!amAuditLog(trigger)) hinweise.push({ art: "trigger-zusaetzlich", tabelle: trigger.table, trigger: trigger.name });
+  for (const trigger of zusaetzlich) {
+    if (!amAuditLog(trigger) && !anSiegeln(trigger)) hinweise.push({ art: "trigger-zusaetzlich", tabelle: trigger.table, trigger: trigger.name });
+  }
   hinweise.push(...fremde.hinweise, ...eingebaute.hinweise);
   return { befunde, hinweise };
 }
