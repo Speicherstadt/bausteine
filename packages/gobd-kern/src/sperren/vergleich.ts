@@ -18,6 +18,8 @@ export type Befund =
   | { art: "trigger-an-siegeln"; tabelle: string; trigger: string }
   /** `tabelle` ist die Tabelle des ersten Triggers, der die Funktion aufruft, oder null */
   | { art: "funktion-fehlt" | "funktion-veraendert"; tabelle: string | null; funktion: string }
+  /** Trigger-Funktion mit den Rechten ihres Eigentümers, die `rolle` ausführen darf (PUBLIC: jede) */
+  | { art: "funktion-ausfuehrbar"; funktion: string; rolle: string }
   | { art: "standardwert-fehlt" | "standardwert-veraendert" | "standardwert-zusaetzlich"; tabelle: string; spalte: string }
   | { art: "zeilensicherheit-eingeschaltet" | "zeilensicherheit-erzwungen"; tabelle: string }
   | { art: "policy"; tabelle: string; policy: string }
@@ -42,7 +44,7 @@ const nachName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * Vergleicht eine Momentaufnahme mit dem ausgelieferten Sollbestand. Der Sollbestand stammt aus frischen Migrationen,
  * niemals aus der geprüften Instanz. Befunde in fester Reihenfolge: Vorgaben, Trigger (auch zusätzliche auf Audit-Log und Siegeln),
- * Funktionen, Standardwerte, Zeilensicherheit, Regeln, fremde Objekte, eingebaute Funktionen.
+ * Funktionen und ihre Rechte, Standardwerte, Zeilensicherheit, Regeln, fremde Objekte, eingebaute Funktionen.
  */
 export function vergleiche(soll: Sollbestand, ist: Momentaufnahme, schema: string): { befunde: Befund[]; hinweise: Hinweis[] } {
   const befunde: Befund[] = ist.replica.map((vorgabe) => ({ art: "replica", vorgabe }));
@@ -69,14 +71,14 @@ export function vergleiche(soll: Sollbestand, ist: Momentaufnahme, schema: strin
   // Dokument, einen Inhalt oder ein Format. Die Tabellen heißen fest so (sql/vorlage.ts, sql/siegel.ts). Gelesen sind nur
   // Trigger des Schemas; verglichen wird ohne den Schemanamen, der mit %I in Anführungszeichen stehen kann.
   // https://www.postgresql.org/docs/18/trigger-definition.html
-  const zusaetzlich = [...triggers.values()];
-  const auf = (namen: string[]) => (trigger: (typeof zusaetzlich)[number]) => namen.some((name) => trigger.table.endsWith(`.${name}`));
+  const auf = (namen: string[]) => (tabelle: string) => namen.some((name) => tabelle.endsWith(`.${name}`));
   const amAuditLog = auf(["audit_log", "audit_chain"]);
   const anSiegeln = auf(["seals", "seal_formats", "seal_documents", "seal_contents"]);
-  for (const trigger of zusaetzlich) {
+  for (const trigger of triggers.values()) {
     const ort = { tabelle: trigger.table, trigger: trigger.name };
-    if (amAuditLog(trigger)) befunde.push({ art: "trigger-am-audit-log", ...ort });
-    else if (anSiegeln(trigger)) befunde.push({ art: "trigger-an-siegeln", ...ort });
+    if (amAuditLog(trigger.table)) befunde.push({ art: "trigger-am-audit-log", ...ort });
+    else if (anSiegeln(trigger.table)) befunde.push({ art: "trigger-an-siegeln", ...ort });
+    else hinweise.push({ art: "trigger-zusaetzlich", ...ort });
   }
   for (const fn of soll.functions) {
     const gefunden = funktionen.get(fn.name);
@@ -84,6 +86,7 @@ export function vergleiche(soll: Sollbestand, ist: Momentaufnahme, schema: strin
     if (!gefunden) befunde.push({ art: "funktion-fehlt", tabelle, funktion: fn.name });
     else if (JSON.stringify(gefunden) !== JSON.stringify(fn)) befunde.push({ art: "funktion-veraendert", tabelle, funktion: fn.name });
   }
+  befunde.push(...ist.ausfuehrbar.map(({ funktion, rolle }) => ({ art: "funktion-ausfuehrbar" as const, funktion, rolle })));
   befunde.push(...standardwertBefunde(soll.defaults, ist.bestand.defaults));
   befunde.push(...zeilensicherheitBefunde(ist.zeilensicherheit));
   befunde.push(...regelBefunde(ist.regeln));
@@ -97,9 +100,6 @@ export function vergleiche(soll: Sollbestand, ist: Momentaufnahme, schema: strin
   });
   const eingebaute = eingebauteBefunde(soll.builtins, ist.bestand.builtins);
   befunde.push(...fremde.befunde, ...eingebaute.befunde);
-  for (const trigger of zusaetzlich) {
-    if (!amAuditLog(trigger) && !anSiegeln(trigger)) hinweise.push({ art: "trigger-zusaetzlich", tabelle: trigger.table, trigger: trigger.name });
-  }
   hinweise.push(...fremde.hinweise, ...eingebaute.hinweise);
   return { befunde, hinweise };
 }
