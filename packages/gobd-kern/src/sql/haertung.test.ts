@@ -143,6 +143,40 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
     expect(eintraege[0]!.werte.wert).toBe(1234.5678);
   });
 
+  it("Angriff: lc_monetary der Sitzung ändert nicht, was Audit-Log und Dokument zu einem Geldbetrag festhalten", async (ctx) => {
+    // ja_JP schreibt Geld ohne Nachkommastellen, 1234,57 stünde als ￥123,457 da. Das Image postgres hat nur C und en_US,
+    // die Geld gleich schreiben; die CI legt ja_JP an (ci.yml), lokal der Befehl unter „SQL-Tests“ im Skill checks
+    const locale = await sql`select set_config('lc_monetary', 'ja_JP.UTF-8', true)`.then(
+      () => true,
+      () => false,
+    );
+    if (!locale) {
+      if (process.env.CI) throw new Error("Locale ja_JP.UTF-8 fehlt im Postgres der CI");
+      ctx.skip("Locale ja_JP.UTF-8 fehlt im Postgres: localedef --no-archive -i ja_JP -c -f UTF-8 ja_JP.UTF-8");
+    }
+    await sql.unsafe(`
+      CREATE TABLE kassenbons (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag money NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('kassenbons', 'locked_at');
+    `);
+    const app = await db.appRolle(["kassenbons"]);
+    const id = await db.alsRolle(app, async (tx) => {
+      await tx`set local lc_monetary = 'C'`;
+      const [zeile] = await tx`insert into kassenbons (betrag) values ('1234.57') returning id`;
+      // Jede Rolle darf lc_monetary setzen; kern_audit() und die Dokumentfunktion schreiben mit fester Textform
+      await tx`set local lc_monetary = 'ja_JP.UTF-8'`;
+      await tx`update kassenbons set locked_at = now() where id = ${zeile!.id}`;
+      return zeile!.id as string;
+    });
+    expect(
+      await sql`select action, old_value ->> 'betrag' as alt, new_value ->> 'betrag' as neu from audit_log where table_name = 'kassenbons' order by seq`,
+    ).toEqual([
+      { action: "INSERT", alt: null, neu: "$1,234.57" },
+      { action: "UPDATE", alt: "$1,234.57", neu: "$1,234.57" },
+    ]);
+    expect(JSON.parse((await db.dokument(id)).body).betrag).toBe("$1,234.57");
+    expect(await db.befundeZu("kassenbons")).toEqual([]);
+  });
+
   it("Angriff: eine früh geöffnete Transaktion datiert Eintrag und Siegel nicht vor ihre Vorgänger zurück", async () => {
     await sql.unsafe(`
       CREATE TABLE vermerke (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), text text NOT NULL, locked_at timestamptz);
