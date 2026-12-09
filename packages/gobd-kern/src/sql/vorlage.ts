@@ -134,11 +134,12 @@ $$`,
   ];
 }
 
-/** Funktionen von Audit-Log und Kette; die Umstellung legt sie über eine ältere Vorlage neu an */
-export function auditFunktionen(p: string, s: string): string[] {
-  return [
-    // Spalten in den Argumenten des Triggers (etwa ciphertext) kommen nicht ins Protokoll
-    `CREATE FUNCTION ${s}.${p}_audit() RETURNS trigger
+/**
+ * Schreibt jede Änderung einer angemeldeten Tabelle ins Audit-Log, in der festen Textform. Spalten in den Argumenten des
+ * Triggers (etwa ciphertext) kommen nicht ins Protokoll.
+ */
+function protokollieren(p: string, s: string): string {
+  return `CREATE FUNCTION ${s}.${p}_audit() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 ${TEXTFORM} ${SUCHPFAD}
 AS $$
@@ -161,7 +162,13 @@ BEGIN
   );
   RETURN NULL;
 END;
-$$`,
+$$`;
+}
+
+/** Funktionen von Audit-Log und Kette; die Umstellung legt sie über eine ältere Vorlage neu an */
+export function auditFunktionen(p: string, s: string): string[] {
+  return [
+    protokollieren(p, s),
     // Hash eines Eintrags: SHA-256(Vorgänger || Inhalt); jsonb hat eine feste Textform, der Zeitpunkt steht in UTC
     `CREATE FUNCTION ${s}.${p}_audit_hash(prev bytea, r ${s}.audit_log) RETURNS bytea
 LANGUAGE sql STABLE ${SUCHPFAD} AS $$
