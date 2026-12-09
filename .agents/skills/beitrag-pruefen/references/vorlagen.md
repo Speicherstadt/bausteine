@@ -10,10 +10,11 @@ Teil von Skill `beitrag-pruefen`.
 **Vorschlag:** Ablehnen | Teilen | <Entscheidung> – <zwei bis drei Sätze, mit besserem Weg, wenn es einen gibt>
 
 ### Wollen wir das?            <je Punkt ein Satz mit Beleg>
+### Beschlusslage              <geltender Beschluss mit Link und Zitat; je Abweichung Stelle und ob freigegeben>
 ### Quellen und fachlich       | Aussage oder Fall | Quelle, Fundstelle | Ergebnis |
 ### Einfachste und beste Lösung?  <was sich streichen ließe, besserer Weg, je mit Stelle; sonst „passt“>
 ### Regeln                     | Regel | Ergebnis | Stelle |  (nur ✗, „Rest ✓“)
-### Fragen an dich
+### Fragen an dich             <auch die offenen Fragen des Autors an dich, mit Link>
 ```
 
 ## Heikel, bereit zum Merge (Schritt 7)
