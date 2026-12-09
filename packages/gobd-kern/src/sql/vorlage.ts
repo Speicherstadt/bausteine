@@ -43,13 +43,17 @@ export function pruefePraefix(praefix: string): void {
   }
 }
 
-/** Präfix und Schema geprüft; das Schema steht ohne Anführungszeichen im SQL, daher nur Kleinbuchstaben, Ziffern und _ */
+/**
+ * Präfix und Schema geprüft, das Schema in Anführungszeichen, damit auch ein Schlüsselwort wie user geht. pg_ ist dem
+ * System vorbehalten; mit pg_temp entstünden die Tabellen still als temporäre.
+ * https://www.postgresql.org/docs/16/sql-createschema.html
+ */
 export function namen({ praefix, schema = "public" }: VorlageOptionen): { p: string; s: string } {
   pruefePraefix(praefix);
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) {
-    throw new Error(`Ungültiges Schema „${schema}“: Kleinbuchstaben, Ziffern und _, höchstens 63 Zeichen`);
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema) || schema.startsWith("pg_")) {
+    throw new Error(`Ungültiges Schema „${schema}“: Kleinbuchstaben, Ziffern und _, höchstens 63 Zeichen, nicht mit pg_ am Anfang`);
   }
-  return { p: praefix, s: schema };
+  return { p: praefix, s: `"${schema}"` };
 }
 
 /** Die Vorlage für ein neues Projekt als Anweisungen, getrennt mit ANWEISUNGSGRENZE */
@@ -59,6 +63,7 @@ export function vorlageSql(optionen: VorlageOptionen): string {
     ...tabellen(s),
     ...sperrFunktionen(p, s),
     ...auditFunktionen(p, s),
+    ...kopfFunktionen(p, s),
     ...kopf(p, s),
     ...siegel(p, s),
     ...pruefung(p, s),
@@ -185,7 +190,28 @@ BEGIN
   RETURN NEW;
 END;
 $$`,
-    // Den Kopf erst beim Commit fortschreiben, mit dem letzten Eintrag der Transaktion
+    // Jede Änderung der Tabelle ins Audit-Log, TRUNCATE gesperrt; ausgelassene Spalten (etwa ciphertext) als Argumente
+    `CREATE FUNCTION ${s}.${p}_audit_table(tbl regclass, VARIADIC skip text[] DEFAULT '{}') RETURNS void
+LANGUAGE plpgsql ${SUCHPFAD} AS $$
+DECLARE
+  name text := (SELECT relname FROM pg_class WHERE oid = tbl);
+  args text := (SELECT string_agg(quote_literal(s), ', ') FROM unnest(skip) AS s);
+BEGIN
+  EXECUTE format('CREATE TRIGGER %I AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${s}.${p}_audit(%s)',
+    name || '_audit', tbl, coalesce(args, ''));
+  EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION ${s}.${p}_reject_truncate()',
+    name || '_no_truncate', tbl);
+END;
+$$`,
+  ];
+}
+
+/** Funktionen am Kopf der Kette; die Umstellung legt sie über eine ältere Vorlage neu an */
+export function kopfFunktionen(p: string, s: string): string[] {
+  return [
+    // Den Kopf erst beim Commit fortschreiben, mit dem letzten Eintrag der Transaktion. Mit den Rechten des Eigentümers:
+    // Bis PostgreSQL 17 feuert der aufgeschobene Trigger mit der Rolle, die beim COMMIT gilt, also als App; erst ab 18 mit
+    // der, die beim Einreihen galt. https://www.postgresql.org/docs/18/release-18.html
     `CREATE FUNCTION ${s}.${p}_audit_chain_head() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER ${SUCHPFAD} AS $$
 BEGIN
@@ -206,19 +232,6 @@ BEGIN
     RETURN NEW;
   END IF;
   RAISE EXCEPTION 'Der Kopf der Kette wird nur vom Audit-Log fortgeschrieben' USING ERRCODE = 'check_violation';
-END;
-$$`,
-    // Jede Änderung der Tabelle ins Audit-Log, TRUNCATE gesperrt; ausgelassene Spalten (etwa ciphertext) als Argumente
-    `CREATE FUNCTION ${s}.${p}_audit_table(tbl regclass, VARIADIC skip text[] DEFAULT '{}') RETURNS void
-LANGUAGE plpgsql ${SUCHPFAD} AS $$
-DECLARE
-  name text := (SELECT relname FROM pg_class WHERE oid = tbl);
-  args text := (SELECT string_agg(quote_literal(s), ', ') FROM unnest(skip) AS s);
-BEGIN
-  EXECUTE format('CREATE TRIGGER %I AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION ${s}.${p}_audit(%s)',
-    name || '_audit', tbl, coalesce(args, ''));
-  EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %s FOR EACH STATEMENT EXECUTE FUNCTION ${s}.${p}_reject_truncate()',
-    name || '_no_truncate', tbl);
 END;
 $$`,
   ];

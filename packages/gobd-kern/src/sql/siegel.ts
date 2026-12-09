@@ -79,7 +79,7 @@ $$`,
 
 /** Funktionen rund um Dokument und Siegel; die Umstellung legt dieselben über eine ältere Vorlage */
 export function siegelFunktionen(p: string, s: string): string[] {
-  return [...dokument(p, s), ...bestand(p, s), ...standard(p, s), ...format(p, s), ...anmeldung(p, s)];
+  return [...dokument(p, s), versiegeln(p, s), ...bestand(p, s), ...standard(p, s), ...format(p, s), ...anmeldung(p, s)];
 }
 
 function dokument(p: string, s: string): string[] {
@@ -123,9 +123,15 @@ BEGIN
   END IF;
 END;
 $$`,
-    // Versiegelt die Zeile mit dem neuesten Format ihrer Art; die Art steht im Argument des Triggers. Inhalte aus der Zeile
-    // selbst, auf die das Dokument verweist, legt der Trigger ab; Inhalte aus Kindzeilen legt die App vorher ab.
-    `CREATE FUNCTION ${s}.${p}_seal() RETURNS trigger
+  ];
+}
+
+/**
+ * Versiegelt die Zeile mit dem neuesten Format ihrer Art; die Art steht im Argument des Triggers. Inhalte aus der Zeile
+ * selbst, auf die das Dokument verweist, legt der Trigger ab; Inhalte aus Kindzeilen legt die App vorher ab.
+ */
+function versiegeln(p: string, s: string): string {
+  return `CREATE FUNCTION ${s}.${p}_seal() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER ${SUCHPFAD} AS $$
 DECLARE
   fmt ${s}.seal_formats;
@@ -159,8 +165,7 @@ BEGIN
   INSERT INTO ${s}.seal_documents (seal_id, body) VALUES (seal, body);
   RETURN NULL;
 END;
-$$`,
-  ];
+$$`;
 }
 
 /** Nur für Format 0, den Bestand aus der Zeit vor den Dokumenten: Der Hash ging dort über die Zeile selbst */
