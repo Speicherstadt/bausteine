@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type TestDatenbank, testDatenbank, testUrl } from "../testing/datenbank.ts";
+import { umstellungSql } from "./umstellung.ts";
 import { akteurEinstellung, vorlageSql } from "./vorlage.ts";
 
 /* Die Vorlage gegen eine eigene, frische Datenbank (testing/datenbank.ts); ohne TEST_DATABASE_URL übersprungen */
@@ -173,6 +174,14 @@ describe("vorlageSql", () => {
     expect(() => vorlageSql({ praefix: "x; drop table audit_log" })).toThrow(/Ungültiges Präfix/);
     expect(() => vorlageSql({ praefix: "Groß" })).toThrow(/Ungültiges Präfix/);
     expect(akteurEinstellung("belegt")).toBe("belegt.actor");
+  });
+
+  // Das Schema steht in jeder Funktion; mit pg_temp entstünden die Tabellen der Vorlage still als temporäre
+  it("Angriff: lehnt ein Schema ab, das kein einfacher Bezeichner oder ein Schema des Systems ist", () => {
+    for (const schema of ["x; DROP TABLE audit_log; --", "Buch", "buch.kern", "", "pg_temp", "pg_catalog"]) {
+      expect(() => vorlageSql({ praefix: "kern", schema }), schema).toThrow(/Ungültiges Schema/);
+      expect(() => umstellungSql({ praefix: "kern", schema }), schema).toThrow(/Ungültiges Schema/);
+    }
   });
 
   it("nennt kein Produkt: Funktionen und Sperre tragen nur das Präfix", () => {

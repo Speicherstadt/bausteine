@@ -80,7 +80,9 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
     await expect(
       sql.begin(async (tx) => {
         await tx`discard plans`;
+        // Läse die Regel diese Tabelle, wäre 2147483647 das nächste Format und bliebe für immer das neueste
         await tx`create temp table seal_formats (table_name text, format integer) on commit drop`;
+        await tx`insert into seal_formats values ('vertraege', 2147483646)`;
         await tx`insert into public.seal_formats (table_name, format, builder) values ('vertraege', 2147483647, 'kern_doc_vertraege_1')`;
       }),
     ).rejects.toThrow("Formate der Art vertraege zählen fortlaufend, das nächste ist 2");
@@ -114,7 +116,7 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
     }
   });
 
-  it("meldet eine Zeile, an der die Prüfung scheitert, und prüft die übrigen Zeilen und Arten weiter", async () => {
+  it("Angriff: eine Zeile, an der die Prüfung scheitert, ist ein Befund und legt die übrigen Zeilen und Arten nicht lahm", async () => {
     await sql.unsafe(`
       CREATE TABLE messwerte (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), daten json NOT NULL, locked_at timestamptz);
       SELECT kern_seal_table('messwerte', 'locked_at');
@@ -135,7 +137,7 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
     ]);
   });
 
-  it("meldet Einträge und Zeilen, an denen die Prüfung am Stack scheitert, und prüft die übrigen weiter", async () => {
+  it("Angriff: Einträge und Zeilen, an denen die Prüfung am Stack scheitert, sind Befunde und legen die übrigen nicht lahm", async () => {
     await sql.unsafe(`
       CREATE TABLE baeume (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), knoten jsonb NOT NULL, locked_at timestamptz);
       SELECT kern_seal_table('baeume', 'locked_at');
@@ -158,6 +160,29 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
     ]);
   });
 
+  // Die Pfade eines Formats wandelt die Prüfung in Text, um sie mit der Kette zu vergleichen und in die Prüfung je Zeile
+  // einzusetzen; wie oben mit wenig Stack statt einer Länge, die von der Plattform abhängt
+  it("Angriff: ein Format, an dessen Pfaden die Prüfung scheitert, ist ein Befund und legt die übrigen Arten nicht lahm", async () => {
+    await sql.unsafe(`
+      CREATE TABLE akten (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), datei bytea, locked_at timestamptz);
+      SELECT kern_seal_table('akten', 'locked_at');
+      SELECT kern_seal_format('akten', 'kern_doc_akten_1', ARRAY['$' || repeat('."a"', 3000)]);
+      CREATE TABLE wasserstaende (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), stand_cm integer NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('wasserstaende', 'locked_at');
+    `);
+    const stand = await db.festgeschrieben("wasserstaende", "120");
+    await db.vorbei((tx) => tx`update wasserstaende set stand_cm = 1 where id = ${stand}`);
+    const befunde = await sql.begin(async (tx) => {
+      await tx`set local max_stack_depth = '200kB'`;
+      return tx<{ art: string; tabelle: string; zeile: string | null; befund: string }[]>`
+        select art, tabelle, zeile, befund from kern_integrity_problems(100) where tabelle in ('seal_formats', 'akten', 'wasserstaende')`;
+    });
+    expect(befunde).toEqual([
+      { art: "siegel", tabelle: "seal_formats", zeile: null, befund: "Prüfung der Formate scheitert: stack depth limit exceeded" },
+      { art: "abgleich", tabelle: "wasserstaende", zeile: stand, befund: "Tabellen weichen vom Dokument ab" },
+    ]);
+  });
+
   it("legt die Vorlage in einem eigenen Schema an und findet ihre Tabellen und Funktionen ohne Suchpfad", async () => {
     const eigene = await testDatenbank("buch");
     try {
@@ -175,6 +200,23 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
       });
       expect(await eigene.sql`select art, tabelle, befund from buch.buch_integrity_problems(100)`).toEqual([]);
       expect(await eigene.sql`select count(*)::int as n from buch.seals`).toEqual([{ n: 1 }]);
+    } finally {
+      await eigene.schliessen();
+    }
+  });
+
+  it("legt die Vorlage auch in einem Schema an, dessen Name ein Schlüsselwort von SQL ist", async () => {
+    const eigene = await testDatenbank("kern");
+    try {
+      await eigene.sql.unsafe('CREATE SCHEMA "user"');
+      await eigene.migrieren(vorlageSql({ praefix: "kern", schema: "user" }));
+      await eigene.sql.unsafe(`
+        CREATE TABLE "user".konten (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, locked_at timestamptz);
+        SELECT "user".kern_seal_table('"user".konten', 'locked_at');
+      `);
+      await eigene.mitAkteur("anna", (tx) => tx`insert into "user".konten (name, locked_at) values ('Kasse', now())`);
+      expect(await eigene.sql`select art, tabelle, befund from "user".kern_integrity_problems(100)`).toEqual([]);
+      expect(await eigene.sql`select count(*)::int as n from "user".seals`).toEqual([{ n: 1 }]);
     } finally {
       await eigene.schliessen();
     }

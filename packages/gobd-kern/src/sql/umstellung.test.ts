@@ -295,4 +295,29 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     expect(await sql`select action from public.audit_log where table_name = 'belege' and row_id = ${id}`).toEqual([{ action: "INSERT" }]);
     expect(await db.befunde()).toEqual([]);
   });
+
+  // Die Spaltenliste eines alten Siegels vergleicht die Prüfung mit seinem Eintrag in der Kette; wenig Stack wie in
+  // haertung.test.ts statt einer Tiefe, die von der Plattform abhängt
+  it("Angriff: ein altes Siegel, an dessen Spaltenliste die Prüfung scheitert, ist ein Befund und legt die übrigen nicht lahm", async () => {
+    await bestand();
+    const alt = await beleg("RE-1", 100);
+    await umstellen();
+    await sql.unsafe(`
+      CREATE TABLE pegel (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), stand_cm integer NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('pegel', 'locked_at');
+    `);
+    const pegel = await db.festgeschrieben("pegel", "120");
+    await db.vorbei(async (tx) => {
+      await tx.unsafe(`update seals set columns = (repeat('[', 3000) || repeat(']', 3000))::jsonb where row_id = '${alt}'`);
+      await tx`update pegel set stand_cm = 1 where id = ${pegel}`;
+    });
+    const befunde = await sql.begin(async (tx) => {
+      await tx`set local max_stack_depth = '200kB'`;
+      return tx<Befund[]>`select art, tabelle, zeile, befund from kern_integrity_problems(100)`;
+    });
+    expect(sortiert(befunde)).toEqual([
+      `abgleich pegel ${pegel}: Tabellen weichen vom Dokument ab`,
+      `siegel belege ${alt}: Prüfung des Siegels gegen das Audit-Log scheitert: stack depth limit exceeded`,
+    ]);
+  });
 });
