@@ -90,8 +90,7 @@ function formate(): string {
  * Je Art und Format: das Siegel gegen sein Dokument (ohne Blick auf die Tabellen; bei Format 0 mit den Inhalten wieder
  * eingesetzt), die Inhalte, auf die es an den Stellen seines Formats verweist, dann die Tabellen gegen das Dokument.
  * Fehlt die Zeile oder ist ihre Festschreibung aufgehoben, steht nur das da; so behält ein Siegel aus dem Bestand, das
- * schon vor der Umstellung gebrochen war, denselben Befund. Mit dem neuesten Format je Art außerdem: festgeschriebene
- * Zeilen ohne Siegel und Spalten der Tabelle, die das Dokument nicht nennt.
+ * schon vor der Umstellung gebrochen war, denselben Befund. Mit dem neuesten Format je Art außerdem neuestesFormat().
  */
 function siegelJeArt(p: string): string {
   return `  FOR k IN
@@ -150,7 +149,13 @@ function siegelJeArt(p: string): string {
     $q$, k.kind, k.relation, locked, k.builder, k.nr,
       CASE WHEN k.nr = 0 THEN format('${p}_seal_hashed(d.body, %L::jsonpath[])', k.paths) ELSE 'd.body' END, k.paths) USING max_rows;
     CONTINUE WHEN NOT k.newest;
-    RETURN QUERY EXECUTE format($q$
+${neuestesFormat()}
+  END LOOP;`;
+}
+
+/** Nur mit dem neuesten Format einer Art: festgeschriebene Zeilen ohne Siegel, Spalten der Tabelle außerhalb des Dokuments */
+function neuestesFormat(): string {
+  return `    RETURN QUERY EXECUTE format($q$
       SELECT 'siegel'::text, %1$L::text, t.id::text, NULL::bigint, 'Festgeschrieben, aber ohne Siegel'::text
         FROM %2$s t
        WHERE %3$s
@@ -170,8 +175,7 @@ function siegelJeArt(p: string): string {
          SELECT 1 FROM pg_depend d
           WHERE d.classid = 'pg_proc'::regclass AND d.objid = to_regprocedure(format('%I(uuid)', k.builder))
             AND d.refclassid = 'pg_class'::regclass AND d.refobjid = k.relation AND d.refobjsubid = a.attnum)
-     ORDER BY a.attnum;
-  END LOOP;`;
+     ORDER BY a.attnum;`;
 }
 
 function siegelGegenKette(): string {
