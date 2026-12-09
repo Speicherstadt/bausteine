@@ -10,6 +10,7 @@ Ein Pull Request kann alle Tests bestehen und trotzdem falsch sein, weil eine An
 ## Fakten sucht der Agent, entscheiden muss die Person
 
 - **Fakten** (wie der Code heute arbeitet, was eine Quelle sagt, was ein Issue schon festhält) nie fragen, sondern selbst nachsehen, auf dem aktuellen `main`. Dauert das länger, einen Subagenten damit losschicken und die Fragen, die nicht davon abhängen, schon stellen.
+- **Kleinigkeiten im selben Bereich:** ins offene Sammel-Issue schauen (`gh issue list --repo <owner>/<repo> --label sammlung --state open`, Skill `funde-sichten`). Passt ein Punkt zum Vorhaben, als Frage vorlegen, ob er mitkommt.
 - **Entscheidungen** (was das Ergebnis tun soll, was nicht, was es Nutzern zusagt, welche Lösung bei mehreren guten) gehören der Person. Jede ihr vorlegen und auf die Antwort warten, nie selbst beantworten.
 
 ## Der Baum der Entscheidungen
