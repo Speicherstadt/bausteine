@@ -50,7 +50,7 @@ describe.skipIf(!testUrl)("SQL-Vorlage gegen Postgres", () => {
     expect(await befunde()).toEqual([]);
   });
 
-  it("setzt die Zeitpunkte von Eintrag und Siegel selbst, nicht aus den Standardwerten", async () => {
+  it("setzt die Zeitpunkte von Eintrag und Siegel selbst beim Schreiben, nicht aus den Standardwerten", async () => {
     const zurueck = new Error("zurückrollen");
     await sql
       .begin(async (tx) => {
@@ -58,8 +58,8 @@ describe.skipIf(!testUrl)("SQL-Vorlage gegen Postgres", () => {
         await tx`alter table seals alter column created_at set default '2020-01-01 00:00:00+00'`;
         await tx`select set_config(${akteurEinstellung("kern")}, 'anna', true)`;
         const [beleg] = await tx`insert into eingaenge (sha256) values ('ab') returning id`;
-        expect(await tx`select at = now() as jetzt from audit_log order by seq desc limit 1`).toEqual([{ jetzt: true }]);
-        expect(await tx`select created_at = now() as jetzt from seals where row_id = ${beleg!.id}`).toEqual([{ jetzt: true }]);
+        expect(await tx`select at between now() and clock_timestamp() as jetzt from audit_log order by seq desc limit 1`).toEqual([{ jetzt: true }]);
+        expect(await tx`select created_at between now() and clock_timestamp() as jetzt from seals where row_id = ${beleg!.id}`).toEqual([{ jetzt: true }]);
         throw zurueck;
       })
       .catch((error: unknown) => {

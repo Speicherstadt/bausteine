@@ -5,8 +5,8 @@ import { ANWEISUNGSGRENZE, vorlageSql } from "./vorlage.ts";
 
 /*
  * Härtung der Vorlage gegen eine Sitzung mit SQL-Zugang: Namen ohne Schema, die eine temporäre Tabelle überdecken könnte,
- * Rechte, mit denen die Trigger schreiben, und Zeilen, an denen die Prüfung scheitert. Gegen eine eigene Datenbank; ohne
- * TEST_DATABASE_URL übersprungen. Jeder Test hat seine eigene Tabelle.
+ * Rechte, mit denen die Trigger schreiben, Einstellungen und Zeitpunkte der Sitzung im Audit-Log und Zeilen, an denen die
+ * Prüfung scheitert. Gegen eine eigene Datenbank; ohne TEST_DATABASE_URL übersprungen. Jeder Test hat seine eigene Tabelle.
  */
 describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
   let db: TestDatenbank;

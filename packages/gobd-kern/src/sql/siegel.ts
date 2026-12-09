@@ -14,10 +14,7 @@
  * nicht von Nutzdaten unterscheiden, die zufällig so aussehen.
  */
 
-import { SUCHPFAD } from "./vorlage.ts";
-
-/** Feste Textform von Zeitstempeln, Zeiträumen, Binärdaten, Intervallen und Gleitkommazahlen, unabhängig von der Sitzung */
-const TEXTFORM = "SET TimeZone = 'UTC' SET DateStyle = 'ISO, MDY' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1";
+import { SUCHPFAD, TEXTFORM } from "./vorlage.ts";
 
 /** Ein JSON-Pfad nur aus Schlüsseln und [*], in der Textform von Postgres: $."anhaenge"[*]."datei" */
 const EINFACHER_PFAD = String.raw`^\$(\."([^"\\]|\\.)*"|\[\*\])+$`;
@@ -159,8 +156,9 @@ BEGIN
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
+  -- Zeitpunkt beim Schreiben: now() ist der Beginn der Transaktion, eine früh geöffnete datierte damit zurück
   INSERT INTO ${s}.seals (table_name, row_id, format, digest, created_at)
-  VALUES (fmt.table_name, NEW.id, fmt.format, encode(sha256(convert_to(body, 'UTF8')), 'hex'), now())
+  VALUES (fmt.table_name, NEW.id, fmt.format, encode(sha256(convert_to(body, 'UTF8')), 'hex'), clock_timestamp())
   RETURNING id INTO seal;
   INSERT INTO ${s}.seal_documents (seal_id, body) VALUES (seal, body);
   RETURN NULL;

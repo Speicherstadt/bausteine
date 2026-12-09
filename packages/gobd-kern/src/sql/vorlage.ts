@@ -31,6 +31,13 @@ export const ANWEISUNGSGRENZE = "--> statement-breakpoint";
 /** Suchpfad jeder Funktion der Vorlage: nur eingebaute Namen, temporäre Tabellen zuletzt, alles andere mit Schema */
 export const SUCHPFAD = "SET search_path = pg_catalog, pg_temp";
 
+/**
+ * Feste Textform von Zeitstempeln, Zeiträumen, Binärdaten, Intervallen und Gleitkommazahlen, unabhängig von der Sitzung,
+ * für Dokument und Audit-Log. Diese Einstellungen darf jede Rolle setzen; mit extra_float_digits = -15 hielte to_jsonb
+ * 1234.5678 als 1000 fest. https://www.postgresql.org/docs/16/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-FORMAT
+ */
+export const TEXTFORM = "SET TimeZone = 'UTC' SET DateStyle = 'ISO, MDY' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1";
+
 /** Name der Einstellung, in der eine Transaktion ihren Akteur für das Audit-Log setzt (set_config(…, true)) */
 export function akteurEinstellung(praefix: string): string {
   pruefePraefix(praefix);
@@ -132,7 +139,9 @@ export function auditFunktionen(p: string, s: string): string[] {
   return [
     // Spalten in den Argumenten des Triggers (etwa ciphertext) kommen nicht ins Protokoll
     `CREATE FUNCTION ${s}.${p}_audit() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER ${SUCHPFAD} AS $$
+LANGUAGE plpgsql SECURITY DEFINER
+${TEXTFORM} ${SUCHPFAD}
+AS $$
 DECLARE
   old_json jsonb := CASE WHEN TG_OP <> 'INSERT' THEN to_jsonb(OLD) END;
   new_json jsonb := CASE WHEN TG_OP <> 'DELETE' THEN to_jsonb(NEW) END;
@@ -184,8 +193,10 @@ BEGIN
   SELECT * INTO last FROM ${s}.audit_log ORDER BY seq DESC LIMIT 1;
   NEW.seq := coalesce(last.seq, 0) + 1;
   NEW.prev_hash := coalesce(last.row_hash, ${s}.${p}_audit_genesis());
-  -- Zeitpunkt direkt vor dem Hash, nicht aus dem Standardwert: Ein geänderter Standardwert datierte sonst zurück
-  NEW.at := now();
+  -- Zeitpunkt unter der Sperre und nicht aus dem Standardwert: now() ist der Beginn der Transaktion, eine früh geöffnete
+  -- datierte damit vor ihren Vorgänger zurück, ein geänderter Standardwert ebenso. So steigt at mit seq.
+  -- https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT
+  NEW.at := clock_timestamp();
   NEW.row_hash := ${s}.${p}_audit_hash(NEW.prev_hash, NEW);
   RETURN NEW;
 END;
