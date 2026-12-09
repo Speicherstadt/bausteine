@@ -174,6 +174,47 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
     expect(await sql`select count(*)::int as n from seals where id > ${vorher!.siegel}`).toEqual([{ n: 2 }]);
   });
 
+  it("datiert Eintrag und Siegel einer Anweisung, die auf die Sperre der Kette wartet, nicht vor die Einträge zurück, die vor ihr in die Kette kommen", async () => {
+    await sql.unsafe(`
+      CREATE TABLE aktenvermerke (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), text text NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('aktenvermerke', 'locked_at');
+    `);
+    const app = await db.appRolle(["aktenvermerke"]);
+    const [vorher] = await sql`select (select max(seq) from audit_log) as seq, (select coalesce(max(id), 0) from seals) as siegel`;
+    let haelt!: () => void;
+    let weiter!: () => void;
+    const gesperrt = new Promise<void>((ja) => (haelt = ja));
+    const freigabe = new Promise<void>((ja) => (weiter = ja));
+    // Die erste Transaktion hält die Sperre der Kette und schreibt noch einmal, während die zweite Anweisung auf sie wartet
+    const erste = db.alsRolle(app, async (tx) => {
+      await tx`insert into aktenvermerke (text, locked_at) values ('hält die Sperre', now())`;
+      haelt();
+      await freigabe;
+      await tx`insert into aktenvermerke (text, locked_at) values ('während des Wartens geschrieben', now())`;
+    });
+    await gesperrt;
+    // Beginnt jetzt und wartet im Audit-Trigger; Eintrag und Siegel kommen erst nach denen der ersten in Kette und seals
+    const zweite = db.alsRolle(app, (tx) => tx`insert into aktenvermerke (text, locked_at) values ('hat gewartet', now())`);
+    let wartet = false;
+    for (let versuch = 0; versuch < 500 && !wartet; versuch++) {
+      const [sperren] = await sql`select count(*)::int as n from pg_locks
+        where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`;
+      wartet = sperren!.n > 0;
+      if (!wartet) await new Promise((weiterSo) => setTimeout(weiterSo, 10));
+    }
+    weiter();
+    await Promise.all([erste, zweite]);
+    expect(wartet).toBe(true);
+    // In SQL verglichen: Date in JavaScript kennt nur Millisekunden
+    expect(
+      await sql`
+        select 'audit_log ' || seq as zurueck from (select seq, at < lag(at) over (order by seq) as frueher from audit_log where seq > ${vorher!.seq}) k where frueher
+        union all
+        select 'seals ' || id from (select id, created_at < lag(created_at) over (order by id) as frueher from seals where id > ${vorher!.siegel}) s where frueher`,
+    ).toEqual([]);
+    expect(await sql`select count(*)::int as n from seals where id > ${vorher!.siegel}`).toEqual([{ n: 3 }]);
+  });
+
   it("Angriff: eine Zeile, an der die Prüfung scheitert, ist ein Befund und legt die übrigen Zeilen und Arten nicht lahm", async () => {
     await sql.unsafe(`
       CREATE TABLE messwerte (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), daten json NOT NULL, locked_at timestamptz);
