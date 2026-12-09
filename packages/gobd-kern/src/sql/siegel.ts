@@ -14,8 +14,8 @@
  * nicht von Nutzdaten unterscheiden, die zufällig so aussehen.
  */
 
-/** Feste Textform von Zeitstempeln, Binärdaten, Intervallen und Gleitkommazahlen, unabhängig von der Sitzung */
-const TEXTFORM = "SET TimeZone = 'UTC' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1";
+/** Feste Textform von Zeitstempeln, Zeiträumen, Binärdaten, Intervallen und Gleitkommazahlen, unabhängig von der Sitzung */
+const TEXTFORM = "SET TimeZone = 'UTC' SET DateStyle = 'ISO, MDY' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1";
 
 /** Ein JSON-Pfad nur aus Schlüsseln und [*], in der Textform von Postgres: $."anhaenge"[*]."datei" */
 const EINFACHER_PFAD = String.raw`^\$(\."([^"\\]|\\.)*"|\[\*\])+$`;

@@ -43,6 +43,25 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(await befundeZu("belege")).toEqual([]);
   });
 
+  // Einen Zeitraum schreibt to_jsonb über seine Textausgabe, und die folgt dem Datumsstil der Sitzung
+  it("versiegelt einen Zeitraum unabhängig vom Datumsstil der Sitzung, die festschreibt oder prüft", async () => {
+    await sql.unsafe(`
+      CREATE TABLE abrechnungszeitraeume (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), zeitraum tstzrange NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('abrechnungszeitraeume', 'locked_at');
+    `);
+    const [zeile] = await db.mitAkteur("anna", async (tx) => {
+      await tx`set local datestyle = 'German'`;
+      return tx`insert into abrechnungszeitraeume (zeitraum, locked_at) values ('[2026-01-01 00:00+00, 2026-02-01 00:00+00)', now()) returning id`;
+    });
+    expect(JSON.parse((await dokument(zeile!.id)).body).zeitraum).toBe('["2026-01-01 00:00:00+00","2026-02-01 00:00:00+00")');
+    expect(await befundeZu("abrechnungszeitraeume")).toEqual([]);
+    const geprueft = await sql.begin(async (tx) => {
+      await tx`set local datestyle = 'SQL, DMY'`;
+      return tx`select * from kern_integrity_problems(null) where tabelle = 'abrechnungszeitraeume'`;
+    });
+    expect(geprueft).toEqual([]);
+  });
+
   it("ist verlustfrei: Die Zeilen einer Art samt Kindzeilen lassen sich aus dem Dokument aufbauen", async () => {
     await sql.unsafe(`
       CREATE TABLE rechnungen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nummer text NOT NULL, locked_at timestamptz);
