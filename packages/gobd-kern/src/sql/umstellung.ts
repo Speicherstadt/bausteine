@@ -28,7 +28,7 @@ import { ANWEISUNGSGRENZE, auditFunktionen, namen, nurFuerEigentuemer, sperrFunk
 export function umstellungSql(optionen: VorlageOptionen): string {
   const { p, s } = namen(optionen);
   // Auch die Funktionen von Audit-Log und Sperren neu: Bis 0.3 nannten sie ihre Tabellen ohne Schema
-  const neu = [...sperrFunktionen(p, s), ...auditFunktionen(p, s), ...siegelFunktionen(p, s), pruefung(p, s)];
+  const neu = [...sperrFunktionen(p, s), ...auditFunktionen(p, s), ...siegelFunktionen(p, s), ...pruefung(p, s)];
   return [
     ...nurInTransaktion(p),
     ...migrationsSperre(p, s),

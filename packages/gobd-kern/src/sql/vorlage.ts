@@ -61,7 +61,7 @@ export function vorlageSql(optionen: VorlageOptionen): string {
     ...auditFunktionen(p, s),
     ...kopf(p, s),
     ...siegel(p, s),
-    pruefung(p, s),
+    ...pruefung(p, s),
     ...migrationsSperre(p, s),
     nurFuerEigentuemer(p, s),
   ].join(`\n${ANWEISUNGSGRENZE}\n`);

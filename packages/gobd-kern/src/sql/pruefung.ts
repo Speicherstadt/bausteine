@@ -2,11 +2,18 @@
  * Prüfung der SQL-Vorlage (vorlage.ts): <präfix>_integrity_problems meldet Befunde zu Kette, Kopf, Formaten, Siegeln und
  * zum Abgleich der Tabellen mit den versiegelten Dokumenten (siegel.ts). Vorbild ist haben_integrity_problems in Haben,
  * zuletzt drizzle/0311 dort (Siegel, die im Audit-Log stehen, aber fehlen), für den Abgleich drizzle/0339.
+ *
+ * Kette und Siegel rechnen über die Daten jeder Zeile. Scheitert das an einer (jsonb zu tief für den Stack, \u0000 in
+ * json), ist diese Zeile ein Befund mit der Meldung von Postgres, und die Prüfung läuft weiter (<präfix>_integrity_rows).
  */
 
 import { SUCHPFAD } from "./vorlage.ts";
 
-export function pruefung(p: string, s: string): string {
+export function pruefung(p: string, s: string): string[] {
+  return [zeilenweise(p, s), problems(p, s)];
+}
+
+function problems(p: string, s: string): string {
   // Alle Befunde, je Art höchstens max_rows (NULL: alle). art: kette (Audit-Log), kopf (Kopf der Kette), siegel, abgleich
   return `CREATE FUNCTION ${s}.${p}_integrity_problems(max_rows integer DEFAULT 100)
 RETURNS TABLE (art text, tabelle text, zeile text, seq bigint, befund text)
@@ -26,25 +33,61 @@ END;
 $$`;
 }
 
+/*
+ * Befunde aus abfrage, mit $1 = max_rows und $2 = NULL für alle Zeilen. Scheitert sie, läuft sie Zeile für Zeile, $2 der
+ * Schlüssel aus zeilen (schluessel, art, tabelle, zeile, seq, befund); scheitert sie auch an einer Zeile allein, ist das
+ * deren Befund, befund mit der Meldung von Postgres dahinter. Gesammelt als jsonb und erst am Ende geliefert: Was RETURN
+ * QUERY vor einer Ausnahme schon geliefert hat, nähme die Ausnahme nicht zurück. Abbruch und Zeitlimit fängt WHEN OTHERS nicht.
+ */
+function zeilenweise(p: string, s: string): string {
+  return `CREATE FUNCTION ${s}.${p}_integrity_rows(abfrage text, zeilen text, max_rows integer)
+RETURNS TABLE (art text, tabelle text, zeile text, seq bigint, befund text)
+LANGUAGE plpgsql STABLE ${SUCHPFAD} AS $$
+DECLARE
+  sammeln text := format('SELECT coalesce(jsonb_agg(q), ''[]'') FROM (%s) q', abfrage);
+  alle jsonb;
+  einzeln jsonb;
+  z record;
+BEGIN
+  BEGIN
+    EXECUTE sammeln INTO alle USING max_rows, NULL::bigint;
+  EXCEPTION WHEN OTHERS THEN
+    alle := '[]';
+    FOR z IN EXECUTE zeilen LOOP
+      EXIT WHEN jsonb_array_length(alle) >= max_rows;
+      BEGIN
+        EXECUTE sammeln INTO einzeln USING max_rows, z.schluessel;
+      EXCEPTION WHEN OTHERS THEN
+        einzeln := jsonb_build_array(jsonb_build_object('art', z.art, 'tabelle', z.tabelle, 'zeile', z.zeile, 'seq', z.seq,
+          'befund', z.befund || ': ' || SQLERRM));
+      END;
+      alle := alle || einzeln;
+    END LOOP;
+  END;
+  RETURN QUERY SELECT * FROM jsonb_to_recordset(alle) AS x(art text, tabelle text, zeile text, seq bigint, befund text) LIMIT max_rows;
+END;
+$$`;
+}
+
+// Der Vorgänger je Eintrag über den Index auf seq, nicht mit lag(): So lässt sich ein Eintrag auch allein prüfen
 function kette(p: string, s: string): string {
-  return `  RETURN QUERY
-  SELECT 'kette'::text, 'audit_log'::text, c.id::text, c.seq,
+  return `  RETURN QUERY SELECT * FROM ${s}.${p}_integrity_rows($k$
+  SELECT 'kette'::text AS art, 'audit_log'::text AS tabelle, a.id::text AS zeile, a.seq,
     CASE
-      WHEN c.seq <> coalesce(c.before_seq, 0) + 1 THEN format('Lücke: auf Eintrag %s folgt %s', coalesce(c.before_seq, 0), c.seq)
-      WHEN c.prev_hash IS DISTINCT FROM coalesce(c.before_hash, ${s}.${p}_audit_genesis()) THEN 'Verweis auf den Vorgänger passt nicht'
+      WHEN a.seq <> coalesce(v.seq, 0) + 1 THEN format('Lücke: auf Eintrag %s folgt %s', coalesce(v.seq, 0), a.seq)
+      WHEN a.prev_hash IS DISTINCT FROM coalesce(v.row_hash, ${s}.${p}_audit_genesis()) THEN 'Verweis auf den Vorgänger passt nicht'
       ELSE 'Inhalt passt nicht zum Hash'
-    END
-  FROM (
-    SELECT a.id, a.seq, a.prev_hash, a.row_hash, ${s}.${p}_audit_hash(a.prev_hash, a) AS calc,
-           lag(a.seq) OVER w AS before_seq, lag(a.row_hash) OVER w AS before_hash
-      FROM ${s}.audit_log a
-    WINDOW w AS (ORDER BY a.seq)
-  ) c
-  WHERE c.seq <> coalesce(c.before_seq, 0) + 1
-     OR c.prev_hash IS DISTINCT FROM coalesce(c.before_hash, ${s}.${p}_audit_genesis())
-     OR c.row_hash IS DISTINCT FROM c.calc
-  ORDER BY c.seq
-  LIMIT max_rows;
+    END AS befund
+    FROM ${s}.audit_log a
+    LEFT JOIN LATERAL (SELECT b.seq, b.row_hash FROM ${s}.audit_log b WHERE b.seq < a.seq ORDER BY b.seq DESC LIMIT 1) v ON true
+   WHERE ($2 IS NULL OR a.seq = $2)
+     AND (a.seq <> coalesce(v.seq, 0) + 1
+      OR a.prev_hash IS DISTINCT FROM coalesce(v.row_hash, ${s}.${p}_audit_genesis())
+      OR a.row_hash IS DISTINCT FROM ${s}.${p}_audit_hash(a.prev_hash, a))
+   ORDER BY a.seq
+   LIMIT $1$k$,
+    $k$SELECT a.seq AS schluessel, 'kette' AS art, 'audit_log' AS tabelle, a.id::text AS zeile, a.seq, 'Prüfung des Eintrags scheitert' AS befund
+         FROM ${s}.audit_log a ORDER BY a.seq$k$, max_rows);
 
   -- Eine leere Kette hat den Kopf 0 mit dem Vorgänger des ersten Eintrags
   RETURN QUERY
@@ -123,8 +166,9 @@ function siegelJeArt(p: string, s: string): string {
         format('Dokumentfunktion %s ist nicht mit BEGIN ATOMIC angelegt', k.builder);
     END IF;
     locked := CASE WHEN k.locked_column IS NULL THEN 'true' ELSE format('t.%I IS NOT NULL', k.locked_column) END;
-    RETURN QUERY EXECUTE format($q$
-      SELECT x.art, %1$L::text, s.row_id::text, NULL::bigint, x.befund
+    -- Scheitert die Dokumentfunktion an einer Zeile, ist das ihr einziger Befund
+    RETURN QUERY SELECT * FROM ${s}.${p}_integrity_rows(format($q$
+      SELECT x.art, %1$L::text AS tabelle, s.row_id::text AS zeile, NULL::bigint AS seq, x.befund
         FROM ${s}.seals s
         LEFT JOIN ${s}.seal_documents d ON d.seal_id = s.id
         LEFT JOIN %2$s t ON t.id = s.row_id
@@ -145,11 +189,15 @@ function siegelJeArt(p: string, s: string): string {
          SELECT 'abgleich', 'Tabellen weichen vom Dokument ab' WHERE z.fest AND d.seal_id IS NOT NULL
             AND NOT ${s}.${p}_seal_matches(d.body, ${s}.${p}_seal_build(%4$L, s.row_id), %5$s)
        ) x
-       WHERE s.table_name = %1$L AND s.format = %5$s
+       WHERE s.table_name = %1$L AND s.format = %5$s AND ($2 IS NULL OR s.id = $2)
        ORDER BY s.id, x.art DESC, x.befund
        LIMIT $1
     $q$, k.kind, k.relation, locked, k.builder, k.nr,
-      CASE WHEN k.nr = 0 THEN format('${s}.${p}_seal_hashed(d.body, %L::jsonpath[])', k.paths) ELSE 'd.body' END, k.paths) USING max_rows;
+      CASE WHEN k.nr = 0 THEN format('${s}.${p}_seal_hashed(d.body, %L::jsonpath[])', k.paths) ELSE 'd.body' END, k.paths),
+      format($q$SELECT s.id AS schluessel, 'siegel' AS art, %1$L AS tabelle, s.row_id::text AS zeile, NULL::bigint AS seq,
+                       'Prüfung der Zeile scheitert' AS befund
+                  FROM ${s}.seals s WHERE s.table_name = %1$L AND s.format = %2$s ORDER BY s.id$q$, k.kind, k.nr),
+      max_rows);
     CONTINUE WHEN NOT k.newest;
 ${neuestesFormat(s)}
   END LOOP;`;

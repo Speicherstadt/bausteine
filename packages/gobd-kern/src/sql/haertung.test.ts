@@ -135,6 +135,29 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
     ]);
   });
 
+  it("meldet Einträge und Zeilen, an denen die Prüfung am Stack scheitert, und prüft die übrigen weiter", async () => {
+    await sql.unsafe(`
+      CREATE TABLE baeume (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), knoten jsonb NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('baeume', 'locked_at');
+    `);
+    const tief = await db.festgeschrieben("baeume", `(repeat('[', 3000) || repeat(']', 3000))::jsonb`);
+    const flach = await db.festgeschrieben("baeume", `'[1]'`);
+    await db.vorbei((tx) => tx`update baeume set knoten = '[2]' where id = ${flach}`);
+    const eintraege = await sql<{ id: string }[]>`select id::text from audit_log where table_name = 'baeume' and row_id = ${tief} order by seq`;
+    // Mit 2 MB Stack lässt sich jsonb bis zu einer Tiefe um 16 000 schreiben, die Prüfung ruft tiefer auf als die Trigger.
+    // Hier mit wenig Stack nachgestellt, damit der Test nicht von der Plattform abhängt.
+    const befunde = await sql.begin(async (tx) => {
+      await tx`set local max_stack_depth = '200kB'`;
+      return tx<{ art: string; tabelle: string; zeile: string; befund: string }[]>`
+        select art, tabelle, zeile, befund from kern_integrity_problems(100) where tabelle in ('audit_log', 'baeume')`;
+    });
+    expect(befunde).toEqual([
+      ...eintraege.map((e) => ({ art: "kette", tabelle: "audit_log", zeile: e.id, befund: "Prüfung des Eintrags scheitert: stack depth limit exceeded" })),
+      { art: "siegel", tabelle: "baeume", zeile: tief, befund: "Prüfung der Zeile scheitert: stack depth limit exceeded" },
+      { art: "abgleich", tabelle: "baeume", zeile: flach, befund: "Tabellen weichen vom Dokument ab" },
+    ]);
+  });
+
   it("legt die Vorlage in einem eigenen Schema an und findet ihre Tabellen und Funktionen ohne Suchpfad", async () => {
     const eigene = await testDatenbank("buch");
     try {
