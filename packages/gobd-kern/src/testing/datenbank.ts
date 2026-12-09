@@ -36,6 +36,13 @@ export interface TestDatenbank {
   dokument(id: string): Promise<Dokument>;
   /** Legt eine Zeile an (werte: alle Spalten nach id, in ihrer Reihenfolge) und schreibt sie in einer zweiten Transaktion über locked_at fest */
   festgeschrieben(tabelle: string, werte: string, wann?: string): Promise<string>;
+  /**
+   * Eine Rolle wie die App bei getrennten Rollen: liest jede Tabelle, die es schon gibt, schreibt nur die genannten. TEMP
+   * hat sie wie jede Rolle, solange es niemand entzieht. Wird mit der Datenbank gelöscht.
+   */
+  appRolle(schreibt: string[]): Promise<string>;
+  /** Wie mitAkteur, nur als die Rolle */
+  alsRolle<T>(rolle: string, arbeit: (tx: postgres.TransactionSql) => Promise<T>): Promise<T>;
   schliessen(): Promise<void>;
 }
 
@@ -52,6 +59,8 @@ export async function testDatenbank(praefix: string): Promise<TestDatenbank> {
       return arbeit(tx);
     }) as never;
   const befunde = () => sql.unsafe<Befund[]>(`select art, tabelle, zeile, befund from ${praefix}_integrity_problems(100)`);
+  // Rollen gelten für den ganzen Server; sie fallen erst nach der Datenbank, in der ihre Rechte stehen
+  const rollen: string[] = [];
   return {
     sql,
     migrieren: async (anweisungen) => {
@@ -78,9 +87,23 @@ export async function testDatenbank(praefix: string): Promise<TestDatenbank> {
       await mitAkteur("anna", (tx) => tx.unsafe(`update ${tabelle} set locked_at = '${wann}' where id = '${zeile!.id}'`));
       return zeile!.id as string;
     },
+    appRolle: async (schreibt) => {
+      const rolle = `gobd_app_${randomBytes(4).toString("hex")}`;
+      rollen.push(rolle);
+      await sql.unsafe(`CREATE ROLE ${rolle} NOLOGIN`);
+      await sql.unsafe(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${rolle}`);
+      for (const tabelle of schreibt) await sql.unsafe(`GRANT INSERT, UPDATE, DELETE ON ${tabelle} TO ${rolle}`);
+      return rolle;
+    },
+    alsRolle: (rolle, arbeit) =>
+      mitAkteur("anna", async (tx) => {
+        await tx.unsafe(`SET LOCAL ROLE ${rolle}`);
+        return arbeit(tx);
+      }),
     schliessen: async () => {
       await sql.end();
       await admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      for (const rolle of rollen) await admin.unsafe(`DROP ROLE IF EXISTS ${rolle}`);
       await admin.end();
     },
   };
