@@ -156,7 +156,10 @@ BEGIN
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
-  -- Zeitpunkt beim Schreiben: now() ist der Beginn der Transaktion, eine früh geöffnete datierte damit zurück
+  -- Zeitpunkt beim Schreiben: now() ist der Beginn der Transaktion, eine früh geöffnete datierte damit zurück. Die Sperre
+  -- der Kette hält schon der Eintrag der Zeile im Audit-Log: <präfix>_seal_table meldet die Tabelle auch dort an, und
+  -- <art>_audit feuert nach dem Namen vor diesem Trigger. So steigt created_at mit id.
+  -- https://www.postgresql.org/docs/16/trigger-definition.html
   INSERT INTO ${s}.seals (table_name, row_id, format, digest, created_at)
   VALUES (fmt.table_name, NEW.id, fmt.format, encode(sha256(convert_to(body, 'UTF8')), 'hex'), clock_timestamp())
   RETURNING id INTO seal;

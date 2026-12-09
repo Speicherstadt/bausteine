@@ -32,11 +32,14 @@ export const ANWEISUNGSGRENZE = "--> statement-breakpoint";
 export const SUCHPFAD = "SET search_path = pg_catalog, pg_temp";
 
 /**
- * Feste Textform von Zeitstempeln, Zeiträumen, Binärdaten, Intervallen und Gleitkommazahlen, unabhängig von der Sitzung,
- * für Dokument und Audit-Log. Diese Einstellungen darf jede Rolle setzen; mit extra_float_digits = -15 hielte to_jsonb
- * 1234.5678 als 1000 fest. https://www.postgresql.org/docs/16/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-FORMAT
+ * Feste Textform von Zeitstempeln, Zeiträumen, Binärdaten, Intervallen, Gleitkommazahlen und Geldbeträgen, unabhängig von
+ * der Sitzung, für Dokument und Audit-Log. Diese Einstellungen darf jede Rolle setzen; mit extra_float_digits = -15 hielte
+ * to_jsonb 1234.5678 als 1000 fest, mit lc_monetary = 'ja_JP.UTF-8' 1234,57 als ￥123,457. C gibt es auf jedem Server.
+ * https://www.postgresql.org/docs/16/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-FORMAT
+ * https://www.postgresql.org/docs/16/runtime-config-client.html#RUNTIME-CONFIG-CLIENT-STATEMENT
  */
-export const TEXTFORM = "SET TimeZone = 'UTC' SET DateStyle = 'ISO, MDY' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1";
+export const TEXTFORM =
+  "SET TimeZone = 'UTC' SET DateStyle = 'ISO, MDY' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 SET lc_monetary = 'C'";
 
 /** Name der Einstellung, in der eine Transaktion ihren Akteur für das Audit-Log setzt (set_config(…, true)) */
 export function akteurEinstellung(praefix: string): string {
@@ -201,7 +204,8 @@ BEGIN
   NEW.seq := coalesce(last.seq, 0) + 1;
   NEW.prev_hash := coalesce(last.row_hash, ${s}.${p}_audit_genesis());
   -- Zeitpunkt unter der Sperre und nicht aus dem Standardwert: now() ist der Beginn der Transaktion, eine früh geöffnete
-  -- datierte damit vor ihren Vorgänger zurück, ein geänderter Standardwert ebenso. So steigt at mit seq.
+  -- datierte damit vor ihren Vorgänger zurück, ein geänderter Standardwert ebenso. So steigt at mit seq, solange die Uhr
+  -- des Servers nicht zurückspringt.
   -- https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT
   NEW.at := clock_timestamp();
   NEW.row_hash := ${s}.${p}_audit_hash(NEW.prev_hash, NEW);
