@@ -116,6 +116,64 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
     }
   });
 
+  it("Angriff: Einstellungen der Sitzung ändern nicht, was das Audit-Log festhält", async () => {
+    await sql.unsafe(`
+      CREATE TABLE messungen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), wert double precision NOT NULL, dauer interval NOT NULL,
+        zeitraum tstzrange NOT NULL, roh bytea NOT NULL);
+      SELECT kern_audit_table('messungen');
+    `);
+    const app = await db.appRolle(["messungen"]);
+    const schreibe = (einstellungen: string) =>
+      db.alsRolle(app, async (tx) => {
+        await tx.unsafe(einstellungen);
+        const [zeile] = await tx`insert into messungen (wert, dauer, zeitraum, roh)
+          values (1234.5678, '1 day 2 hours', '[2026-01-02 10:00+00, 2026-03-04 12:00+00)', '\\x00ff') returning id`;
+        return zeile!.id as string;
+      });
+    // Jede Rolle darf diese Einstellungen setzen; kern_audit() schreibt mit den Rechten des Eigentümers.
+    // extra_float_digits = -15 hielte 1234.5678 als 1000 fest.
+    const verstellt = await schreibe(
+      "set local extra_float_digits = -15; set local DateStyle = 'SQL, DMY'; set local IntervalStyle = 'sql_standard'; set local bytea_output = 'escape'; set local TimeZone = 'America/New_York'",
+    );
+    const ueblich = await schreibe("set local TimeZone = 'Europe/Berlin'");
+    const eintraege = await sql<{ row_id: string; werte: Record<string, unknown> }[]>`
+      select row_id, new_value - 'id' as werte from audit_log where table_name = 'messungen' order by seq`;
+    expect(eintraege.map((e) => e.row_id)).toEqual([verstellt, ueblich]);
+    expect(eintraege[0]!.werte).toEqual(eintraege[1]!.werte);
+    expect(eintraege[0]!.werte.wert).toBe(1234.5678);
+  });
+
+  it("Angriff: eine früh geöffnete Transaktion datiert Eintrag und Siegel nicht vor ihre Vorgänger zurück", async () => {
+    await sql.unsafe(`
+      CREATE TABLE vermerke (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), text text NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('vermerke', 'locked_at');
+    `);
+    const app = await db.appRolle(["vermerke"]);
+    const [vorher] = await sql`select (select max(seq) from audit_log) as seq, (select coalesce(max(id), 0) from seals) as siegel`;
+    let begonnen!: () => void;
+    let weiter!: () => void;
+    const offen = new Promise<void>((ja) => (begonnen = ja));
+    const freigabe = new Promise<void>((ja) => (weiter = ja));
+    // now() steht mit dem Beginn dieser Transaktion fest; sie schreibt erst, nachdem eine spätere ihre Einträge abgeschlossen hat
+    const spaeter = db.alsRolle(app, async (tx) => {
+      begonnen();
+      await freigabe;
+      await tx`insert into vermerke (text, locked_at) values ('zurückdatiert', now())`;
+    });
+    await offen;
+    await db.alsRolle(app, (tx) => tx`insert into vermerke (text, locked_at) values ('vorher geschrieben', now())`);
+    weiter();
+    await spaeter;
+    // In SQL verglichen: Date in JavaScript kennt nur Millisekunden
+    expect(
+      await sql`
+        select 'audit_log ' || seq as zurueck from (select seq, at < lag(at) over (order by seq) as frueher from audit_log where seq > ${vorher!.seq}) k where frueher
+        union all
+        select 'seals ' || id from (select id, created_at < lag(created_at) over (order by id) as frueher from seals where id > ${vorher!.siegel}) s where frueher`,
+    ).toEqual([]);
+    expect(await sql`select count(*)::int as n from seals where id > ${vorher!.siegel}`).toEqual([{ n: 2 }]);
+  });
+
   it("Angriff: eine Zeile, an der die Prüfung scheitert, ist ein Befund und legt die übrigen Zeilen und Arten nicht lahm", async () => {
     await sql.unsafe(`
       CREATE TABLE messwerte (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), daten json NOT NULL, locked_at timestamptz);
