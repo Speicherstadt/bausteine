@@ -176,6 +176,31 @@ describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
     ]);
   });
 
+  // Es zählt das Format direkt davor: Verweise, die erst ein späteres Format nennt (hier nach einer neuen bytea-Spalte),
+  // verlangt der Kern wieder; hat eines sie ausdrücklich abgelegt, das nächste nicht
+  it("verlangt die Verweise genau dann, wenn das Format direkt davor welche nennt", async () => {
+    const funktion = (name: string) => `
+      CREATE FUNCTION ${name}(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'titel', t.titel, 'scan', encode(sha256(t.scan), 'hex'), 'locked_at', t.locked_at) FROM plaene t WHERE t.id = $1; END;`;
+    await sql.unsafe(`
+      CREATE TABLE plaene (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), titel text NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('plaene', 'locked_at');
+      ALTER TABLE plaene ADD COLUMN scan bytea;
+      SELECT kern_seal_format('plaene');
+      ${funktion("kern_doc_plan_3")}
+      ${funktion("kern_doc_plan_4")}
+    `);
+    await expect(sql`select kern_seal_format('plaene', 'kern_doc_plan_3')`).rejects.toThrow(/Das Format davor nennt Verweise auf Inhalte: contents angeben/);
+    await sql`select kern_seal_format('plaene', 'kern_doc_plan_3', ARRAY[]::text[])`;
+    await sql`select kern_seal_format('plaene', 'kern_doc_plan_4')`;
+    expect(await sql`select format, content_paths from seal_formats where table_name = 'plaene' order by 1`).toEqual([
+      { format: 1, content_paths: [] },
+      { format: 2, content_paths: ['$."scan"'] },
+      { format: 3, content_paths: [] },
+      { format: 4, content_paths: [] },
+    ]);
+  });
+
   // Welche Stellen Verweise sind, steht nur am Format. Zeigt es an den Triggern vorbei auf eine andere Stelle, sucht die
   // Prüfung dort keinen Inhalt mehr: Ein gelöschter Inhalt fiele nicht auf, das Dokument ließe sich nicht mehr aufbauen.
   it("Angriff: meldet ein Format, dessen Stellen mit Verweisen an den Triggern vorbei geändert wurden; ein gelöschter Inhalt fiele sonst nicht mehr auf", async () => {

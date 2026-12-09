@@ -116,6 +116,23 @@ describe.skipIf(!testUrl)("Angriffe auf Siegel über ein Dokument", () => {
     expect(await befundeZu("gebuehren")).toEqual([]);
   });
 
+  // Auch das erste Format einer Art hat seine Nummer: 0 für den Bestand aus der Umstellung, sonst 1
+  it("nimmt als erstes Format einer Art nur 0 oder 1 an, auch bei einem INSERT an der Anmeldung vorbei", async () => {
+    for (const nummer of [2147483647, 2, -1]) {
+      await expect(
+        sql`insert into seal_formats (table_name, format, builder) values ('erinnerungen', ${nummer}, 'kern_doc_erinnerungen_1')`,
+        String(nummer),
+      ).rejects.toThrow(/Formate der Art erinnerungen zählen fortlaufend, das nächste ist 1/);
+    }
+    await sql.unsafe(`
+      CREATE TABLE erinnerungen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), stufe integer NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('erinnerungen', 'locked_at');
+    `);
+    const id = await festgeschrieben("erinnerungen", "2");
+    expect(await dokument(id)).toMatchObject({ format: 1 });
+    expect(await befundeZu("erinnerungen")).toEqual([]);
+  });
+
   // Ein neues Format braucht keine Sperre zu umgehen, seal_formats lässt sich ergänzen. Die eingebaute uuid_hash(uuid)
   // liefert eine Zahl aus der id: Als Dokumentfunktion versiegelte sie nichts aus der Zeile, und der Abgleich vergliche
   // die Zahl mit sich selbst.
