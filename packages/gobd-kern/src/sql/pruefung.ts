@@ -4,7 +4,8 @@
  * zuletzt drizzle/0311 dort (Siegel, die im Audit-Log stehen, aber fehlen), für den Abgleich drizzle/0339.
  *
  * Kette und Siegel rechnen über die Daten jeder Zeile. Scheitert das an einer (jsonb zu tief für den Stack, \u0000 in
- * json), ist diese Zeile ein Befund mit der Meldung von Postgres, und die Prüfung läuft weiter (<präfix>_integrity_rows).
+ * json), ist diese Zeile ein Befund mit der Meldung von Postgres, und die Prüfung läuft weiter (<präfix>_integrity_rows);
+ * bei den Formaten ist es ein Befund für alle.
  */
 
 import { SUCHPFAD } from "./vorlage.ts";
@@ -28,7 +29,7 @@ ${formate(s)}
 
 ${siegelJeArt(p, s)}
 
-${siegelGegenKette(s)}
+${siegelGegenKette(p, s)}
 END;
 $$`;
 }
@@ -37,7 +38,9 @@ $$`;
  * Befunde aus abfrage, mit $1 = max_rows und $2 = NULL für alle Zeilen. Scheitert sie, läuft sie Zeile für Zeile, $2 der
  * Schlüssel aus zeilen (schluessel, art, tabelle, zeile, seq, befund); scheitert sie auch an einer Zeile allein, ist das
  * deren Befund, befund mit der Meldung von Postgres dahinter. Gesammelt als jsonb und erst am Ende geliefert: Was RETURN
- * QUERY vor einer Ausnahme schon geliefert hat, nähme die Ausnahme nicht zurück. Abbruch und Zeitlimit fängt WHEN OTHERS nicht.
+ * QUERY vor einer Ausnahme schon geliefert hat, nähme die Ausnahme nicht zurück. Einen Abbruch und statement_timeout
+ * (query_canceled) fängt WHEN OTHERS nicht, die Prüfung bricht dann ab.
+ * https://www.postgresql.org/docs/16/plpgsql-control-structures.html#PLPGSQL-ERROR-TRAPPING
  */
 function zeilenweise(p: string, s: string): string {
   return `CREATE FUNCTION ${s}.${p}_integrity_rows(abfrage text, zeilen text, max_rows integer)
@@ -107,21 +110,26 @@ function kette(p: string, s: string): string {
 
 function formate(s: string): string {
   return `  -- Ein Format gilt nur so, wie es in der Kette steht; sonst ließe sich an den Triggern vorbei die Dokumentfunktion
-  -- austauschen oder eine Art aus der Prüfung nehmen
-  RETURN QUERY
-  SELECT 'siegel'::text, coalesce(f.table_name, a.new_value ->> 'table_name'), NULL::text, a.seq,
-    CASE
-      WHEN f.table_name IS NULL THEN 'Angemeldetes Format fehlt in seal_formats'
-      WHEN a.id IS NULL THEN 'Format fehlt im Audit-Log'
-      ELSE 'Format weicht vom Eintrag im Audit-Log ab'
-    END
-    FROM ${s}.seal_formats f
-    FULL JOIN (SELECT * FROM ${s}.audit_log WHERE table_name = 'seal_formats' AND action = 'INSERT') a
-      ON a.new_value ->> 'table_name' = f.table_name AND a.new_value ->> 'format' = f.format::text
-   WHERE f.table_name IS NULL OR a.id IS NULL OR a.new_value ->> 'builder' IS DISTINCT FROM f.builder
-      OR a.new_value -> 'content_paths' IS DISTINCT FROM to_jsonb(f.content_paths)
-   ORDER BY 2, 4
-   LIMIT max_rows;
+  -- austauschen oder eine Art aus der Prüfung nehmen. Formate sind wenige; scheitert der Vergleich an einem (ein Pfad
+  -- zu lang für den Stack), ist das ein Befund für alle.
+  BEGIN
+    RETURN QUERY
+    SELECT 'siegel'::text, coalesce(f.table_name, a.new_value ->> 'table_name'), NULL::text, a.seq,
+      CASE
+        WHEN f.table_name IS NULL THEN 'Angemeldetes Format fehlt in seal_formats'
+        WHEN a.id IS NULL THEN 'Format fehlt im Audit-Log'
+        ELSE 'Format weicht vom Eintrag im Audit-Log ab'
+      END
+      FROM ${s}.seal_formats f
+      FULL JOIN (SELECT * FROM ${s}.audit_log WHERE table_name = 'seal_formats' AND action = 'INSERT') a
+        ON a.new_value ->> 'table_name' = f.table_name AND a.new_value ->> 'format' = f.format::text
+     WHERE f.table_name IS NULL OR a.id IS NULL OR a.new_value ->> 'builder' IS DISTINCT FROM f.builder
+        OR a.new_value -> 'content_paths' IS DISTINCT FROM to_jsonb(f.content_paths)
+     ORDER BY 2, 4
+     LIMIT max_rows;
+  EXCEPTION WHEN OTHERS THEN
+    RETURN QUERY SELECT 'siegel'::text, 'seal_formats'::text, NULL::text, NULL::bigint, 'Prüfung der Formate scheitert: ' || SQLERRM;
+  END;
 
   RETURN QUERY
   SELECT 'siegel'::text, s.table_name, s.row_id::text, NULL::bigint, 'Format des Siegels ist nicht angemeldet'::text
@@ -139,7 +147,7 @@ function formate(s: string): string {
  */
 function siegelJeArt(p: string, s: string): string {
   return `  FOR k IN
-    SELECT f.table_name AS kind, f.format AS nr, f.builder, f.content_paths AS paths, r.relation, r.locked_column,
+    SELECT f.table_name AS kind, f.format AS nr, f.builder, r.relation, r.locked_column,
            f.format = max(f.format) OVER (PARTITION BY f.table_name) AS newest
       FROM ${s}.seal_formats f
       LEFT JOIN ${s}.${p}_sealed_relations() r ON r.table_name = f.table_name
@@ -166,10 +174,12 @@ function siegelJeArt(p: string, s: string): string {
         format('Dokumentfunktion %s ist nicht mit BEGIN ATOMIC angelegt', k.builder);
     END IF;
     locked := CASE WHEN k.locked_column IS NULL THEN 'true' ELSE format('t.%I IS NOT NULL', k.locked_column) END;
-    -- Scheitert die Dokumentfunktion an einer Zeile, ist das ihr einziger Befund
+    -- Scheitert die Dokumentfunktion an einer Zeile, ist das ihr einziger Befund. Die Pfade des Formats liest die Abfrage
+    -- selbst: Als Text eingesetzt, bräche ein Pfad, der zu lang für den Stack ist, die Prüfung schon hier ab.
     RETURN QUERY SELECT * FROM ${s}.${p}_integrity_rows(format($q$
       SELECT x.art, %1$L::text AS tabelle, s.row_id::text AS zeile, NULL::bigint AS seq, x.befund
         FROM ${s}.seals s
+       CROSS JOIN (SELECT f.content_paths AS paths FROM ${s}.seal_formats f WHERE f.table_name = %1$L AND f.format = %5$s) fp
         LEFT JOIN ${s}.seal_documents d ON d.seal_id = s.id
         LEFT JOIN %2$s t ON t.id = s.row_id
        CROSS JOIN LATERAL (SELECT t.id IS NOT NULL AS da, t.id IS NOT NULL AND (%3$s) AS fest) z
@@ -184,7 +194,7 @@ function siegelJeArt(p: string, s: string): string {
             AND encode(sha256(convert_to(%6$s, 'UTF8')), 'hex') IS DISTINCT FROM s.digest
          UNION ALL
          SELECT 'siegel', 'Inhalt zum Dokument fehlt' WHERE z.fest AND d.seal_id IS NOT NULL
-            AND EXISTS (SELECT 1 FROM ${s}.${p}_seal_refs(d.body, %7$L::jsonpath[]) r WHERE NOT EXISTS (SELECT 1 FROM ${s}.seal_contents c WHERE c.sha256 = r))
+            AND EXISTS (SELECT 1 FROM ${s}.${p}_seal_refs(d.body, fp.paths) r WHERE NOT EXISTS (SELECT 1 FROM ${s}.seal_contents c WHERE c.sha256 = r))
          UNION ALL
          SELECT 'abgleich', 'Tabellen weichen vom Dokument ab' WHERE z.fest AND d.seal_id IS NOT NULL
             AND NOT ${s}.${p}_seal_matches(d.body, ${s}.${p}_seal_build(%4$L, s.row_id), %5$s)
@@ -192,8 +202,7 @@ function siegelJeArt(p: string, s: string): string {
        WHERE s.table_name = %1$L AND s.format = %5$s AND ($2 IS NULL OR s.id = $2)
        ORDER BY s.id, x.art DESC, x.befund
        LIMIT $1
-    $q$, k.kind, k.relation, locked, k.builder, k.nr,
-      CASE WHEN k.nr = 0 THEN format('${s}.${p}_seal_hashed(d.body, %L::jsonpath[])', k.paths) ELSE 'd.body' END, k.paths),
+    $q$, k.kind, k.relation, locked, k.builder, k.nr, CASE WHEN k.nr = 0 THEN '${s}.${p}_seal_hashed(d.body, fp.paths)' ELSE 'd.body' END),
       format($q$SELECT s.id AS schluessel, 'siegel' AS art, %1$L AS tabelle, s.row_id::text AS zeile, NULL::bigint AS seq,
                        'Prüfung der Zeile scheitert' AS befund
                   FROM ${s}.seals s WHERE s.table_name = %1$L AND s.format = %2$s ORDER BY s.id$q$, k.kind, k.nr),
@@ -228,7 +237,7 @@ function neuestesFormat(s: string): string {
      ORDER BY a.attnum;`;
 }
 
-function siegelGegenKette(s: string): string {
+function siegelGegenKette(p: string, s: string): string {
   return `  -- Jedes Siegel aus der Kette gibt es noch: Wer eine festgeschriebene Zeile samt Siegel an den Triggern vorbei löscht,
   -- hinterlässt keine Zeile, von der die Prüfungen oben ausgehen. Der Eintrag des Siegels im Audit-Log bleibt, seals ist
   -- nur anhängbar; ihn zu löschen reißt eine Lücke in die Kette.
@@ -241,18 +250,22 @@ function siegelGegenKette(s: string): string {
    LIMIT max_rows;
 
   -- Ein Siegel gilt nur so, wie es in der Kette steht. Einträge aus der Zeit vor den Dokumenten nennen kein Format: Format 0.
-  RETURN QUERY
-  SELECT 'siegel'::text, s.table_name, s.row_id::text, a.seq,
-    CASE WHEN a.id IS NULL THEN 'Siegel fehlt im Audit-Log' ELSE 'Siegel weicht vom Eintrag im Audit-Log ab' END
+  RETURN QUERY SELECT * FROM ${s}.${p}_integrity_rows($q$
+  SELECT 'siegel'::text AS art, s.table_name AS tabelle, s.row_id::text AS zeile, a.seq,
+    CASE WHEN a.id IS NULL THEN 'Siegel fehlt im Audit-Log' ELSE 'Siegel weicht vom Eintrag im Audit-Log ab' END AS befund
     FROM ${s}.seals s
     LEFT JOIN ${s}.audit_log a ON a.table_name = 'seals' AND a.row_id = s.id::text AND a.action = 'INSERT'
-   WHERE a.id IS NULL
+   WHERE ($2 IS NULL OR s.id = $2)
+     AND (a.id IS NULL
       OR a.new_value ->> 'digest' IS DISTINCT FROM s.digest
       OR coalesce(a.new_value ->> 'format', '0') IS DISTINCT FROM s.format::text
       -- seals.columns gibt es nur nach einer Umstellung (umstellung.ts); dort gilt die Spaltenliste eines alten Siegels weiter
       OR a.new_value -> 'columns' IS DISTINCT FROM to_jsonb(s) -> 'columns'
       OR a.new_value ->> 'row_id' IS DISTINCT FROM s.row_id::text
-      OR a.new_value ->> 'table_name' IS DISTINCT FROM s.table_name
+      OR a.new_value ->> 'table_name' IS DISTINCT FROM s.table_name)
    ORDER BY s.id
-   LIMIT max_rows;`;
+   LIMIT $1$q$,
+    $q$SELECT s.id AS schluessel, 'siegel' AS art, s.table_name AS tabelle, s.row_id::text AS zeile, NULL::bigint AS seq,
+              'Prüfung des Siegels gegen das Audit-Log scheitert' AS befund
+         FROM ${s}.seals s ORDER BY s.id$q$, max_rows);`;
 }
