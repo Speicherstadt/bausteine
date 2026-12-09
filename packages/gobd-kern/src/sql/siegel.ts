@@ -17,6 +17,9 @@
 /** Feste Textform von Zeitstempeln, Binärdaten, Intervallen und Gleitkommazahlen, unabhängig von der Sitzung */
 const TEXTFORM = "SET TimeZone = 'UTC' SET bytea_output = 'hex' SET IntervalStyle = 'postgres' SET extra_float_digits = 1";
 
+/** Ein JSON-Pfad nur aus Schlüsseln und [*], in der Textform von Postgres: $."anhaenge"[*]."datei" */
+const EINFACHER_PFAD = String.raw`^\$(\."([^"\\]|\\.)*"|\[\*\])+$`;
+
 /** Tabellen für Formate, Dokumente und ausgelagerte Inhalte samt ihren Sperren; seals legt die Vorlage selbst an */
 export function dokumentTabellen(p: string): string[] {
   return [
@@ -46,6 +49,26 @@ export function dokumentTabellen(p: string): string[] {
       `CREATE TRIGGER ${tabelle}_no_truncate BEFORE TRUNCATE ON ${tabelle}
   FOR EACH STATEMENT EXECUTE FUNCTION ${p}_reject_truncate()`,
     ]),
+    // Was sich an einem Format nicht mehr heilen ließe, hält die Tabelle selbst, auch bei einem INSERT an
+    // <präfix>_seal_format vorbei. Die Nummer: seal_formats ist nur anhängbar, und das höchste Format gilt für neue Siegel;
+    // eine frei gewählte bliebe für immer das neueste. Die Verweise: Ein Pfad mit Filter, Methode oder strict kann an
+    // einem Dokument scheitern und bräche damit die Prüfung ab, einer aus Schlüsseln und [*] nicht.
+    `CREATE FUNCTION ${p}_seal_format_rules() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  naechstes integer := (SELECT max(f.format) + 1 FROM seal_formats f WHERE f.table_name = NEW.table_name);
+BEGIN
+  IF NEW.format <> naechstes OR (naechstes IS NULL AND NEW.format NOT IN (0, 1)) THEN
+    RAISE EXCEPTION 'Formate der Art % zählen fortlaufend, das nächste ist %', NEW.table_name, coalesce(naechstes, 1) USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT FROM unnest(NEW.content_paths::text[]) AS q WHERE q !~ '${EINFACHER_PFAD}') THEN
+    RAISE EXCEPTION 'Ein Verweis auf Inhalte ist ein Pfad aus Schlüsseln und [*], etwa $.anhaenge[*].datei' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$`,
+    `CREATE TRIGGER seal_formats_rules BEFORE INSERT ON seal_formats
+  FOR EACH ROW EXECUTE FUNCTION ${p}_seal_format_rules()`,
     // Ein Format gilt nur so, wie es in der Kette steht (pruefung.ts)
     `CREATE TRIGGER seal_formats_audit AFTER INSERT OR UPDATE OR DELETE ON seal_formats
   FOR EACH ROW EXECUTE FUNCTION ${p}_audit()`,

@@ -97,6 +97,25 @@ describe.skipIf(!testUrl)("Angriffe auf Siegel über ein Dokument", () => {
     expect(await befundeZu("zahlungen")).toEqual([{ art: "siegel", tabelle: "zahlungen", zeile: null, befund: "Siegel-Trigger der Art fehlt" }]);
   });
 
+  // seal_formats ist nur anhängbar, und das Format mit der höchsten Nummer gilt: Eine frei gewählte Nummer bliebe für immer
+  // das neueste Format, und nach der höchsten Zahl ließe sich keines mehr anmelden
+  it("Angriff: ein direkt in seal_formats eingefügtes Format mit der höchsten Nummer sperrt die Art nicht für jedes weitere Format", async () => {
+    await sql.unsafe(`
+      CREATE TABLE gebuehren (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('gebuehren', 'locked_at');
+    `);
+    for (const nummer of [2147483647, 3, 1, 0]) {
+      await expect(
+        sql`insert into seal_formats (table_name, format, builder) values ('gebuehren', ${nummer}, 'kern_doc_gebuehren_1')`,
+        String(nummer),
+      ).rejects.toThrow(/Formate der Art gebuehren zählen fortlaufend, das nächste ist 2/);
+    }
+    await sql.unsafe("ALTER TABLE gebuehren ADD COLUMN notiz text; SELECT kern_seal_format('gebuehren');");
+    const id = await festgeschrieben("gebuehren", "100, NULL, 'mit Notiz'");
+    expect(JSON.parse((await dokument(id)).body)).toMatchObject({ notiz: "mit Notiz" });
+    expect(await befundeZu("gebuehren")).toEqual([]);
+  });
+
   // Ein neues Format braucht keine Sperre zu umgehen, seal_formats lässt sich ergänzen. Die eingebaute uuid_hash(uuid)
   // liefert eine Zahl aus der id: Als Dokumentfunktion versiegelte sie nichts aus der Zeile, und der Abgleich vergliche
   // die Zahl mit sich selbst.

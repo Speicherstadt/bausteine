@@ -127,6 +127,29 @@ describe.skipIf(!testUrl)("Inhalte unter ihrem SHA-256", () => {
     expect(await sql`select 1 from seal_formats where table_name = 'fotos'`).toEqual([]);
   });
 
+  // Ein Pfad mit Filter, Methode oder strict kann an einem Dokument scheitern; ein Pfad aus Schlüsseln und [*] nicht
+  it("nimmt als Verweis nur Pfade aus Schlüsseln und [*] an, auch bei einem INSERT an der Anmeldung vorbei", async () => {
+    await sql.unsafe(`
+      CREATE TABLE fristen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tag date NOT NULL, datei bytea, locked_at timestamptz);
+      CREATE FUNCTION kern_doc_fristen(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+      BEGIN ATOMIC SELECT jsonb_build_object('id', t.id, 'tag', t.tag, 'datei', encode(sha256(t.datei), 'hex'), 'locked_at', t.locked_at) FROM fristen t WHERE t.id = $1; END;
+    `);
+    const pfade = ['$ ? (@.tag.datetime() < "2030-01-01".datetime()).datei', "strict $.datei", "$.dateien[0]", "$.datei.type()", "$.**.datei", "$.*", "$"];
+    for (const pfad of pfade) {
+      await expect(sql`select kern_seal_table('fristen', 'locked_at', 'kern_doc_fristen', ${[pfad]})`, pfad).rejects.toThrow(
+        /Ein Verweis auf Inhalte ist ein Pfad aus Schlüsseln und \[\*\]/,
+      );
+    }
+    expect(await sql`select tgname from pg_trigger where tgrelid = 'fristen'::regclass and not tgisinternal`).toEqual([]);
+    await sql`select kern_seal_table('fristen', 'locked_at', 'kern_doc_fristen', ARRAY['$.datei', '$."an hang"[*].datei'])`;
+    await expect(
+      sql`insert into seal_formats (table_name, format, builder, content_paths) values ('fristen', 2, 'kern_doc_fristen', ARRAY['strict $.datei']::jsonpath[])`,
+    ).rejects.toThrow(/Ein Verweis auf Inhalte ist ein Pfad aus Schlüsseln und \[\*\]/);
+    expect(await sql`select format, content_paths from seal_formats where table_name = 'fristen'`).toEqual([
+      { format: 1, content_paths: ['$."datei"', '$."an hang"[*]."datei"'] },
+    ]);
+  });
+
   // Sonst legte der Kern für neue Siegel still keinen Inhalt mehr ab und vermisste keinen
   it("lehnt ein weiteres Format mit eigener Dokumentfunktion ab, das die Verweise des Formats davor nicht wieder nennt", async () => {
     const funktion = (name: string) => `
