@@ -145,13 +145,12 @@ describe.skipIf(!testUrl)("Härtung der Vorlage", () => {
         SET search_path = pg_catalog;
         SELECT buch.buch_seal_table('buch.posten', 'locked_at');
       `);
-      const befunde = await eigene.sql.begin(async (tx) => {
+      await eigene.sql.begin(async (tx) => {
         await tx`set local search_path = pg_catalog`;
         await tx`select pg_catalog.set_config('buch.actor', 'anna', true)`;
         await tx`insert into buch.posten (betrag_cent, datei, locked_at) values (700, '\\x01', now())`;
-        return tx`select art, tabelle, befund from buch.buch_integrity_problems(100)`;
       });
-      expect(befunde).toEqual([]);
+      expect(await eigene.sql`select art, tabelle, befund from buch.buch_integrity_problems(100)`).toEqual([]);
       expect(await eigene.sql`select count(*)::int as n from buch.seals`).toEqual([{ n: 1 }]);
     } finally {
       await eigene.schliessen();

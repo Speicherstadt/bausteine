@@ -245,7 +245,8 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
       SELECT kern_seal_table('fahrten', 'locked_at');
     `);
     await festgeschrieben("fahrten", "12, '2026-02-03'");
-    const abfrage = "SELECT jsonb_build_object('id', t.id, 'km', t.km, 'tag', t.tag::date, 'locked_at', t.locked_at) FROM fahrten t WHERE t.id = $1";
+    // Mit Schema: Ohne BEGIN ATOMIC sucht die Funktion ihre Tabelle erst beim Aufruf, und die Vorlage ruft sie mit festem Suchpfad auf
+    const abfrage = "SELECT jsonb_build_object('id', t.id, 'km', t.km, 'tag', t.tag::date, 'locked_at', t.locked_at) FROM public.fahrten t WHERE t.id = $1";
     const umbau = (rumpf: string) => `
       SELECT kern_migration_begin();
       DROP FUNCTION kern_doc_fahrten_1(uuid);

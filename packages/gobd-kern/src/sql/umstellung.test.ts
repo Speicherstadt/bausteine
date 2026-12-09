@@ -270,4 +270,29 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
       { dokumente: null, alt: true },
     ]);
   });
+
+  // Bis 0.3 nannten auch die Funktionen von Audit-Log und Sperren ihre Tabellen ohne Schema; die Umstellung legt sie neu an
+  it("Angriff: nach der Umstellung schreibt keine temporäre Tabelle audit_log am Audit-Log vorbei, und die App braucht dort nur SELECT", async () => {
+    await bestand();
+    await umstellen();
+    const funktionen = await sql<{ name: string; suchpfad: string[] | null; eigentuemer: boolean }[]>`
+      select p.oid::regprocedure::text as name, p.proconfig as suchpfad, p.prosecdef as eigentuemer
+        from pg_proc p where p.pronamespace = 'public'::regnamespace and starts_with(p.proname, 'kern_') order by 1`;
+    expect(funktionen.filter((f) => !f.suchpfad?.includes("search_path=pg_catalog, pg_temp")).map((f) => f.name)).toEqual([]);
+    const eigentuemer = funktionen.filter((f) => f.eigentuemer).map((f) => f.name);
+    expect(eigentuemer).toEqual(["kern_audit()", "kern_audit_chain_head()", "kern_seal()"]);
+    const app = await db.appRolle(["belege"]);
+    for (const funktion of eigentuemer) {
+      expect(await sql`select has_function_privilege(${app}, ${funktion}, 'EXECUTE') as darf`).toEqual([{ darf: false }]);
+    }
+    const id = await db.alsRolle(app, async (tx) => {
+      await tx`discard plans`;
+      await tx`create temp table audit_log (actor text, table_name text, row_id text, action text, old_value jsonb, new_value jsonb) on commit drop`;
+      const [zeile] = await tx`insert into belege (nummer, betrag_cent, datei, locked_at) values ('RE-9', 900, '\\x01', now()) returning id`;
+      return zeile!.id as string;
+    });
+    expect(await sql`select format from seals where row_id = ${id}`).toEqual([{ format: 1 }]);
+    expect(await sql`select action from public.audit_log where table_name = 'belege' and row_id = ${id}`).toEqual([{ action: "INSERT" }]);
+    expect(await db.befunde()).toEqual([]);
+  });
 });

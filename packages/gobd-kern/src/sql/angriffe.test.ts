@@ -28,9 +28,9 @@ describe.skipIf(!testUrl)("Angriffe auf Siegel über ein Dokument", () => {
     await sql.unsafe(`
       CREATE TABLE gutschriften (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
       SELECT kern_seal_table('gutschriften', 'locked_at');
-      -- liefert, was im Dokument steht, statt was in der Tabelle steht
+      -- liefert, was im Dokument steht, statt was in der Tabelle steht; mit Schema, die Vorlage ruft sie mit festem Suchpfad auf
       CREATE FUNCTION kern_doc_blind(rid uuid) RETURNS jsonb LANGUAGE sql STABLE AS
-        'SELECT d.body::jsonb FROM seals s JOIN seal_documents d ON d.seal_id = s.id WHERE s.row_id = rid';
+        'SELECT d.body::jsonb FROM public.seals s JOIN public.seal_documents d ON d.seal_id = s.id WHERE s.row_id = rid';
     `);
     const id = await festgeschrieben("gutschriften", "9900");
     await db.vorbei(async (tx) => {
@@ -159,8 +159,10 @@ describe.skipIf(!testUrl)("Angriffe auf Siegel über ein Dokument", () => {
     let gefunden: Awaited<ReturnType<typeof befundeZu>> = [];
     await sql
       .begin(async (tx) => {
+        // Im Schema der Vorlage: Nur dort ruft sie eine Dokumentfunktion auf, eine aus pg_catalog wie uuid_hash fehlte ihr
         await tx.unsafe(`
           ALTER TABLE seal_formats DROP CONSTRAINT IF EXISTS seal_formats_builder_prefix;
+          CREATE FUNCTION uuid_hash(rid uuid) RETURNS jsonb LANGUAGE sql STABLE AS 'SELECT jsonb_build_object(''id'', rid)';
           INSERT INTO seal_formats (table_name, format, builder) VALUES ('abschlaege', 2, 'uuid_hash');
         `);
         gefunden = await tx<typeof gefunden>`select art, tabelle, zeile, befund from kern_integrity_problems(100) where tabelle = 'abschlaege'`;

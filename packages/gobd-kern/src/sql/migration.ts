@@ -7,17 +7,19 @@
  * nicht ihren Inhalt ändern.
  */
 
-export function migrationsSperre(p: string): string[] {
+import { SUCHPFAD } from "./vorlage.ts";
+
+export function migrationsSperre(p: string, s: string): string[] {
   return [
-    `CREATE FUNCTION ${p}_migration_begin() RETURNS void
-LANGUAGE plpgsql AS $$
+    `CREATE FUNCTION ${s}.${p}_migration_begin() RETURNS void
+LANGUAGE plpgsql ${SUCHPFAD} AS $$
 BEGIN
   DROP TABLE IF EXISTS pg_temp.${p}_migration_befunde;
-  CREATE TEMP TABLE ${p}_migration_befunde ON COMMIT DROP AS SELECT * FROM ${p}_integrity_problems(NULL);
+  CREATE TEMP TABLE ${p}_migration_befunde ON COMMIT DROP AS SELECT * FROM ${s}.${p}_integrity_problems(NULL);
 END;
 $$`,
-    `CREATE FUNCTION ${p}_migration_check() RETURNS void
-LANGUAGE plpgsql AS $$
+    `CREATE FUNCTION ${s}.${p}_migration_check() RETURNS void
+LANGUAGE plpgsql ${SUCHPFAD} AS $$
 DECLARE
   neu record;
 BEGIN
@@ -26,10 +28,10 @@ BEGIN
   END IF;
   -- Den Kopf der Kette schreibt ein Trigger erst beim Commit fort. Hier vorziehen, sonst gälte jeder Eintrag, den die
   -- Migration ins Audit-Log schreibt (etwa ein neues Format), als Befund am Kopf; danach wieder wie zuvor.
-  SET CONSTRAINTS audit_log_chain_head IMMEDIATE;
-  SET CONSTRAINTS audit_log_chain_head DEFERRED;
+  SET CONSTRAINTS ${s}.audit_log_chain_head IMMEDIATE;
+  SET CONSTRAINTS ${s}.audit_log_chain_head DEFERRED;
   SELECT count(*) OVER () AS anzahl, n.* INTO neu
-    FROM (SELECT * FROM ${p}_integrity_problems(NULL) EXCEPT SELECT * FROM pg_temp.${p}_migration_befunde) n
+    FROM (SELECT * FROM ${s}.${p}_integrity_problems(NULL) EXCEPT SELECT * FROM pg_temp.${p}_migration_befunde) n
    ORDER BY n.art, n.tabelle, n.zeile
    LIMIT 1;
   IF FOUND THEN
