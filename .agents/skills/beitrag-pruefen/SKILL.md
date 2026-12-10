@@ -12,7 +12,7 @@ Der Skill beantwortet vier Fragen, die das TDD-Review nicht stellt: **Wollen wir
 
 Grundsätze:
 
-- Ein Befund braucht hier **keinen roten Test**, aber einen Beleg: Datei und Zeile, ein Satz aus der Quelle, eine Regel mit Abschnitt. Meinungen ohne Beleg und Geschmack (Namen, Stil) sind kein Befund.
+- Ein Befund braucht hier **keinen roten Test**, aber einen Beleg: Datei und Zeile, ein Satz aus der Quelle, eine Regel mit Abschnitt. Meinungen ohne Beleg sind kein Befund; ein neuer Name gegen die Namensregel des Projekts (seine Konventionen) ist einer.
 - **Wir machen fertig** (Maintainer-Prüfung): Ist die Änderung gewollt, übernehmen wir, was fehlt, bis die CI grün ist, und mergen. Gewartet wird nur bei einer größeren Lücke, höchstens zwei Tage (Schritt 6). Der Aufruf des Skills durch den Maintainer ist die Zustimmung zu Kommentar, Commits und Merge; ein Collaborator braucht für den Merge weiter die Zustimmung des Maintainers.
 - **Anhalten und fragen** (Maintainer-Prüfung) nur, wenn ein Mensch entscheiden muss (Schritt 5): Ablehnen, Teilen, ein Widerspruch zur Beschlusslage oder ein Überschreiten des beschlossenen Umfangs ohne Freigabe, eine offene Frage des Autors, die nur der Maintainer entscheiden kann, eine grundsätzliche Entscheidung oder eine fachliche Frage, die die Quelle nicht eindeutig beantwortet.
 - **Fachlich heikel** (Schritt 2): Hier wird alles bis grün fertig gemacht, gemergt aber erst nach einem „OK“ des Maintainers (Schritt 7). Tests finden keine falsche fachliche Annahme, ein Mensch vielleicht.
