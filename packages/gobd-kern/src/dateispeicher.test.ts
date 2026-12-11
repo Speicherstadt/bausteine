@@ -232,6 +232,19 @@ describe("auflisten", () => {
     expect(await alle(speicher.auflisten())).toEqual([{ art: "datei", sha256: hash, groesse: inhalt.byteLength, geaendert: expect.any(Date) }]);
   });
 
+  it("Angriff: ein Ordner des Speichers als Verknüpfung nach außen bringt keine fremden Dateien in die Liste", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => join(dir, "speicher") });
+    const hash = await speicher.speichern(inhalt);
+    const aussen = join(dir, "aussen");
+    const fremd = `cd${"7".repeat(62)}`;
+    await mkdir(aussen);
+    await writeFile(join(aussen, fremd), "außerhalb");
+    await writeFile(join(aussen, `${fremd}.0123456789ab.tmp`), "außerhalb");
+    await symlink(aussen, join(dir, "speicher", "cd"));
+
+    expect(await alle(speicher.auflisten())).toEqual([{ art: "datei", sha256: hash, groesse: inhalt.byteLength, geaendert: expect.any(Date) }]);
+  });
+
   it("liefert für einen Speicher, den es noch nicht gibt, nichts", async () => {
     const speicher = dateispeicher({ verzeichnis: () => join(dir, "noch-nicht-angelegt") });
     expect(await alle(speicher.auflisten())).toEqual([]);
