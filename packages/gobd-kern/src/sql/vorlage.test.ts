@@ -1,6 +1,7 @@
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type TestDatenbank, testDatenbank, testUrl } from "../testing/datenbank.ts";
+import { umstellungSql } from "./umstellung.ts";
 import { akteurEinstellung, vorlageSql } from "./vorlage.ts";
 
 /* Die Vorlage gegen eine eigene, frische Datenbank (testing/datenbank.ts); ohne TEST_DATABASE_URL übersprungen */
@@ -49,7 +50,7 @@ describe.skipIf(!testUrl)("SQL-Vorlage gegen Postgres", () => {
     expect(await befunde()).toEqual([]);
   });
 
-  it("setzt die Zeitpunkte von Eintrag und Siegel selbst, nicht aus den Standardwerten", async () => {
+  it("setzt die Zeitpunkte von Eintrag und Siegel selbst beim Schreiben, nicht aus den Standardwerten", async () => {
     const zurueck = new Error("zurückrollen");
     await sql
       .begin(async (tx) => {
@@ -57,8 +58,10 @@ describe.skipIf(!testUrl)("SQL-Vorlage gegen Postgres", () => {
         await tx`alter table seals alter column created_at set default '2020-01-01 00:00:00+00'`;
         await tx`select set_config(${akteurEinstellung("kern")}, 'anna', true)`;
         const [beleg] = await tx`insert into eingaenge (sha256) values ('ab') returning id`;
-        expect(await tx`select at = now() as jetzt from audit_log order by seq desc limit 1`).toEqual([{ jetzt: true }]);
-        expect(await tx`select created_at = now() as jetzt from seals where row_id = ${beleg!.id}`).toEqual([{ jetzt: true }]);
+        expect(await tx`select at > now() and at <= clock_timestamp() as jetzt from audit_log order by seq desc limit 1`).toEqual([{ jetzt: true }]);
+        expect(await tx`select created_at > now() and created_at <= clock_timestamp() as jetzt from seals where row_id = ${beleg!.id}`).toEqual([
+          { jetzt: true },
+        ]);
         throw zurueck;
       })
       .catch((error: unknown) => {
@@ -173,6 +176,14 @@ describe("vorlageSql", () => {
     expect(() => vorlageSql({ praefix: "x; drop table audit_log" })).toThrow(/Ungültiges Präfix/);
     expect(() => vorlageSql({ praefix: "Groß" })).toThrow(/Ungültiges Präfix/);
     expect(akteurEinstellung("belegt")).toBe("belegt.actor");
+  });
+
+  // Das Schema steht in jeder Funktion; mit pg_temp entstünden die Tabellen der Vorlage still als temporäre
+  it("Angriff: lehnt ein Schema ab, das kein einfacher Bezeichner oder ein Schema des Systems ist", () => {
+    for (const schema of ["x; DROP TABLE audit_log; --", "Buch", "buch.kern", "", "pg_temp", "pg_catalog"]) {
+      expect(() => vorlageSql({ praefix: "kern", schema }), schema).toThrow(/Ungültiges Schema/);
+      expect(() => umstellungSql({ praefix: "kern", schema }), schema).toThrow(/Ungültiges Schema/);
+    }
   });
 
   it("nennt kein Produkt: Funktionen und Sperre tragen nur das Präfix", () => {

@@ -28,6 +28,7 @@ Beschreibung des Pull Requests. Mit Docker oder Podman:
 
 ```sh
 podman run -d --rm --name bausteine-pg -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test -p 55432:5432 postgres:19
+podman exec bausteine-pg localedef --no-archive -i ja_JP -c -f UTF-8 ja_JP.UTF-8
 TEST_DATABASE_URL=postgres://test:test@localhost:55432/test bun run test
 podman stop bausteine-pg
 ```

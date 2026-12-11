@@ -168,7 +168,39 @@ describe.skipIf(!url)("Sperren gegen einen Sollbestand", () => {
     expect(await pruefen()).toEqual({ befunde: [], hinweise: [] });
   });
 
-  // Der Kern liest Trigger mit format('%I.%I'); ein Schema mit Großbuchstaben steht dabei in Anführungszeichen.
+  // Ein zusätzlicher Trigger auf den Siegeln kann beim Festschreiben ein Siegel, sein Dokument, einen Inhalt oder ein Format
+  // ändern oder verwerfen
+  it("Angriff: meldet einen zusätzlichen Trigger auf den Siegeln als Befund, nicht als Hinweis", async () => {
+    const tabellen = ["seal_contents", "seal_documents", "seal_formats", "seals"];
+    const { befunde, hinweise } = await pruefenZurueckgerollt(async (tx) => {
+      await tx.unsafe("CREATE FUNCTION fremd_aendern() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$");
+      for (const tabelle of tabellen) {
+        await tx.unsafe(`CREATE TRIGGER ${tabelle}_a BEFORE INSERT ON ${tabelle} FOR EACH ROW EXECUTE FUNCTION fremd_aendern()`);
+      }
+    });
+    expect(befunde).toEqual(tabellen.map((tabelle) => ({ art: "trigger-an-siegeln", tabelle: `public.${tabelle}`, trigger: `${tabelle}_a` })));
+    expect(hinweise.filter((hinweis) => hinweis.art === "trigger-zusaetzlich")).toEqual([]);
+  });
+
+  // Die Trigger-Funktionen mit den Rechten des Eigentümers hängt nur an eine Tabelle, wer sie ausführen darf (sql/vorlage.ts);
+  // wer das wieder vergibt, auch über GRANT … ON ALL FUNCTIONS, lässt die App mit einer eigenen Tabelle ins Audit-Log schreiben
+  it("Angriff: meldet eine Trigger-Funktion mit den Rechten des Eigentümers, die eine andere Rolle ausführen darf", async () => {
+    const rolle = `probe_app_${randomBytes(4).toString("hex")}`;
+    const { befunde } = await pruefenZurueckgerollt(async (tx) => {
+      await tx.unsafe(`CREATE ROLE ${rolle} NOLOGIN`);
+      await tx.unsafe("GRANT EXECUTE ON FUNCTION probe_audit() TO PUBLIC");
+      await tx.unsafe(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${rolle}`);
+    });
+    expect(befunde).toEqual([
+      { art: "funktion-ausfuehrbar", funktion: "public.probe_audit()", rolle: "PUBLIC" },
+      { art: "funktion-ausfuehrbar", funktion: "public.probe_audit()", rolle },
+      { art: "funktion-ausfuehrbar", funktion: "public.probe_audit_chain_head()", rolle },
+      { art: "funktion-ausfuehrbar", funktion: "public.probe_seal()", rolle },
+    ]);
+    expect(await pruefen()).toEqual({ befunde: [], hinweise: [] });
+  });
+
+  // Der Kern liest Trigger mit format('%I.%I'); ein Schema mit Großbuchstaben steht dabei in Anführungszeichen
   it("erkennt einen zusätzlichen Trigger auf dem Audit-Log auch in einem Schema, das Anführungszeichen braucht", async () => {
     const zurueck = new Error("zurückrollen");
     const kern = { schema: "Kern", praefix: "kern" };

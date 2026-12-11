@@ -129,6 +129,9 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
       { table_name: "protokoll", format: 1, builder: "kern_doc_protokoll_1", content_paths: [] },
     ]);
     expect(await sql`select to_regproc('kern_seal_digest') as digest, to_regproc('kern_columns') as columns`).toEqual([{ digest: null, columns: null }]);
+    // Die Anmeldungen stehen im Audit-Log; die Tabelle, die danach niemand mehr liest, ist entfernt
+    expect(await sql`select to_regclass('sealed_tables') as tabelle`).toEqual([{ tabelle: null }]);
+    expect(await sql`select count(*)::int as anzahl from audit_log where table_name = 'sealed_tables' and action = 'INSERT'`).toEqual([{ anzahl: 2 }]);
   });
 
   it("lässt danach auch Tabelle und Spalten des Bestands umbenennen; neue Siegel bekommen Format 1, die Sperren halten", async () => {
@@ -268,6 +271,56 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
     );
     expect(await sql`select to_regclass('seal_documents') as dokumente, to_regproc('kern_seal_digest') is not null as alt`).toEqual([
       { dokumente: null, alt: true },
+    ]);
+  });
+
+  // Bis 0.3 nannten auch die Funktionen von Audit-Log und Sperren ihre Tabellen ohne Schema; die Umstellung legt sie neu an
+  it("Angriff: nach der Umstellung schreibt keine temporäre Tabelle audit_log am Audit-Log vorbei, und die App braucht dort nur SELECT", async () => {
+    await bestand();
+    await umstellen();
+    const funktionen = await sql<{ name: string; suchpfad: string[] | null; eigentuemer: boolean }[]>`
+      select p.oid::regprocedure::text as name, p.proconfig as suchpfad, p.prosecdef as eigentuemer
+        from pg_proc p where p.pronamespace = 'public'::regnamespace and starts_with(p.proname, 'kern_') order by 1`;
+    expect(funktionen.filter((f) => !f.suchpfad?.includes("search_path=pg_catalog, pg_temp")).map((f) => f.name)).toEqual([]);
+    const eigentuemer = funktionen.filter((f) => f.eigentuemer).map((f) => f.name);
+    expect(eigentuemer).toEqual(["kern_audit()", "kern_audit_chain_head()", "kern_seal()"]);
+    const app = await db.appRolle(["belege"]);
+    for (const funktion of eigentuemer) {
+      expect(await sql`select has_function_privilege(${app}, ${funktion}, 'EXECUTE') as darf`).toEqual([{ darf: false }]);
+    }
+    const id = await db.alsRolle(app, async (tx) => {
+      await tx`discard plans`;
+      await tx`create temp table audit_log (actor text, table_name text, row_id text, action text, old_value jsonb, new_value jsonb) on commit drop`;
+      const [zeile] = await tx`insert into belege (nummer, betrag_cent, datei, locked_at) values ('RE-9', 900, '\\x01', now()) returning id`;
+      return zeile!.id as string;
+    });
+    expect(await sql`select format from seals where row_id = ${id}`).toEqual([{ format: 1 }]);
+    expect(await sql`select action from public.audit_log where table_name = 'belege' and row_id = ${id}`).toEqual([{ action: "INSERT" }]);
+    expect(await db.befunde()).toEqual([]);
+  });
+
+  // Die Spaltenliste eines alten Siegels vergleicht die Prüfung mit seinem Eintrag in der Kette; wenig Stack wie in
+  // haertung.test.ts statt einer Tiefe, die von der Plattform abhängt
+  it("Angriff: ein altes Siegel, an dessen Spaltenliste die Prüfung scheitert, ist ein Befund und legt die übrigen nicht lahm", async () => {
+    await bestand();
+    const alt = await beleg("RE-1", 100);
+    await umstellen();
+    await sql.unsafe(`
+      CREATE TABLE pegel (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), stand_cm integer NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('pegel', 'locked_at');
+    `);
+    const pegel = await db.festgeschrieben("pegel", "120");
+    await db.vorbei(async (tx) => {
+      await tx.unsafe(`update seals set columns = (repeat('[', 3000) || repeat(']', 3000))::jsonb where row_id = '${alt}'`);
+      await tx`update pegel set stand_cm = 1 where id = ${pegel}`;
+    });
+    const befunde = await sql.begin(async (tx) => {
+      await tx`set local max_stack_depth = '200kB'`;
+      return tx<Befund[]>`select art, tabelle, zeile, befund from kern_integrity_problems(100)`;
+    });
+    expect(sortiert(befunde)).toEqual([
+      `abgleich pegel ${pegel}: Tabellen weichen vom Dokument ab`,
+      `siegel belege ${alt}: Prüfung des Siegels gegen das Audit-Log scheitert: stack depth limit exceeded`,
     ]);
   });
 });
