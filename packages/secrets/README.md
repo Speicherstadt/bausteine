@@ -16,7 +16,7 @@ if (!parsed.ok) throw new Error("MY_KEY: expected 32 bytes as base64");
 const key = parsed.key;
 ```
 
-`parseKey` accepts standard base64 of exactly 32 bytes and nothing else; Node's decoder would silently skip foreign characters.
+`parseKey` accepts standard base64 of exactly 32 bytes, with or without padding, and nothing else, not even surrounding whitespace; Node's decoder would silently skip foreign characters.
 
 Functions that decrypt take a key ring: `keys[0]` is the current key, the others are old keys still in use. Rotation is then: put the new key first, re-encrypt every value whose `keyIdOfText`/`keyIdOfBytes` is not the current id, drop the old key. The package has no helper for that loop; where the values live is the app's business.
 
@@ -82,7 +82,7 @@ else {
 }
 ```
 
-A wrong key then stops the start before anything is written with it, even while the store holds no secret yet.
+The check value is a text value (format above) of a fixed content. A wrong key then stops the start before anything is written with it, even while the store holds no secret yet.
 
 ## Key file
 
@@ -92,7 +92,7 @@ import { loadKeyFile } from "@speicherstadt/secrets/key-file";
 const key = await loadKeyFile("/data/secret.key");
 ```
 
-For apps that run without configuration. A missing file is created with a random key and mode `0600`; an existing file is never overwritten, a file that others can read is tightened to `0600`, and a file that holds no key is an error. On Windows the folder's permissions decide.
+For apps that run without configuration. The file holds the key as base64 on one line. A missing file is created, with its folders, holding a random key, with mode `0600`; an existing file is never overwritten, a file that others can read is tightened to `0600`, and a file that holds no key is an error. On Windows the folder's permissions decide.
 
 ## What it does not do
 
