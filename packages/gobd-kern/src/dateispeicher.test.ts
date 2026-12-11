@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { dateispeicher, type Speichereintrag, sha256Of } from "./dateispeicher.ts";
+import { type Dateispeicher, dateispeicher, type Speichereintrag, sha256Of } from "./dateispeicher.ts";
 
 let dir: string;
 beforeEach(async () => {
@@ -163,6 +163,15 @@ describe("pruefenAlle", () => {
       [fehlt, "b.pdf"],
     ]);
     expect(await speicher.pruefenAlle(verweise.keys())).toMatchObject({ dateien: 2, befundAnzahl: 1 });
+  });
+});
+
+describe("Schnittstelle Dateispeicher", () => {
+  it("bleibt für eine eigene Umsetzung ohne auflisten und restEntfernen erfüllbar (prüft tsc)", () => {
+    const { pfad, speichern, laden, pruefen, pruefenAlle, entfernen } = dateispeicher({ verzeichnis: () => dir });
+    // Stand einer App, die den Speicher selbst umsetzt (etwa für S3): Sie muss ohne Änderung weiter durch die Typprüfung
+    const eigene: Dateispeicher = { pfad, speichern, laden, pruefen, pruefenAlle, entfernen };
+    expect(Object.keys(eigene)).toHaveLength(6);
   });
 });
 
