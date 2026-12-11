@@ -64,6 +64,13 @@ export interface Dateispeicher {
    */
   pruefenAlle(hashes: Iterable<string>, optionen?: PruefenAlleOptionen): Promise<PruefenAlleErgebnis>;
   entfernen(sha256: string): Promise<void>;
+}
+
+/**
+ * Dateispeicher, der sich auflisten lässt. Eine eigene Schnittstelle, damit eine App, die `Dateispeicher` selbst umsetzt
+ * (etwa für S3), ohne Änderung weiter passt und das Auflisten ergänzt, wenn sie es braucht.
+ */
+export interface AuflistbarerDateispeicher extends Dateispeicher {
   /**
    * Listet den Speicher gestreamt auf, in keiner festen Reihenfolge. Fremde Einträge in der Wurzel und Unbekanntes in
    * den Ordnern der Hashes (Unterordner, Verknüpfungen, andere Namen) übergeht sie; was während des Laufs verschwindet,
@@ -82,7 +89,7 @@ export interface Dateispeicher {
  * Dateien liegen unveränderlich unter ihrem SHA-256. Gleicher Inhalt ergibt dieselbe Datei, eine Änderung fällt beim
  * Lesen auf, und der Hash im Export belegt den Inhalt.
  */
-export function dateispeicher({ verzeichnis, bezeichnung = "Datei" }: DateispeicherOptionen): Dateispeicher {
+export function dateispeicher({ verzeichnis, bezeichnung = "Datei" }: DateispeicherOptionen): AuflistbarerDateispeicher {
   function pfad(sha256: string): string {
     if (!HASH.test(sha256)) throw new Error("Ungültiger Hash");
     return join(resolve(verzeichnis()), sha256.slice(0, 2), sha256);
