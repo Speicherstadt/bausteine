@@ -42,6 +42,14 @@ describe("HKDF", () => {
     expect(names).not.toBe(Buffer.from(testKey().bytes).toString("hex"));
   });
 
+  it("Angriff: two purposes that differ only in an unpaired surrogate do not share a subkey", () => {
+    // As UTF-8 every unpaired surrogate is written as U+FFFD: "tenant:\uD800" and "tenant:\uD801" would be one info
+    expect(() => deriveKey(testKey(), "tenant:\uD800")).toThrow();
+    expect(() => deriveKey(testKey(), "tenant:\uDC01")).toThrow();
+    expect(() => deriveKey(testKey(), { tenant: 1 } as unknown as string)).toThrow();
+    expect(deriveKey(testKey(), "tenant:\uFFFD")).toHaveLength(32);
+  });
+
   it("refuses an empty purpose and lengths that are too short to be a key", () => {
     expect(() => deriveKey(testKey(), "")).toThrow();
     expect(() => deriveKey(testKey(), "x", 8)).toThrow();

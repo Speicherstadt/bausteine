@@ -68,6 +68,24 @@ describe("Text", () => {
     expect(() => encryptText(key, "", "x")).toThrow();
   });
 
+  it("Angriff: a value moved to a purpose that differs only in an unpaired surrogate", () => {
+    // As UTF-8 every unpaired surrogate is written as U+FFFD, so these purposes would share their additional data
+    const value = encryptText(key, "files:a\uFFFD", "x");
+    expect(decryptText([key], "files:a\uD800", value)).toEqual({ ok: false, reason: "invalid" });
+    expect(decryptText([key], "files:a\uDC00", value)).toEqual({ ok: false, reason: "invalid" });
+    expect(() => encryptText(key, "files:a\uD800", "x")).toThrow();
+    // A pair is a character like any other
+    expect(decryptText([key], "files:😀", encryptText(key, "files:😀", "x"))).toEqual({ ok: true, value: "x" });
+  });
+
+  it("Angriff: a purpose that is no text, as untyped code may pass it", () => {
+    // In a template every plain object reads "[object Object]": all of them would be one purpose
+    const row = (id: number) => ({ table: "accounts", id }) as unknown as string;
+    expect(() => encryptText(key, row(1), "x")).toThrow();
+    const value = encryptText(key, "[object Object]", "x");
+    expect(decryptText([key], row(2), value)).toEqual({ ok: false, reason: "invalid" });
+  });
+
   it("Angriff: a changed value", () => {
     const value = encryptText(key, "p", "klartext");
     const raw = Buffer.from(value.split(".")[2] ?? "", "base64url");

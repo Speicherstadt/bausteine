@@ -97,6 +97,22 @@ describe("Bytes", () => {
     expect(() => encryptBytes(key, "", PLAIN)).toThrow();
   });
 
+  it("Angriff: a value read under a purpose that differs only in an unpaired surrogate", () => {
+    // As UTF-8 every unpaired surrogate is written as U+FFFD, so these purposes would share their additional data
+    const sealed = encryptBytes(key, "files/a\uFFFD", PLAIN);
+    expect(decryptBytes([key], "files/a\uD800", sealed)).toEqual({ ok: false, reason: "invalid" });
+    expect(decryptBytes([key], "files/a\uDC00", sealed)).toEqual({ ok: false, reason: "invalid" });
+    expect(() => encryptBytes(key, "files/a\uD800", PLAIN)).toThrow();
+  });
+
+  it("Angriff: a purpose that is no text, as untyped code may pass it", () => {
+    // Buffer.from reads an array as bytes and every string in it as 0: these two would share their additional data
+    const parts = (table: string) => [table, 1] as unknown as string;
+    expect(() => encryptBytes(key, parts("accounts"), PLAIN)).toThrow();
+    const sealed = encryptBytes(key, "\u0000\u0001", PLAIN);
+    expect(decryptBytes([key], parts("invoices"), sealed)).toEqual({ ok: false, reason: "invalid" });
+  });
+
   it("Angriff: any changed byte of header, salt, nonce, tag or ciphertext", () => {
     const sealed = encryptBytes(key, "p", PLAIN);
     for (let index = 0; index < sealed.length; index++) {
