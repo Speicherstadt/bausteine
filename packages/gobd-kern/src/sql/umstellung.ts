@@ -12,8 +12,8 @@
  * Quelle: GoBD, BMF-Schreiben vom 28.11.2019, Rz. 142 Nr. 1: Bei einer Migration darf nur das Format der Daten umgesetzt
  * werden, die Änderungen sind zu dokumentieren; dafür steht der Hinweis in der Kette.
  *
- * Nicht überführen lässt sich ein Befund zur Anmeldung in sealed_tables (die Tabelle liest danach niemand mehr): Die
- * Umstellung bricht dann ab, der Befund ist vorher zu klären.
+ * Nicht überführen lässt sich ein Befund zur Anmeldung in sealed_tables (die Umstellung entfernt die Tabelle, die
+ * Anmeldungen stehen im Audit-Log): Die Umstellung bricht dann ab, der Befund ist vorher zu klären.
  */
 
 import { migrationsSperre } from "./migration.ts";
@@ -46,6 +46,8 @@ export function umstellungSql(optionen: VorlageOptionen): string {
     ...neu.map((anweisung) => anweisung.replace(/^CREATE FUNCTION/, "CREATE OR REPLACE FUNCTION")),
     nurFuerEigentuemer(p, s),
     ueberfuehren(p, s),
+    // Die Anmeldungen stehen im Audit-Log; die Tabelle liest danach niemand mehr
+    `DROP TABLE ${s}.sealed_tables`,
     `SELECT ${s}.${p}_migration_check()`,
   ].join(`\n${ANWEISUNGSGRENZE}\n`);
 }
@@ -75,7 +77,7 @@ const BEFUNDE_ZUR_ANMELDUNG = ["Angemeldete Tabelle fehlt in sealed_tables", "An
  * Je angemeldeter Tabelle: Trigger in der neuen Form (die Tabelle findet sich am alten Siegel-Trigger, unabhängig vom
  * Suchpfad), Format 0 mit seinen Dokumenten, Format 1 für neue Siegel. Der Text eines alten Siegels entsteht wie sein
  * Hash damals: die Zeile unter dem Namen der Tabelle, beschränkt auf die Spalten des Siegels; '{}', wenn die Zeile fehlt.
- * sealed_tables bleibt liegen und wird nicht mehr gelesen.
+ * sealed_tables entfernt umstellungSql danach.
  */
 function ueberfuehren(p: string, s: string): string {
   return `DO $$
