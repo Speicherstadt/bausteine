@@ -19,6 +19,10 @@ describe("HKDF", () => {
     expect(Buffer.from(deriveKey(key, "object-names")).equals(expected)).toBe(true);
     expect(deriveKey(key, "object-names")).toHaveLength(32);
     expect(deriveKey(key, "object-names", 64)).toHaveLength(64);
+    expect(deriveKey(key, "object-names", 16)).toHaveLength(16);
+    // The purpose goes into `info` as UTF-8
+    const umlauts = hkdfByHand(key.bytes, new Uint8Array(0), Buffer.from("speicherstadt/secrets/v1/subkey\nnamen/Müller €", "utf8"), 32);
+    expect(Buffer.from(deriveKey(key, "namen/Müller €")).equals(umlauts)).toBe(true);
   });
 
   it("a subkey goes to Web Crypto as it is", async () => {
@@ -41,6 +45,7 @@ describe("HKDF", () => {
   it("refuses an empty purpose and lengths that are too short to be a key", () => {
     expect(() => deriveKey(testKey(), "")).toThrow();
     expect(() => deriveKey(testKey(), "x", 8)).toThrow();
+    expect(() => deriveKey(testKey(), "x", 15)).toThrow();
     expect(() => deriveKey(testKey(), "x", 65)).toThrow();
     expect(() => deriveKey(testKey(), "x", 32.5)).toThrow();
   });

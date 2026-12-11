@@ -9,6 +9,9 @@ describe("Key", () => {
     // Id printed by schluesselAus() of Speicherstadt/steuerzentrale @ d8e7a57 for this key
     if (result.ok) expect(result.key.id).toBe("630dcd29");
     expect(keyId(Uint8Array.from({ length: 32 }, (_, i) => i))).toBe("630dcd29");
+    // schluesselAus() there takes the key without its padding too; a key configured like that keeps working
+    const unpadded = parseKey(KEY_BASE64.replace("=", ""));
+    expect(unpadded.ok && unpadded.key.id).toBe("630dcd29");
   });
 
   it("keeps its own copy of the bytes", () => {

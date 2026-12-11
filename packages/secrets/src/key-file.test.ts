@@ -63,6 +63,16 @@ describe("Key file", () => {
     expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
 
+  it.skipIf(!posix)("Angriff: a key file only the group or only others can read is closed too", async () => {
+    const file = join(dir, "secret.key");
+    await loadKeyFile(file);
+    for (const mode of [0o640, 0o604]) {
+      await chmod(file, mode);
+      await loadKeyFile(file);
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+    }
+  });
+
   it("Angriff: a damaged or foreign file is refused and left as it is, not replaced by a new key", async () => {
     const file = join(dir, "secret.key");
     for (const content of ["", "not a key", Buffer.alloc(16).toString("base64"), `${KEY_BASE64}${KEY_BASE64}`]) {
@@ -75,6 +85,16 @@ describe("Key file", () => {
   it.skipIf(!posix || process.getuid?.() === 0)("Angriff: an unreadable key file is not replaced by a new key", async () => {
     const file = join(dir, "secret.key");
     await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o000 });
+    await expect(loadKeyFile(file)).rejects.toThrow();
+    await chmod(file, 0o600);
+    expect((await readFile(file, "utf8")).trim()).toBe(KEY_BASE64);
+  });
+
+  // Mode 000 keeps the system from writing the file as well; with 0200 only the code stands between it and a new key
+  it.skipIf(!posix || process.getuid?.() === 0)("Angriff: a key file that can be written but not read is not replaced by a new key", async () => {
+    const file = join(dir, "secret.key");
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    await chmod(file, 0o200);
     await expect(loadKeyFile(file)).rejects.toThrow();
     await chmod(file, 0o600);
     expect((await readFile(file, "utf8")).trim()).toBe(KEY_BASE64);

@@ -1,3 +1,4 @@
+import { createDecipheriv } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parseKey } from "./key.ts";
 import { KEY_BASE64, testKey } from "./test-helpers.ts";
@@ -9,6 +10,10 @@ import { decryptText, encryptText, keyIdOfText } from "./text.ts";
  */
 const STEUERZENTRALE = "v1.630dcd29.r2biTkxG1FZN3AkWkUihLDWzhL79eTUUH1gm-J_Fv8ji96ett8By5is";
 const PURPOSE = "accounts\ntoken\n42";
+/** Made the same way; purpose and plain text beyond ASCII and beyond the Basic Multilingual Plane */
+const STEUERZENTRALE_UTF8 = "v1.630dcd29.cHS_BEQLTwGJ5KDSMd_iw4Bv2t6ebGu2fSfosADYFKSXGPXoc3vw8JuBnV8HdjMRr6LhoMrj3nUWrVc";
+const PURPOSE_UTF8 = "geheimnisse:b1:Schlüssel für Müller & Söhne €";
+const PLAIN_UTF8 = "Grüße aus Köln: 🔑 100 €";
 /** Made with verschluesseln() of Speicherstadt/soll @ 07d6ebb: same key, purpose "vapid", no key id */
 const SOLL = "v1.fz8YmPnw34HRh9MWhC1RX6BhvT7ulCFW5e_3reQ";
 
@@ -21,6 +26,15 @@ describe("Text", () => {
     if (!parsed.ok) throw new Error("key");
     expect(decryptText([parsed.key], PURPOSE, STEUERZENTRALE)).toEqual({ ok: true, value: "s3cr3t-äöü" });
     expect(keyIdOfText(STEUERZENTRALE)).toBe("630dcd29");
+    expect(decryptText([parsed.key], PURPOSE_UTF8, STEUERZENTRALE_UTF8)).toEqual({ ok: true, value: PLAIN_UTF8 });
+  });
+
+  it("writes what the README describes: opened with AES-GCM only, purpose and text as UTF-8", () => {
+    const raw = Buffer.from(encryptText(key, PURPOSE_UTF8, PLAIN_UTF8).split(".")[2] ?? "", "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", key.bytes, raw.subarray(0, 12), { authTagLength: 16 });
+    decipher.setAAD(Buffer.from(`${PURPOSE_UTF8}\n630dcd29`, "utf8"));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    expect(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8")).toBe(PLAIN_UTF8);
   });
 
   it("writes the same format and a fresh nonce each time", () => {
@@ -100,6 +114,7 @@ describe("Text", () => {
     for (const foreign of [
       value.replace("v1.", "v2."),
       value.replace("v1.", "V1."),
+      value.replace(key.id, key.id.toUpperCase()),
       SOLL,
       "v1:aaaa:bbbb",
       "",

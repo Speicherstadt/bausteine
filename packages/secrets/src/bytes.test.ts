@@ -33,6 +33,16 @@ describe("Bytes", () => {
     expect(Buffer.concat([decipher.update(sealed.subarray(69)), decipher.final()]).equals(PLAIN)).toBe(true);
   });
 
+  it("the purpose is authenticated as UTF-8", () => {
+    const purpose = "belege/2026/Müller & Söhne, Rechnung 42 €.pdf";
+    const sealed = Buffer.from(encryptBytes(key, purpose, PLAIN));
+    const valueKey = hkdfByHand(key.bytes, sealed.subarray(9, 41), Buffer.from("speicherstadt/secrets/v1/bytes"), 32);
+    const decipher = createDecipheriv("aes-256-gcm", valueKey, sealed.subarray(41, 53), { authTagLength: 16 });
+    decipher.setAAD(Buffer.concat([sealed.subarray(0, 41), Buffer.from(purpose, "utf8")]));
+    decipher.setAuthTag(sealed.subarray(53, 69));
+    expect(Buffer.concat([decipher.update(sealed.subarray(69)), decipher.final()]).equals(PLAIN)).toBe(true);
+  });
+
   it("every value has its own salt, nonce and ciphertext", () => {
     const a = Buffer.from(encryptBytes(key, "p", PLAIN));
     const b = Buffer.from(encryptBytes(key, "p", PLAIN));
@@ -58,6 +68,7 @@ describe("Bytes", () => {
     for (const bytes of [sealed, opened.bytes]) {
       expect(bytes.byteOffset).toBe(0);
       expect(bytes.buffer.byteLength).toBe(bytes.length);
+      expect(Buffer.isBuffer(bytes)).toBe(false);
     }
     // These two lines compile for Uint8Array<ArrayBuffer> only; with a wider type the app has to copy the bytes or cast
     const body: BodyInit = sealed;
@@ -71,6 +82,12 @@ describe("Bytes", () => {
     expect(decryptBytes([key, other], "p", old).ok).toBe(true);
     expect(keyIdOfBytes(old)).toBe(other.id);
     expect(decryptBytes([key], "p", old)).toEqual({ ok: false, reason: "unknown_key" });
+  });
+
+  it("two keys with the same id are both tried", () => {
+    const twin = { id: key.id, bytes: other.bytes };
+    const opened = decryptBytes([key, twin], "p", encryptBytes(twin, "p", PLAIN));
+    expect(opened.ok && Buffer.from(opened.bytes).equals(PLAIN)).toBe(true);
   });
 
   it("Angriff: a value read under another purpose, for example another object name", () => {

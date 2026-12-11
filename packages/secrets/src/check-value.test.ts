@@ -5,10 +5,19 @@ import { encryptText } from "./text.ts";
 
 const key = testKey();
 const old = testKey(9);
+/**
+ * Written by createCheckValue(key, "app/key-check") of the first version. Apps keep such a value next to their data:
+ * a version that no longer accepts it stops every one of them at the next start.
+ */
+const FIRST_VERSION = "v1.630dcd29.uSHt6JC5XLIA3Rd1UBauxf8vGekRk8smiTU018hkz_I1OQQ4-WqovOgiXk5GsLtuXdiFPevfVh793HS4fA";
 
 describe("Check value", () => {
   it("accepts the key that wrote it", () => {
     expect(verifyCheckValue([key], "app/key-check", createCheckValue(key, "app/key-check"))).toEqual({ ok: true, current: true });
+  });
+
+  it("accepts a check value written by the first version", () => {
+    expect(verifyCheckValue([key], "app/key-check", FIRST_VERSION)).toEqual({ ok: true, current: true });
   });
 
   it("rotation: a value of an old key passes and says it wants renewing", () => {
