@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type Key, parseKey } from "./key.ts";
 
 /*
@@ -9,16 +10,30 @@ import { type Key, parseKey } from "./key.ts";
  */
 
 const OWNER_ONLY = 0o600;
+/** How long a start waits for another start that has created the file and not yet written the key into it */
+const WRITE_WAIT_MS = 1000;
+const WRITE_POLL_MS = 10;
 
-const read = async (file: string): Promise<Key | undefined> => {
-  let content: string;
+/** The text of the file, or undefined if there is no file */
+const textOf = async (file: string): Promise<string | undefined> => {
   try {
-    content = await readFile(file, "utf8");
+    return await readFile(file, "utf8");
   } catch (error) {
     // Only a missing file leads to a new key; an unreadable one must not be replaced
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
+};
+
+const read = async (file: string): Promise<Key | undefined> => {
+  let content = await textOf(file);
+  // Creating the file and writing the key into it are two steps (loadKeyFile): an empty file is most likely another
+  // start between them and gets a moment to finish. One that stays empty is refused like any other damaged file.
+  for (let waited = 0; content === "" && waited < WRITE_WAIT_MS; waited += WRITE_POLL_MS) {
+    await sleep(WRITE_POLL_MS);
+    content = await textOf(file);
+  }
+  if (content === undefined) return undefined;
   const parsed = parseKey(content.trim());
   if (!parsed.ok) throw new Error(`${file}: not a key (expected 32 bytes as base64); the file is left untouched`);
   // Windows has no such modes; there the folder's permissions decide
