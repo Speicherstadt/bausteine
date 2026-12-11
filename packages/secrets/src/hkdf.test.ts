@@ -1,4 +1,4 @@
-import { hkdfSync } from "node:crypto";
+import { createHmac, hkdfSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { deriveKey } from "./derive.ts";
 import { hkdfByHand, testKey } from "./test-helpers.ts";
@@ -19,6 +19,16 @@ describe("HKDF", () => {
     expect(Buffer.from(deriveKey(key, "object-names")).equals(expected)).toBe(true);
     expect(deriveKey(key, "object-names")).toHaveLength(32);
     expect(deriveKey(key, "object-names", 64)).toHaveLength(64);
+  });
+
+  it("a subkey goes to Web Crypto as it is", async () => {
+    const subkey = deriveKey(testKey(), "object-names");
+    const name = new TextEncoder().encode("ab/abcdef");
+    // importKey compiles for Uint8Array<ArrayBuffer> only; with a wider type the app has to copy the subkey or cast
+    const hmacKey = await crypto.subtle.importKey("raw", subkey, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = Buffer.from(await crypto.subtle.sign("HMAC", hmacKey, name));
+    expect(mac.equals(createHmac("sha256", subkey).update(name).digest())).toBe(true);
+    expect(subkey.buffer.byteLength).toBe(32);
   });
 
   it("Angriff: a subkey says nothing about another purpose or another master key", () => {

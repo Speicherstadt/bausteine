@@ -50,6 +50,22 @@ describe("Bytes", () => {
     expect(opened.ok && Buffer.from(opened.bytes).equals(PLAIN)).toBe(true);
   });
 
+  it("the results are byte arrays over memory of their own, ready for fetch, Blob and Web Crypto", async () => {
+    const sealed = encryptBytes(key, "p", PLAIN);
+    const opened = decryptBytes([key], "p", sealed);
+    if (!opened.ok) throw new Error("opened");
+    // Not a view into Node's buffer pool, where .buffer would hold other values of the process
+    for (const bytes of [sealed, opened.bytes]) {
+      expect(bytes.byteOffset).toBe(0);
+      expect(bytes.buffer.byteLength).toBe(bytes.length);
+    }
+    // These two lines compile for Uint8Array<ArrayBuffer> only; with a wider type the app has to copy the bytes or cast
+    const body: BodyInit = sealed;
+    const part: BlobPart = opened.bytes;
+    expect((await new Response(body).arrayBuffer()).byteLength).toBe(sealed.length);
+    expect(new Blob([part]).size).toBe(PLAIN.length);
+  });
+
   it("rotation: reads values of the old key, names the key of each value", () => {
     const old = encryptBytes(other, "p", PLAIN);
     expect(decryptBytes([key, other], "p", old).ok).toBe(true);
