@@ -1,5 +1,5 @@
 import { hkdfSync } from "node:crypto";
-import type { Key } from "./key.ts";
+import { type Key, keyBytes } from "./key.ts";
 import { requirePurpose } from "./purpose.ts";
 
 /*
@@ -18,5 +18,5 @@ const MAX_LENGTH = 64;
 export const deriveKey = (key: Key, purpose: string, length = 32): Uint8Array<ArrayBuffer> => {
   requirePurpose("deriveKey", purpose);
   if (!Number.isInteger(length) || length < 16 || length > MAX_LENGTH) throw new Error(`deriveKey: length must be 16 to ${MAX_LENGTH} bytes`);
-  return new Uint8Array(hkdfSync("sha256", key.bytes, new Uint8Array(0), Buffer.from(LABEL + purpose, "utf8"), length));
+  return new Uint8Array(hkdfSync("sha256", keyBytes(key), new Uint8Array(0), Buffer.from(LABEL + purpose, "utf8"), length));
 };

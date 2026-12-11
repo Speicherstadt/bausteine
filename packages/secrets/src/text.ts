@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { type Key, keysWithId } from "./key.ts";
+import { type Key, keyBytes, keysWithId } from "./key.ts";
 import { isPurpose, requirePurpose } from "./purpose.ts";
 
 /*
@@ -23,7 +23,7 @@ const additionalData = (purpose: string, id: string) => Buffer.from(`${purpose}\
 export const encryptText = (key: Key, purpose: string, plaintext: string): string => {
   requirePurpose("encryptText", purpose);
   const nonce = randomBytes(NONCE_LENGTH);
-  const cipher = createCipheriv("aes-256-gcm", key.bytes, nonce);
+  const cipher = createCipheriv("aes-256-gcm", keyBytes(key), nonce);
   cipher.setAAD(additionalData(purpose, key.id));
   const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   return `${VERSION}.${key.id}.${Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString("base64url")}`;
@@ -41,7 +41,7 @@ export const keyIdOfText = (value: string): string | undefined => parse(value)?.
 const open = (key: Key, purpose: string, raw: Buffer): string | undefined => {
   try {
     // Without authTagLength Node accepts shorter tags, which are forged in few attempts
-    const decipher = createDecipheriv("aes-256-gcm", key.bytes, raw.subarray(0, NONCE_LENGTH), { authTagLength: TAG_LENGTH });
+    const decipher = createDecipheriv("aes-256-gcm", keyBytes(key), raw.subarray(0, NONCE_LENGTH), { authTagLength: TAG_LENGTH });
     decipher.setAAD(additionalData(purpose, key.id));
     decipher.setAuthTag(raw.subarray(NONCE_LENGTH, NONCE_LENGTH + TAG_LENGTH));
     return Buffer.concat([decipher.update(raw.subarray(NONCE_LENGTH + TAG_LENGTH)), decipher.final()]).toString("utf8");

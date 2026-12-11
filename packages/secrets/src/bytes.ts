@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
-import { type Key, keysWithId } from "./key.ts";
+import { type Key, keyBytes, keysWithId } from "./key.ts";
 import { isPurpose, requirePurpose } from "./purpose.ts";
 
 /*
@@ -32,7 +32,7 @@ const LABEL = Buffer.from("speicherstadt/secrets/v1/bytes", "utf8");
  */
 export type BytesResult = { ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; reason: "not_a_secret" | "unknown_key" | "invalid" };
 
-const valueKey = (key: Key, salt: Uint8Array) => new Uint8Array(hkdfSync("sha256", key.bytes, salt, LABEL, 32));
+const valueKey = (key: Key, salt: Uint8Array) => new Uint8Array(hkdfSync("sha256", keyBytes(key), salt, LABEL, 32));
 
 const additionalData = (prefix: Uint8Array, purpose: string) => Buffer.concat([prefix, Buffer.from(purpose, "utf8")]);
 
@@ -40,8 +40,8 @@ export const encryptBytes = (key: Key, purpose: string, plaintext: Uint8Array): 
   requirePurpose("encryptBytes", purpose);
   const salt = randomBytes(SALT_LENGTH);
   const nonce = randomBytes(NONCE_LENGTH);
-  const prefix = Buffer.concat([MAGIC, Buffer.from([FORMAT]), Buffer.from(key.id, "hex"), salt]);
   const cipher = createCipheriv("aes-256-gcm", valueKey(key, salt), nonce);
+  const prefix = Buffer.concat([MAGIC, Buffer.from([FORMAT]), Buffer.from(key.id, "hex"), salt]);
   cipher.setAAD(additionalData(prefix, purpose));
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   return new Uint8Array(Buffer.concat([prefix, nonce, cipher.getAuthTag(), ciphertext]));
