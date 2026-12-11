@@ -66,7 +66,7 @@ import { deriveKey } from "@speicherstadt/secrets/derive";
 const nameKey = deriveKey(key, "object-names"); // 32 bytes, e.g. for HMAC-SHA256 over object names
 ```
 
-HKDF-SHA256 with the purpose in `info`. The same key and purpose always give the same subkey, 16 to 64 bytes long. A subkey changes when the master key is rotated: what was named or signed with it has to be redone.
+HKDF-SHA256 with an empty salt and `speicherstadt/secrets/v1/subkey\n<purpose>` as `info`. The same key and purpose always give the same subkey, 16 to 64 bytes long. A subkey changes when the master key is rotated: what was named or signed with it has to be redone.
 
 ## Check value at start
 
