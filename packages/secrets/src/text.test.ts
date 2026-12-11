@@ -64,6 +64,18 @@ describe("Text", () => {
     }
   });
 
+  it("Angriff: the same bytes in another spelling of base64url", () => {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    // 29 bytes are 39 characters; the last one carries two bits that belong to no byte, and the decoder ignores them
+    const value = encryptText(key, "p", "x");
+    const respelled = `${value.slice(0, -1)}${alphabet[alphabet.indexOf(value.at(-1) ?? "") ^ 1]}`;
+    expect(respelled).not.toBe(value);
+    expect(Buffer.from(respelled.split(".")[2] ?? "", "base64url").equals(Buffer.from(value.split(".")[2] ?? "", "base64url"))).toBe(true);
+    expect(decryptText([key], "p", respelled)).toEqual({ ok: false, reason: "invalid" });
+    // 30 bytes are 40 characters; a 41st stands for no byte, and the decoder drops it
+    expect(decryptText([key], "p", `${encryptText(key, "p", "xy")}A`)).toEqual({ ok: false, reason: "invalid" });
+  });
+
   it("Angriff: a shortened tag or value", () => {
     const raw = Buffer.from(encryptText(key, "p", "").split(".")[2] ?? "", "base64url");
     expect(raw).toHaveLength(28);
