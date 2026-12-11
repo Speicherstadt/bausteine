@@ -40,7 +40,7 @@ Decrypting returns a result, it does not throw:
 | `unknown_key` | Written with a key that is not in the ring |
 | `invalid` | Changed, moved to another purpose, or the key with this id is a different one |
 
-Format: `v1.<key id>.<base64url(nonce ‖ tag ‖ ciphertext)>`, nonce 12 bytes, tag 16 bytes, additional data `<purpose>\n<key id>`. It is the format of Speicherstadt/steuerzentrale, bit for bit; a test decrypts a value written there.
+Format: `v1.<key id>.<base64url(nonce ‖ tag ‖ ciphertext)>`, key id as 8 lowercase hex digits, base64url without padding, nonce 12 bytes, tag 16 bytes, additional data `<purpose>\n<key id>`; purpose and plaintext in UTF-8. It is the format of Speicherstadt/steuerzentrale, bit for bit; a test decrypts a value written there.
 
 ## Bytes
 
