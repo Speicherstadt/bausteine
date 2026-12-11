@@ -4,7 +4,7 @@ Bausteine für unveränderbare Aufbewahrung nach GoBD, aus [Haben](https://githu
 
 | Modul | Aufgabe |
 | --- | --- |
-| `@speicherstadt/gobd-kern/dateispeicher` | Dateien unter ihrem SHA-256 (`<verzeichnis>/ab/abcdef…`), atomar geschrieben, beim Lesen gegen den Hash geprüft; `pruefen` liest gestreamt und meldet „ok“, „fehlt“ oder „beschädigt“, `pruefenAlle` prüft einen ganzen Bestand nacheinander und zählt die Befunde |
+| `@speicherstadt/gobd-kern/dateispeicher` | Dateien unter ihrem SHA-256 (`<verzeichnis>/ab/abcdef…`), atomar geschrieben, beim Lesen gegen den Hash geprüft; `pruefen` liest gestreamt und meldet „ok“, „fehlt“ oder „beschädigt“, `pruefenAlle` prüft einen ganzen Bestand nacheinander und zählt die Befunde, `auflisten` liefert den Speicher gestreamt, `restEntfernen` entfernt Reste abgebrochener Schreibvorgänge |
 | `@speicherstadt/gobd-kern/dateityp` | Dateityp am Inhalt erkennen (PDF, JPEG, PNG, WebP, HEIC, XML) |
 | `@speicherstadt/gobd-kern/pruefwert` | Prüfwert der Hash-Kette schreiben und lesen („Nr. 1234 · <SHA-256>“) |
 | `@speicherstadt/gobd-kern/beschreibung` | `index.xml` nach dem Beschreibungsstandard der Finanzverwaltung (Datenträgerüberlassung, § 147 Abs. 6 AO) |
@@ -19,7 +19,16 @@ const speicher = dateispeicher({ verzeichnis: () => process.env.DOCUMENTS_DIR ??
 const hash = await speicher.speichern(bytes);
 const original = await speicher.laden(hash); // wirft, wenn die Datei verändert wurde
 const { befundAnzahl, befunde } = await speicher.pruefenAlle(alleHashes, { maxBefunde: 100 });
+
+const grenze = Date.now() - 24 * 60 * 60 * 1000;
+for await (const eintrag of speicher.auflisten()) {
+  if (eintrag.geaendert.getTime() > grenze) continue; // könnte gerade erst geschrieben werden
+  if (eintrag.art === "datei" && !verweise.has(eintrag.sha256)) verwaist.push(eintrag); // die App entscheidet
+  if (eintrag.art === "rest") await speicher.restEntfernen(eintrag.name);
+}
 ```
+
+`auflisten` nennt je Datei SHA-256, Größe in Bytes und letzte Änderung, je Rest (`<hash>.<12 hex>.tmp`, von `speichern` nach einem Abbruch vor dem Umbenennen hinterlassen) Name, Größe und letzte Änderung. Gelesen werden nur die Ordner mit zwei Hex-Zeichen und darin nur Namen, die zum Ordner passen; fremde Einträge, auch in der Wurzel (etwa ein Ordner `vorlagen`), Unterordner und Verknüpfungen übergeht es. Die Reihenfolge ist nicht festgelegt, was während des Laufs verschwindet, fehlt ohne Fehler. `restEntfernen` nimmt nur genau einen solchen Namen. Was verwaist ist und wie lange eine Schonfrist dauert, entscheidet die App; ein junger Rest kann zu einem laufenden `speichern` gehören.
 
 ## SQL-Vorlage
 
