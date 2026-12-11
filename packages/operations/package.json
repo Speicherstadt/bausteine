@@ -1,0 +1,34 @@
+{
+  "name": "@speicherstadt/operations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Operations for apps on Bun: health with real checks and time limits, a consistent SQLite snapshot with VACUUM INTO, and the backup image's status file (format 1) with schema",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Speicherstadt/bausteine.git",
+    "directory": "packages/operations"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./health": "./src/health.ts",
+    "./sqlite-snapshot": "./src/sqlite-snapshot.ts",
+    "./backup-status": "./src/backup-status.ts"
+  },
+  "bin": {
+    "sqlite-snapshot": "./src/sqlite-snapshot-command.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun tsc -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5"
+  }
+}

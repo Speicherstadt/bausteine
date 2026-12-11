@@ -5,7 +5,7 @@
 **Einmal gut gebaut, in jeder App eingebunden.**
 
 Gemeinsame Pakete der Apps der [Speicherstadt](https://speicherstadt.org): Anmeldung, Mailversand, E-Rechnung,
-GoBD-Archiv, MCP und PDF-Vorschau. Was eine App gut gelöst hat, bekommen die anderen, und ein Fix kommt mit dem
+GoBD-Archiv, MCP, PDF-Vorschau und Betrieb. Was eine App gut gelöst hat, bekommen die anderen, und ein Fix kommt mit dem
 Umstellen in jede App.
 
 [![CI](https://github.com/Speicherstadt/bausteine/actions/workflows/ci.yml/badge.svg)](https://github.com/Speicherstadt/bausteine/actions/workflows/ci.yml)
@@ -19,7 +19,7 @@ Umstellen in jede App.
 [Plan](PLAN.md) •
 [Entwicklung](#entwicklung)
 
-<sub>English: shared TypeScript packages of the Speicherstadt apps (authentication hardening, mail, EN 16931 e-invoicing, GoBD-compliant archiving, MCP endpoint, PDF preview), released as tarballs on this repository's releases.</sub>
+<sub>English: shared TypeScript packages of the Speicherstadt apps (authentication hardening, mail, EN 16931 e-invoicing, GoBD-compliant archiving, MCP endpoint, PDF preview, operations), released as tarballs on this repository's releases.</sub>
 
 </div>
 
@@ -54,13 +54,14 @@ TypeScript für Bun und Bundler wie Vite.
 | 🧾 [`einvoice`](packages/einvoice) | E-Rechnung nach EN 16931: XRechnung und Factur-X als CII, UBL, ZUGFeRD im PDF einbetten, eingehende E-Rechnungen lesen |
 | 🗄️ [`gobd-kern`](packages/gobd-kern) | Unveränderbare Aufbewahrung nach GoBD: Dateispeicher unter SHA-256, Hash-Kette, Siegel und Sperren in Postgres, Beschreibungsstandard, Verfahrensdoku |
 | 🤖 [`mcp`](packages/mcp) | MCP-Endpunkt für KI-Assistenten auf dem offiziellen SDK: Protokoll 2026-07-28 und älter ohne Sitzung, Origin exakt geprüft, keine internen Fehlermeldungen an das Modell |
+| 🩺 [`operations`](packages/operations) | Health mit echten Prüfungen und Zeitlimit, konsistenter Stand einer SQLite-Datenbank per `VACUUM INTO`, Statusdatei des Backup-Images mit Schema |
 | 📄 [`pdf`](packages/pdf) | Fremde PDFs anzeigen, ohne sie im Prozess der App zu lesen: Seitenbilder und Wörter mit Position aus einem Arbeitsprozess mit Zeit- und Speichergrenze (MuPDF als WebAssembly), Textebene zum Markieren und Kopieren im Browser |
 
 Dazu kommt ein Container-Image: [`images/backup`](images/backup) sichert jede App mit restic, mit Zeitplan,
 Aufbewahrung, Statusdatei und Test-Restore; die App liefert nur drei Skripte.
 
-Als Nächstes geplant: `betrieb` (Health, Migrationen, Backup, Logger mit Schwärzen) und `webhooks` (Signatur mit
-Zeitstempel, Schutz vor Zielen im eigenen Netz). Reihenfolge, Vorlagen und offene Fragen: [PLAN.md](PLAN.md).
+Als Nächstes geplant: der Rest von `operations` (Migrationen, Logger mit Schwärzen, TLS-Prüfung) und `webhooks`
+(Signatur mit Zeitstempel, Schutz vor Zielen im eigenen Netz). Reihenfolge, Vorlagen und offene Fragen: [PLAN.md](PLAN.md).
 
 ## Wann ein Paket, wann in der App
 
