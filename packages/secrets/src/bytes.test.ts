@@ -93,7 +93,7 @@ describe("Bytes", () => {
   it("a key object with an id that is not 8 hex digits writes nothing: the value could not be read again", () => {
     // The header takes the hex digits it finds: fewer than four bytes move everything behind them, and capitals name a
     // key no ring has
-    for (const id of ["main", "ABCDEF01", "abcdef0", "abcdef012"]) {
+    for (const id of ["main", "ABCDEF01", "abcdef0", "abcdef012", 12345678 as unknown as string]) {
       expect(() => encryptBytes({ id, bytes: key.bytes }, "p", PLAIN)).toThrow("not a key");
     }
   });

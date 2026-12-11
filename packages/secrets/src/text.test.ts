@@ -1,4 +1,4 @@
-import { createDecipheriv } from "node:crypto";
+import { createCipheriv, createDecipheriv } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parseKey } from "./key.ts";
 import { KEY_BASE64, testKey } from "./test-helpers.ts";
@@ -63,9 +63,23 @@ describe("Text", () => {
 
   it("a key object with an id that is not 8 hex digits writes nothing: the value could not be read again", () => {
     // "v1.main.…" would come back as not_a_secret, which an app that still migrates takes for plain text
-    for (const id of ["main", "ABCDEF01", "abcdef0", "abcdef012", "p\nabcdef0"]) {
+    for (const id of ["main", "ABCDEF01", "abcdef0", "abcdef012", "p\nabcdef0", 12345678 as unknown as string]) {
       expect(() => encryptText({ id, bytes: key.bytes }, "p", "secret")).toThrow("not a key");
     }
+  });
+
+  it("Angriff: a key object whose bytes are text of 32 characters", () => {
+    // AES takes a string for a key and uses its characters: a passphrase would encrypt as it stands
+    const passphrase = "correct horse battery staple, ok";
+    const broken = { id: key.id, bytes: passphrase as unknown as Uint8Array };
+    expect(() => encryptText(broken, "p", "secret")).toThrow("not a key");
+    // A value sealed with the characters by hand does not open either
+    const nonce = Buffer.alloc(12, 2);
+    const cipher = createCipheriv("aes-256-gcm", passphrase, nonce);
+    cipher.setAAD(Buffer.from(`p\n${key.id}`, "utf8"));
+    const ciphertext = Buffer.concat([cipher.update("secret", "utf8"), cipher.final()]);
+    const value = `v1.${key.id}.${Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString("base64url")}`;
+    expect(decryptText([broken], "p", value)).toEqual({ ok: false, reason: "invalid" });
   });
 
   it("Angriff: a value moved to another purpose", () => {
