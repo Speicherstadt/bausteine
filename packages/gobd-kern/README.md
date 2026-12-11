@@ -9,8 +9,8 @@ Bausteine für unveränderbare Aufbewahrung nach GoBD, aus [Haben](https://githu
 | `@speicherstadt/gobd-kern/pruefwert` | Prüfwert der Hash-Kette schreiben und lesen („Nr. 1234 · <SHA-256>“) |
 | `@speicherstadt/gobd-kern/beschreibung` | `index.xml` nach dem Beschreibungsstandard der Finanzverwaltung (Datenträgerüberlassung, § 147 Abs. 6 AO) |
 | `@speicherstadt/gobd-kern/verfahrensdoku` | Bausteine der Verfahrensdokumentation (GoBD Rz. 151 bis 155): Datenmodell mit Lücken, Schema der Angaben zum Betrieb, Texte zu dem, was dieses Paket leistet, und Markdown |
-| `@speicherstadt/gobd-kern/sql` | SQL-Vorlage für Audit-Log als Hash-Kette, Siegel, Sperren gegen Ändern, Löschen und `TRUNCATE` und die Prüfung in Postgres |
-| `@speicherstadt/gobd-kern/sperren` | Prüfen, ob die Sperren noch wirken: Trigger, eigene Funktionen und Standardwerte aus dem Katalog lesen und mit einem ausgelieferten Sollbestand vergleichen, dazu die Vorgabe `replica`, Zeilensicherheit, Regeln und fremde Objekte, die Aufrufe übernehmen können |
+| `@speicherstadt/gobd-kern/sql` | SQL-Vorlage für Audit-Log als Hash-Kette, Siegel über ein Dokument mit Formatversion, Sperren gegen Ändern, Löschen und `TRUNCATE`, die Prüfung samt Abgleich in Postgres und die Umstellung eines Bestands |
+| `@speicherstadt/gobd-kern/sperren` | Prüfen, ob die Sperren noch wirken: Trigger, eigene Funktionen und Standardwerte aus dem Katalog lesen und mit einem ausgelieferten Sollbestand vergleichen, dazu die Vorgabe `replica`, Zeilensicherheit, Regeln, Rechte an Trigger-Funktionen und fremde Objekte, die Aufrufe übernehmen können |
 
 ```ts
 import { dateispeicher } from "@speicherstadt/gobd-kern/dateispeicher";
@@ -40,6 +40,8 @@ import { vorlageSql } from "@speicherstadt/gobd-kern/sql";
 const sql = vorlageSql({ praefix: "belegt" }); // Anweisungen, getrennt mit „--> statement-breakpoint“
 ```
 
+`schema` (ohne Angabe `public`) nimmt Tabellen und Funktionen der Vorlage auf; das Projekt legt es vorher an. Angemeldete Tabellen dürfen in einem anderen Schema liegen. Die Prüfung der Sperren liest nur ein Schema (`optionen.schema`), jedes weitere braucht eine eigene.
+
 Danach meldet die Migration ihre Tabellen an:
 
 | Aufruf | Wirkung |
@@ -47,14 +49,85 @@ Danach meldet die Migration ihre Tabellen an:
 | `SELECT belegt_audit_table('notizen', 'ciphertext')` | jede Änderung ins Audit-Log (ohne die genannten Spalten), `TRUNCATE` gesperrt |
 | `SELECT belegt_seal_table('belege', 'locked_at')` | Entwurf änderbar; ab dem Setzen von `locked_at` gesperrt und versiegelt |
 | `SELECT belegt_seal_table('eingaenge')` | jede Zeile ab dem Einfügen gesperrt und versiegelt |
+| `SELECT belegt_seal_table('rechnungen', 'locked_at', 'belegt_doc_rechnung')` | wie `belege`, mit eigener Dokumentfunktion, etwa für Kindzeilen |
 
-Eine Transaktion setzt ihren Akteur mit `select set_config('belegt.actor', $1, true)` (`akteurEinstellung("belegt")`). Änderungen mit Eintrag im Audit-Log gehen nur unter READ COMMITTED. Die Zeitpunkte von Eintrag und Siegel setzen die Trigger selbst mit `now()`, nicht die Standardwerte der Spalten; ein Projekt mit einer älteren Vorlage legt dafür `<präfix>_audit_chain()` und `<präfix>_seal()` mit einer neuen Migration neu an. `belegt_integrity_problems(100)` liefert alle Befunde zu Kette, Kopf und Siegeln. Versiegelte Tabellen brauchen eine Spalte `id` vom Typ `uuid`; ein Siegel gilt einer Zeile, abhängige Zeilen bekommen ihr eigenes. Eine Anmeldung lässt sich nicht zurücknehmen.
+Eine Transaktion setzt ihren Akteur mit `select set_config('belegt.actor', $1, true)` (`akteurEinstellung("belegt")`). Änderungen mit Eintrag im Audit-Log gehen nur unter READ COMMITTED. Die Zeitpunkte von Eintrag und Siegel setzen die Trigger selbst beim Schreiben mit `clock_timestamp()`, nicht die Standardwerte der Spalten und nicht `now()`, der Beginn der Transaktion; im Audit-Log steigt der Zeitpunkt so mit `seq`, in den Siegeln mit `id`, solange die Uhr des Servers nicht zurückspringt. Die Werte der Zeile hält das Audit-Log in fester Textform fest, unabhängig von Einstellungen der Sitzung wie `TimeZone`, `extra_float_digits` oder `lc_monetary`; Zeitstempel mit Zeitzone stehen dort in UTC. Ein Projekt mit einer älteren Vorlage bekommt beides mit der Umstellung unter „Bestand überführen“, ältere Einträge bleiben, wie sie sind. `belegt_integrity_problems(100)` liefert alle Befunde zu Kette, Kopf, Siegeln und Abgleich. Scheitert sie an einer Zeile, etwa an einem `jsonb`, das für den Stack zu tief ist, oder an `\u0000` in einer `json`-Spalte, ist das deren Befund („Prüfung der Zeile scheitert: …“, in der Kette „Prüfung des Eintrags scheitert: …“), und sie prüft weiter; an den Formaten ist es ein Befund für alle („Prüfung der Formate scheitert: …“). Eine solche Zeile schreiben kann, wer die Tabelle schreiben darf. Zeile für Zeile dauert die Prüfung länger, ein `statement_timeout` kann sie dann abbrechen. Versiegelte Tabellen brauchen eine Spalte `id` vom Typ `uuid` und einen Namen von höchstens 57 Bytes (ohne Spalte zum Festschreiben 60), sonst fielen ihre Trigger unter einem Namen zusammen. Eine Anmeldung lässt sich nicht zurücknehmen. Die Vorlage braucht PostgreSQL ab 16.
 
-Getrennte Rollen (die App darf Trigger nicht abschalten) richtet das Projekt selbst ein, wie Haben unter [Getrennte Datenbankrollen](https://haben.app/installation-konfiguration.html#getrennte-datenbankrollen).
+Jede Funktion der Vorlage läuft mit festem Suchpfad (`search_path = pg_catalog, pg_temp`) und nennt Tabellen und Funktionen mit Schema, sonst überdeckte eine temporäre Tabelle der App wie `audit_log` die der Vorlage.
+
+Getrennte Rollen (die App darf Trigger nicht abschalten) richtet das Projekt selbst ein, wie Haben unter [Getrennte Datenbankrollen](https://haben.app/installation-konfiguration.html#getrennte-datenbankrollen). `<präfix>_audit()`, `<präfix>_audit_chain_head()` und `<präfix>_seal()` schreiben mit den Rechten des Eigentümers; die Rolle der App braucht auf `audit_log`, `audit_chain`, `seals`, `seal_formats`, `seal_documents` und `seal_contents` nur `SELECT`, für die Prüfung, und kann so keinen Eintrag schreiben, zu dem es keine Änderung an einer angemeldeten Tabelle gibt. Nur wer Inhalte aus Kindzeilen ablegt, braucht `INSERT` auf `seal_contents`. Ausführen, also an eine Tabelle hängen, darf die drei nur der Eigentümer; Tabellen anmelden kann damit nur er, die Rolle der Migration. `EXECUTE` daran bekommt die App auch nicht über `GRANT EXECUTE ON ALL FUNCTIONS`; die Prüfung der Sperren meldet es.
+
+### Dokument und Format
+
+Versiegelt wird nicht die Zeile, sondern ein **Dokument**: ein JSON-Text mit festen Feldnamen, den eine Dokumentfunktion beim Festschreiben aus den Tabellen baut, mit fester Zeitzone und festem Datumsstil, unabhängig von der Sitzung. Er liegt nur anhängbar in `seal_documents`, und das Siegel (`seals.digest`) ist der SHA-256 über genau diesen Text. Das Siegel lässt sich so nachrechnen, ohne das heutige Schema zu kennen; eine Spalte oder Tabelle umzubenennen bricht es nicht. Eine **Art** heißt wie ihre Tabelle bei der Anmeldung und behält diesen Namen (`seals.table_name`), auch wenn die Tabelle später anders heißt.
+
+- **Format:** `seal_formats` zählt je Art die Formate ab 1 und nennt zu jedem die Dokumentfunktion; ein Siegel trägt das Format, mit dem es entstand (`seals.format`). Ein Feld, das neu geschützt sein soll, braucht ein neues Format, ältere Siegel behalten ihres.
+- **Standard:** Ohne eigene Funktion ist die Zeile das Dokument, jede Spalte ein Feld unter ihrem Namen beim Anlegen des Formats. Die Funktion `<präfix>_doc_<art>_<format>` legt der Kern mit `BEGIN ATOMIC` an: Sie folgt dem Umbenennen, die Feldnamen bleiben. Passt der Name nicht in die 63 Bytes von Postgres, steht statt der Art der Anfang ihres SHA-256; `seal_formats.builder` nennt ihn.
+- **Eigene Dokumentfunktion:** `<präfix>_…(uuid) RETURNS jsonb` im Schema der Vorlage, mit `BEGIN ATOMIC`, `NULL`, wenn es die Zeile nicht gibt. Sie ist verlustfrei: alles, was mit dem Festschreiben gesperrt ist, samt `id` und Kindzeilen in fester Reihenfolge, sodass sich die Zeilen aus dem Dokument aufbauen lassen. Jede Spalte nennt sie einzeln (`t.betrag_cent`, nicht `to_jsonb(t)`), ihren Parameter liest sie als `$1`: Unter seinem Namen hätte eine gleichnamige Spalte Vorrang. Die Kindzeilen sperrt die App selbst. Durch `BEGIN ATOMIC` folgt auch sie dem Umbenennen, und Postgres lehnt es ab, eine Spalte, die sie liest, zu löschen oder im Typ zu wechseln; eine Funktion mit dem Rumpf als Text nimmt der Kern deshalb nicht an (unter dem festen Suchpfad läse sie auch eine temporäre Tabelle der schreibenden Sitzung), und legt eine Migration eine Dokumentfunktion später so neu an, meldet es die Prüfung („Dokumentfunktion … ist nicht mit BEGIN ATOMIC angelegt“).
+- **Binärdaten:** Ein `bytea` steht nicht im Dokument (als Hex wäre es doppelt so groß wie die Datei, und Postgres komprimiert das nicht), sondern einmal unter seinem SHA-256 in `seal_contents`, nur anhängbar; im Dokument steht an seiner Stelle der SHA-256 (`encode(sha256(t.datei), 'hex')`). Welche Stellen Verweise sind, nennt jedes Format als JSON-Pfade aus Schlüsseln und `[*]` (`seal_formats.content_paths`): beim Standard von selbst, bei einer eigenen Dokumentfunktion als letztes Argument, etwa `SELECT belegt_seal_table('mails', 'locked_at', 'belegt_doc_mail', ARRAY['$.anhaenge[*].datei'])`, und bei jedem weiteren Format wieder (`belegt_seal_format('mails', 'belegt_doc_mail_2', ARRAY['$.anhaenge[*].datei'])`). Ohne Pfade legt der Kern keinen Inhalt ab und vermisst keinen. Lässt ein weiteres Format sie weg, obwohl das davor welche nennt, lehnt der Kern es ab; ohne Verweise steht dort die leere Liste (`ARRAY[]::text[]`). Inhalte aus der Zeile selbst legt der Trigger ab. Inhalte aus Kindzeilen legt die App vor dem Festschreiben ab (`INSERT INTO seal_contents (content) … ON CONFLICT DO NOTHING`); fehlt einer, lehnt der Kern das Festschreiben ab.
+
+### Abgleich
+
+Ein Siegel schützt ein Dokument, die App liest aber aus den Tabellen. Die Prüfung ruft deshalb zu jedem Siegel die Dokumentfunktion seines Formats noch einmal auf und vergleicht das Ergebnis mit dem Dokument. Die Befunde trennen, was geändert wurde:
+
+| `art` | Befund | Was geändert wurde |
+| --- | --- | --- |
+| `siegel` | Inhalt passt nicht zum Siegel | das Dokument |
+| `siegel` | Dokument zum Siegel fehlt, Inhalt zum Dokument fehlt | Dokument oder Inhalt gelöscht |
+| `siegel` | Versiegelter Datensatz fehlt, Festschreibung aufgehoben, Festgeschrieben, aber ohne Siegel | die Zeile, an der Sperre vorbei |
+| `abgleich` | Tabellen weichen vom Dokument ab | ein Wert einer festgeschriebenen Zeile oder Kindzeile |
+
+Ein geändertes Dokument meldet auch der Abgleich, weil die Tabellen nicht mehr dazu passen; `abgleich` allein heißt, dass die Tabellen geändert wurden.
+
+Wie das alte Schema auf das neue abgebildet wird, steht allein in den Dokumentfunktionen; sie sind der Teil, den eine Migration anpasst. Eine ersetzte Dokumentfunktion zeigt die Prüfung der Sperren unten, ein in `seal_formats` ausgetauschter Name der Vergleich mit dem Audit-Log. Eine Funktion ohne das Präfix, eine Formatnummer außer der Reihe und einen Verweis, der kein Pfad aus Schlüsseln und `[*]` ist, nimmt `seal_formats` nicht an, auch nicht mit einem `INSERT` an `<präfix>_seal_format` vorbei; steht doch eine Funktion ohne Präfix dort, meldet es die Prüfung. Mehr hält die Tabelle nicht: Wer in `seal_formats` einfügen darf, legt fest, was neue Siegel abdecken. Das ist ein Recht der Migration; mit getrennten Rollen bekommt die App dort nur `SELECT`.
+
+### Schema einer versiegelten Tabelle ändern
+
+Eine Migration an einer versiegelten Tabelle steht in einer Transaktion zwischen `SELECT belegt_migration_begin()` und `SELECT belegt_migration_check()`. Meldet die Prüfung danach einen Befund, den es vorher nicht gab, bricht sie ab; ein Befund, den es schon gab, hält sie nicht auf.
+
+| Änderung | Was die Migration dazu tut |
+| --- | --- |
+| Tabelle oder Spalte umbenennen, auch die Spalte zum Festschreiben | nichts |
+| Neue Spalte | `SELECT belegt_seal_format('belege')`, bei eigener Funktion `SELECT belegt_seal_format('rechnungen', 'belegt_doc_rechnung_2')`; bis dahin meldet die Prüfung „Spalte … steht nicht im Dokument“, für die versiegelte Tabelle, nicht für Kindtabellen. Ältere Siegel decken die Spalte nicht ab, deshalb kein Standardwert, der an festgeschriebenen Zeilen etwas einträgt |
+| Typ wechseln, Spalte in eine andere Tabelle verlegen | Postgres lehnt das ab, solange eine Dokumentfunktion die Spalte liest. Die Migration löscht die Funktion, ändert das Schema und legt die Funktion unter demselben Namen neu an, sodass sie für die alten Zeilen dasselbe Dokument liefert; ein neues Format deckt für neue Siegel den neuen Typ ab |
+
+```sql
+SELECT belegt_migration_begin();
+DROP FUNCTION belegt_doc_spesen_1(uuid);
+ALTER TABLE spesen ALTER COLUMN tag TYPE timestamp;
+CREATE FUNCTION belegt_doc_spesen_1(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+BEGIN ATOMIC
+  SELECT jsonb_build_object('id', t.id, 'tag', t.tag::date, 'locked_at', t.locked_at) FROM spesen t WHERE t.id = $1;
+END;
+SELECT belegt_seal_format('spesen'); -- neue Siegel mit dem Zeitpunkt statt des Tags
+SELECT belegt_migration_check();
+```
+
+### Bestand überführen (Format 0)
+
+Ein Projekt mit der Vorlage bis 0.3 (Siegel über die Zeile, Tabellen- und Spaltennamen im Hash) stellt mit einer neuen Migration um:
+
+```ts
+import { umstellungSql } from "@speicherstadt/gobd-kern/sql";
+
+const sql = umstellungSql({ praefix: "belegt" }); // schema: wo die Vorlage ihre Tabellen angelegt hat, ohne Angabe public
+```
+
+Kein Siegel wird neu ausgestellt. Zu jedem alten Siegel liegt danach der Text, über den sein Hash ging, als Format 0 in `seal_documents`; Binärdaten stehen auch dort als Verweis, zum Nachrechnen setzt die Prüfung sie wieder ein; die Umstellung legt dafür jede versiegelte Binärdatei ein zweites Mal ab, in `seal_contents`. Der Abgleich vergleicht die Tabellen mit diesem Text, über eine Dokumentfunktion je Art, die wie oben dem Umbenennen folgt. War ein Siegel schon gebrochen, ist sein Text der Stand bei der Umstellung, er gilt nie als Wahrheit, und der Befund bleibt derselbe. Neue Siegel bekommen Format 1.
+
+Die Umstellung läuft unter der Sperre für Migrationen und steht mit einem Hinweis im Audit-Log. Sie öffnet selbst keine Transaktion und braucht eine um alle ihre Anweisungen, wie Drizzle sie um seine Migrationen legt; einzeln ausgeführt bricht sie ab, bevor sie etwas ändert. Sie bricht ab, wenn die Anmeldung einer Tabelle in `sealed_tables` nicht zum Audit-Log passt; das ist vorher zu klären. Ebenso bei einer versiegelten Spalte vom Typ `regclass`, `regproc` oder `regtype`: Unter dem festen Suchpfad kommt ihr Wert mit Schema heraus und passt nicht mehr zum alten Siegel. Bei einer Spalte vom Typ `money`, versiegelt unter einem `lc_monetary`, das Geld anders schreibt als C: Läuft die Umstellung im selben `lc_monetary`, bricht sie ab; sonst geht sie durch, und diese Siegel bleiben mit „Inhalt passt nicht zum Siegel“ gemeldet, wie schon von der Prüfung bis 0.3 in dieser Sitzung. Danach entfernt sie `sealed_tables`; die Anmeldungen stehen im Audit-Log. Ein Projekt, das die Tabelle in seinem Schema oder in den Rechten seiner Rollen nennt, streicht sie dort in derselben Änderung. `seals.columns` bleibt für die alten Siegel. Mit getrennten Rollen entzieht die Migration der App danach, was sie bis 0.3 zum Schreiben brauchte: `INSERT` auf `audit_log` und `seals`, `UPDATE` auf `audit_chain` und `USAGE` auf `audit_log_id_seq` und `seals_id_seq`. Sonst schreibt sie weiter Einträge, die als gültige Glieder der Kette gelten. Danach braucht sie nur die Rechte unter „SQL-Vorlage“. Die Umstellung legt alle Funktionen der Vorlage neu an, mit festem Suchpfad und den Rechten des Eigentümers wie oben. Was ein Projekt sonst mit `ALTER FUNCTION` daran gesetzt hat, ist danach weg (Eigentümer und Rechte bleiben, `EXECUTE` an den drei Trigger-Funktionen hat `PUBLIC` danach nicht mehr), und `<präfix>_seal_table` gibt es nur noch mit vier Parametern, ein `REVOKE` an der alten Fassung gilt für die neue nicht. Beides setzt die Migration nach der Umstellung erneut.
+
+Haben verwendet die Vorlage nicht, sondern eigene Migrationen, und übernimmt das dort ([haben#2780](https://github.com/Speicherstadt/haben/issues/2780)).
+
+### Was ausgeschlossen bleibt
+
+- Festgeschriebene Daten fachlich ändern, etwa alte Belege in ein neues Modell umrechnen: Das verbieten die GoBD (Rz. 58 ff. und 107 ff.), unabhängig vom Siegel. Eine Migration darf nur das Format der Daten umsetzen, nicht ihren Inhalt (Rz. 142 Nr. 1).
+- Eine Spalte entfernen, deren Werte in Dokumenten stehen: Der Abgleich braucht sie weiter. Ob das Dokument später allein gilt und die Tabellen daraus abgeleitet werden, klärt [#48](https://github.com/Speicherstadt/bausteine/issues/48).
+- Ein Siegel neu ausstellen oder ein Dokument ändern: Beide Tabellen lassen sich nur ergänzen.
 
 ## Sperren prüfen
 
-`<präfix>_integrity_problems` prüft Kette und Siegel, aber nicht, ob die Trigger noch wirken: Ein Eigentümer oder Superuser kann einen Trigger abschalten oder löschen, eine Funktion ersetzen oder mit `session_replication_role = replica` alle normalen Trigger aussetzen. Das Modul liest dazu den Katalog und vergleicht ihn mit einem Sollbestand, den die App aus einer frisch migrierten Datenbank erzeugt und mit jeder Version ausliefert.
+`<präfix>_integrity_problems` prüft Kette, Siegel und Abgleich, aber nicht, ob die Trigger noch wirken: Ein Eigentümer oder Superuser kann einen Trigger abschalten oder löschen, eine Funktion ersetzen oder mit `session_replication_role = replica` alle normalen Trigger aussetzen. Das Modul liest dazu den Katalog und vergleicht ihn mit einem Sollbestand, den die App aus einer frisch migrierten Datenbank erzeugt und mit jeder Version ausliefert.
 
 ```ts
 import { leseMomentaufnahme, leseSollbestand, vergleiche, type Leser } from "@speicherstadt/gobd-kern/sperren";
@@ -72,7 +145,7 @@ const ist = await leseMomentaufnahme(leser, { ...optionen, tabellen: soll.sealed
 const { befunde, hinweise } = vergleiche(soll, ist, optionen.schema);
 ```
 
-Zum Sollbestand gehören alle Trigger im Schema, ihre Funktionen und alle Funktionen `<präfix>_…` mit Hash über Rumpf und Definition, die Standardwerte der übergebenen Tabellen, die eingebauten Funktionen von PostgreSQL, die nicht fest eingebaut sind, und die Mitglieder der Erweiterungen. `tabellen` nennt die Tabellen, deren Standardwerte zählen, etwa die versiegelten, mit Schema wie `public.eingaenge`; im Generator darf es eine Funktion sein, die sie in derselben Transaktion abfragt. `pruefsumme(bestand)` bildet einen SHA-256 über einen Bestand ohne die eingebauten Funktionen, unabhängig von Reihenfolge und Formatierung; eine App kann so die Prüfsumme ihres ausgelieferten Sollbestands veröffentlichen und die des eigenen Bestands daneben zeigen. Befunde und Hinweise kommen als Daten (`art` und das betroffene Objekt), die Texte macht die App. Ein zusätzlicher Trigger ist nur ein Hinweis, auf `audit_log` und `audit_chain` aber ein Befund: Auf `audit_log` kann er Einträge vor dem Hashen ändern oder verwerfen, `audit_chain` hält den Kopf der Kette; ein Trigger aus dem Sollbestand, der fehlt, aus oder verändert ist, ist immer ein Befund. Zeilensicherheit, Policies und Regeln (`CREATE RULE`, außer der Abfrage `_RETURN` einer Sicht) im Schema sind immer Befunde, sie stehen nicht im Sollbestand: Eine Regel `ON INSERT TO audit_log DO INSTEAD NOTHING` verwirft jeden Eintrag ins Audit-Log, ohne dass die Kette bricht.
+Zum Sollbestand gehören alle Trigger im Schema, ihre Funktionen und alle Funktionen `<präfix>_…` mit Hash über Rumpf und Definition, die Standardwerte der übergebenen Tabellen, die eingebauten Funktionen von PostgreSQL, die nicht fest eingebaut sind, und die Mitglieder der Erweiterungen. `tabellen` nennt die Tabellen, deren Standardwerte zählen, etwa die versiegelten (`<präfix>_sealed_relations()`, dort als `regclass` und damit im Suchpfad ohne Schema), mit Schema wie `public.eingaenge`: Zu einem Namen ohne Schema liest das Modul keine Standardwerte und meldet keinen Fehler; im Generator darf es eine Funktion sein, die sie in derselben Transaktion abfragt. `pruefsumme(bestand)` bildet einen SHA-256 über einen Bestand ohne die eingebauten Funktionen, unabhängig von Reihenfolge und Formatierung; eine App kann so die Prüfsumme ihres ausgelieferten Sollbestands veröffentlichen und die des eigenen Bestands daneben zeigen. Befunde und Hinweise kommen als Daten (`art` und das betroffene Objekt), die Texte macht die App. Ein zusätzlicher Trigger ist nur ein Hinweis, auf `audit_log` und `audit_chain` aber ein Befund (`trigger-am-audit-log`), ebenso auf `seals`, `seal_formats`, `seal_documents` und `seal_contents` (`trigger-an-siegeln`): Auf `audit_log` kann er Einträge vor dem Hashen ändern oder verwerfen, `audit_chain` hält den Kopf der Kette, auf den Siegeln ändert oder verwirft er beim Festschreiben ein Siegel, sein Dokument, einen Inhalt oder ein Format; ein Trigger aus dem Sollbestand, der fehlt, aus oder verändert ist, ist immer ein Befund. Darf außer dem Eigentümer eine Rolle eine Trigger-Funktion `<präfix>_…` mit `SECURITY DEFINER` ausführen, ist auch das ein Befund (`funktion-ausfuehrbar`, `PUBLIC` für jede Rolle): Sie hängte sie an eine eigene Tabelle und schriebe mit den Rechten des Eigentümers. Zeilensicherheit, Policies und Regeln (`CREATE RULE`, außer der Abfrage `_RETURN` einer Sicht) im Schema sind immer Befunde, sie stehen nicht im Sollbestand: Eine Regel `ON INSERT TO audit_log DO INSTEAD NOTHING` verwirft jeden Eintrag ins Audit-Log, ohne dass die Kette bricht.
 
 Grenzen ([#874](https://github.com/Speicherstadt/haben/pull/874)): Ein Trigger, der zwischendurch abgeschaltet und wieder eingeschaltet wurde, hinterlässt keinen Befund; was in der Zeit geändert wurde, zeigen höchstens Kette und Siegel, gegen einen Superuser nur ein außerhalb des Servers aufbewahrter Prüfwert (`pruefwert`). Eine Vorgabe `replica` aus `ALTER SYSTEM` bleibt verdeckt, wenn die prüfende Anmeldung die Rollenvorgabe `origin` hat; beides setzt nur ein Superuser. Den Sollbestand neu erzeugen, sobald sich die Hauptversion von PostgreSQL ändert: Die Ausgabe von `pg_get_functiondef` und `pg_get_expr` kann sich ändern, und die eingebauten Funktionen vergleicht die Prüfung nur auf der Hauptversion des Sollbestands.
 
@@ -103,7 +176,7 @@ const markdown = alsMarkdown(doku);
 | `verfahrensdoku`, `abschnitt` | Dokument zusammensetzen, leere Absätze fallen weg, Lücken werden gezählt |
 | `ANGABEN_FELDER`, `angabenZumBetrieb` | Firma, Rechtsform, Anschrift, Verantwortliche, Datensicherung, Ort der Aufbewahrung, Papierbelege und Scannen, Betrieb des Servers, Ablage von Schlüsseln, Ergänzungen: Beschriftung, Hinweis, Lücke, Höchstlänge und Quelle je Feld, dazu das Zod-Schema |
 | `fehlendeAngaben`, `angabenAbsaetze` | Lücken der leeren Felder; Angaben als Absätze „Beschriftung: Text“ |
-| `KERN_TEXTE`, `kernAbschnitt`, `datenbankRollenText` | Texte zu Sperren, Audit-Log, Hash-Kette, Siegel, Prüfung, Prüfwert und Dateispeicher mit Randziffern der GoBD, nur was dieses Paket zusagt; dazu die wirksamen Rechte der Datenbankanmeldung |
+| `KERN_TEXTE`, `kernAbschnitt`, `datenbankRollenText` | Texte zu Sperren, Audit-Log, Hash-Kette, Siegel, Prüfung, Prüfwert und Dateispeicher, mit `dokumente: true` (für eine App mit Siegeln über Dokumente) auch zu Dokument und Abgleich, mit Randziffern der GoBD, nur was dieses Paket zusagt; dazu die wirksamen Rechte der Datenbankanmeldung |
 | `alsMarkdown`, `markdownText`, `standText` | Ausgabe als CommonMark, Text aus Angaben maskiert |
 
 Geheimnisse gehören nicht in das Dokument; die App gibt nur Namen, Rollen und Zeitpunkte hinein.
