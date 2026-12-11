@@ -52,9 +52,9 @@ const opened = decryptBytes([key], objectName, sealed);
 if (opened.ok) use(opened.bytes);
 ```
 
-Every value is encrypted with its own key, derived from the master key and a random salt with HKDF-SHA256. The limit of 2^32 encryptions per key that NIST SP 800-38D (section 8.3) sets for random nonces therefore does not apply to the master key, however many files there are.
+Every value is encrypted with its own key, derived from the master key and a random salt with HKDF-SHA256 (RFC 5869; info `speicherstadt/secrets/v1/bytes`, 32 bytes). The limit of 2^32 encryptions per key that NIST SP 800-38D (section 8.3) sets for random nonces therefore does not apply to the master key, however many files there are.
 
-Format, lengths in bytes: `"SSEC"` (4) | version `0x01` (1) | key id (4) | salt (32) | nonce (12) | tag (16) | ciphertext. The first 41 bytes and the purpose are authenticated. The results are the same three reasons as for text.
+Format, lengths in bytes: `"SSEC"` (4) | version `0x01` (1) | key id (4, the 8 hex digits as bytes) | salt (32) | nonce (12) | tag (16) | ciphertext. Additional data: the first 41 bytes followed by the purpose in UTF-8. The results are the same three reasons as for text.
 
 A value is encrypted and decrypted in one piece, in memory; there is no streaming.
 
