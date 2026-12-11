@@ -129,6 +129,9 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
       { table_name: "protokoll", format: 1, builder: "kern_doc_protokoll_1", content_paths: [] },
     ]);
     expect(await sql`select to_regproc('kern_seal_digest') as digest, to_regproc('kern_columns') as columns`).toEqual([{ digest: null, columns: null }]);
+    // Die Anmeldungen stehen im Audit-Log; die Tabelle, die danach niemand mehr liest, ist entfernt
+    expect(await sql`select to_regclass('sealed_tables') as tabelle`).toEqual([{ tabelle: null }]);
+    expect(await sql`select count(*)::int as anzahl from audit_log where table_name = 'sealed_tables' and action = 'INSERT'`).toEqual([{ anzahl: 2 }]);
   });
 
   it("lässt danach auch Tabelle und Spalten des Bestands umbenennen; neue Siegel bekommen Format 1, die Sperren halten", async () => {
