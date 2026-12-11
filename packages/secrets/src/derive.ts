@@ -14,7 +14,7 @@ const MAX_LENGTH = 64;
  * A key for one purpose, for example the HMAC key for object names in a bucket. The same key and purpose always give
  * the same subkey; rotating the master key changes every subkey.
  */
-export const deriveKey = (key: Key, purpose: string, length = 32): Uint8Array => {
+export const deriveKey = (key: Key, purpose: string, length = 32): Uint8Array<ArrayBuffer> => {
   if (purpose === "") throw new Error("deriveKey needs a purpose");
   if (!Number.isInteger(length) || length < 16 || length > MAX_LENGTH) throw new Error(`deriveKey: length must be 16 to ${MAX_LENGTH} bytes`);
   return new Uint8Array(hkdfSync("sha256", key.bytes, new Uint8Array(0), Buffer.from(LABEL + purpose, "utf8"), length));

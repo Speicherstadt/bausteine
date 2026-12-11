@@ -25,13 +25,17 @@ const PREFIX_LENGTH = MAGIC.length + 1 + ID_LENGTH + SALT_LENGTH;
 export const BYTES_OVERHEAD = PREFIX_LENGTH + NONCE_LENGTH + TAG_LENGTH;
 const LABEL = Buffer.from("speicherstadt/secrets/v1/bytes", "utf8");
 
-export type BytesResult = { ok: true; bytes: Uint8Array } | { ok: false; reason: "not_a_secret" | "unknown_key" | "invalid" };
+/*
+ * Bytes come back over an ArrayBuffer of their own (the type says so), never as a view into Node's buffer pool: they
+ * can go to fetch, Blob or Web Crypto as they are, and `.buffer` holds nothing else.
+ */
+export type BytesResult = { ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; reason: "not_a_secret" | "unknown_key" | "invalid" };
 
 const valueKey = (key: Key, salt: Uint8Array) => new Uint8Array(hkdfSync("sha256", key.bytes, salt, LABEL, 32));
 
 const additionalData = (prefix: Uint8Array, purpose: string) => Buffer.concat([prefix, Buffer.from(purpose, "utf8")]);
 
-export const encryptBytes = (key: Key, purpose: string, plaintext: Uint8Array): Uint8Array => {
+export const encryptBytes = (key: Key, purpose: string, plaintext: Uint8Array): Uint8Array<ArrayBuffer> => {
   if (purpose === "") throw new Error("encryptBytes needs a purpose");
   const salt = randomBytes(SALT_LENGTH);
   const nonce = randomBytes(NONCE_LENGTH);
@@ -50,7 +54,7 @@ export const keyIdOfBytes = (sealed: Uint8Array): string | undefined => {
   return buffer.subarray(MAGIC.length + 1, MAGIC.length + 1 + ID_LENGTH).toString("hex");
 };
 
-const open = (key: Key, purpose: string, sealed: Buffer): Uint8Array | undefined => {
+const open = (key: Key, purpose: string, sealed: Buffer): Uint8Array<ArrayBuffer> | undefined => {
   const prefix = sealed.subarray(0, PREFIX_LENGTH);
   const nonce = sealed.subarray(PREFIX_LENGTH, PREFIX_LENGTH + NONCE_LENGTH);
   try {
