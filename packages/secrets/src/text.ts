@@ -60,6 +60,9 @@ export const decryptText = (keys: readonly Key[], purpose: string, value: string
   if (candidates.length === 0) return { ok: false, reason: "unknown_key" };
   const raw = Buffer.from(parsed.payload, "base64url");
   if (raw.length < NONCE_LENGTH + TAG_LENGTH) return { ok: false, reason: "invalid" };
+  // The decoder ignores spare bits in the last character and a character that stands for no byte. Only the spelling
+  // encryptText writes is the value, so a stored value cannot be changed without notice.
+  if (raw.toString("base64url") !== parsed.payload) return { ok: false, reason: "invalid" };
   for (const key of candidates) {
     const plaintext = open(key, purpose, raw);
     if (plaintext !== undefined) return { ok: true, value: plaintext };
