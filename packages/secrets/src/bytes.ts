@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { type Key, keysWithId } from "./key.ts";
+import { isPurpose, requirePurpose } from "./purpose.ts";
 
 /*
  * Encrypted bytes for files and objects. Layout, all lengths in bytes:
@@ -36,7 +37,7 @@ const valueKey = (key: Key, salt: Uint8Array) => new Uint8Array(hkdfSync("sha256
 const additionalData = (prefix: Uint8Array, purpose: string) => Buffer.concat([prefix, Buffer.from(purpose, "utf8")]);
 
 export const encryptBytes = (key: Key, purpose: string, plaintext: Uint8Array): Uint8Array<ArrayBuffer> => {
-  if (purpose === "") throw new Error("encryptBytes needs a purpose");
+  requirePurpose("encryptBytes", purpose);
   const salt = randomBytes(SALT_LENGTH);
   const nonce = randomBytes(NONCE_LENGTH);
   const prefix = Buffer.concat([MAGIC, Buffer.from([FORMAT]), Buffer.from(key.id, "hex"), salt]);
@@ -77,6 +78,8 @@ export const decryptBytes = (keys: readonly Key[], purpose: string, sealed: Uint
   if (id === undefined) return { ok: false, reason: "not_a_secret" };
   const candidates = keysWithId(keys, id);
   if (candidates.length === 0) return { ok: false, reason: "unknown_key" };
+  // Nothing was written under a purpose that is no text or does not keep its bytes (purpose.ts)
+  if (!isPurpose(purpose)) return { ok: false, reason: "invalid" };
   const buffer = Buffer.from(sealed.buffer, sealed.byteOffset, sealed.byteLength);
   for (const key of candidates) {
     const plaintext = open(key, purpose, buffer);

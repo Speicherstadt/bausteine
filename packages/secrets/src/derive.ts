@@ -1,5 +1,6 @@
 import { hkdfSync } from "node:crypto";
 import type { Key } from "./key.ts";
+import { requirePurpose } from "./purpose.ts";
 
 /*
  * Subkeys with HKDF-SHA256 (RFC 5869). The label in `info` separates the uses of one master key: a subkey for one
@@ -15,7 +16,7 @@ const MAX_LENGTH = 64;
  * the same subkey; rotating the master key changes every subkey.
  */
 export const deriveKey = (key: Key, purpose: string, length = 32): Uint8Array<ArrayBuffer> => {
-  if (purpose === "") throw new Error("deriveKey needs a purpose");
+  requirePurpose("deriveKey", purpose);
   if (!Number.isInteger(length) || length < 16 || length > MAX_LENGTH) throw new Error(`deriveKey: length must be 16 to ${MAX_LENGTH} bytes`);
   return new Uint8Array(hkdfSync("sha256", key.bytes, new Uint8Array(0), Buffer.from(LABEL + purpose, "utf8"), length));
 };

@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { type Key, keysWithId } from "./key.ts";
+import { isPurpose, requirePurpose } from "./purpose.ts";
 
 /*
  * Encrypted text for database columns: AES-256-GCM, stored as "v1.<key id>." + base64url(nonce ‖ tag ‖ ciphertext).
@@ -20,7 +21,7 @@ export type TextResult = { ok: true; value: string } | { ok: false; reason: "not
 const additionalData = (purpose: string, id: string) => Buffer.from(`${purpose}\n${id}`, "utf8");
 
 export const encryptText = (key: Key, purpose: string, plaintext: string): string => {
-  if (purpose === "") throw new Error("encryptText needs a purpose");
+  requirePurpose("encryptText", purpose);
   const nonce = randomBytes(NONCE_LENGTH);
   const cipher = createCipheriv("aes-256-gcm", key.bytes, nonce);
   cipher.setAAD(additionalData(purpose, key.id));
@@ -63,6 +64,8 @@ export const decryptText = (keys: readonly Key[], purpose: string, value: string
   // The decoder ignores spare bits in the last character and a character that stands for no byte. Only the spelling
   // encryptText writes is the value, so a stored value cannot be changed without notice.
   if (raw.toString("base64url") !== parsed.payload) return { ok: false, reason: "invalid" };
+  // Nothing was written under a purpose that is no text or does not keep its bytes (purpose.ts)
+  if (!isPurpose(purpose)) return { ok: false, reason: "invalid" };
   for (const key of candidates) {
     const plaintext = open(key, purpose, raw);
     if (plaintext !== undefined) return { ok: true, value: plaintext };
