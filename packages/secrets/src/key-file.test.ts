@@ -1,6 +1,7 @@
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
 import { KEY_BASE64 } from "./test-helpers.ts";
@@ -37,6 +38,20 @@ describe("Key file", () => {
     const file = join(dir, "secret.key");
     const keys = await Promise.all(Array.from({ length: 8 }, () => loadKeyFile(file)));
     expect(new Set(keys.map((key) => key.id)).size).toBe(1);
+  });
+
+  it("a start that meets the file before the other start has written the key into it waits for the key", async () => {
+    const file = join(dir, "secret.key");
+    // Creating the file and writing into it are two steps: this is the other start between them
+    const other = await open(file, "wx", 0o600);
+    const started = loadKeyFile(file).then(
+      (key) => key.id,
+      (error: Error) => error.message,
+    );
+    await sleep(50);
+    await other.writeFile(`${KEY_BASE64}\n`);
+    await other.close();
+    expect(await started).toBe("630dcd29");
   });
 
   it.skipIf(!posix)("Angriff: other users of the machine reading the key", async () => {
