@@ -1,0 +1,71 @@
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { loadKeyFile } from "./key-file.ts";
+import { KEY_BASE64 } from "./test-helpers.ts";
+
+const posix = process.platform !== "win32";
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "secrets-"));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("Key file", () => {
+  it("creates the file once, with its folder, and returns the same key afterwards", async () => {
+    const file = join(dir, "data", "secret.key");
+    const first = await loadKeyFile(file);
+    expect(first.bytes).toHaveLength(32);
+    expect((await readFile(file, "utf8")).trim()).toBe(Buffer.from(first.bytes).toString("base64"));
+    expect((await loadKeyFile(file)).id).toBe(first.id);
+    const elsewhere = await loadKeyFile(join(dir, "other.key"));
+    expect(elsewhere.id).not.toBe(first.id);
+  });
+
+  it("reads a key somebody put there, with or without a trailing newline", async () => {
+    await writeFile(join(dir, "a.key"), `${KEY_BASE64}\n`, { mode: 0o600 });
+    await writeFile(join(dir, "b.key"), KEY_BASE64, { mode: 0o600 });
+    expect((await loadKeyFile(join(dir, "a.key"))).id).toBe("630dcd29");
+    expect((await loadKeyFile(join(dir, "b.key"))).id).toBe("630dcd29");
+  });
+
+  it("two starts at once end up with one key", async () => {
+    const file = join(dir, "secret.key");
+    const keys = await Promise.all(Array.from({ length: 8 }, () => loadKeyFile(file)));
+    expect(new Set(keys.map((key) => key.id)).size).toBe(1);
+  });
+
+  it.skipIf(!posix)("Angriff: other users of the machine reading the key", async () => {
+    const file = join(dir, "secret.key");
+    await loadKeyFile(file);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    await chmod(file, 0o644);
+    await loadKeyFile(file);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+  });
+
+  it("Angriff: a damaged or foreign file is refused and left as it is, not replaced by a new key", async () => {
+    const file = join(dir, "secret.key");
+    for (const content of ["", "not a key", Buffer.alloc(16).toString("base64"), `${KEY_BASE64}${KEY_BASE64}`]) {
+      await writeFile(file, content, { mode: 0o600 });
+      await expect(loadKeyFile(file)).rejects.toThrow(/not a key/);
+      expect(await readFile(file, "utf8")).toBe(content);
+    }
+  });
+
+  it.skipIf(!posix || process.getuid?.() === 0)("Angriff: an unreadable key file is not replaced by a new key", async () => {
+    const file = join(dir, "secret.key");
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o000 });
+    await expect(loadKeyFile(file)).rejects.toThrow();
+    await chmod(file, 0o600);
+    expect((await readFile(file, "utf8")).trim()).toBe(KEY_BASE64);
+  });
+
+  it("Angriff: a path that is a folder is an error, not a new key", async () => {
+    await expect(loadKeyFile(dir)).rejects.toThrow();
+  });
+});

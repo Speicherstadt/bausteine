@@ -1,0 +1,120 @@
+import { createDecipheriv } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { BYTES_OVERHEAD, decryptBytes, encryptBytes, keyIdOfBytes } from "./bytes.ts";
+import { flipBit, hkdfByHand, testKey } from "./test-helpers.ts";
+
+const key = testKey();
+const other = testKey(9);
+const PLAIN = Buffer.from("%PDF-1.7 Rechnung 2026-0042 über 238,00 €", "utf8");
+
+describe("Bytes", () => {
+  it("round trip, also for nothing and for a megabyte", () => {
+    for (const plain of [PLAIN, new Uint8Array(0), new Uint8Array(1024 * 1024).fill(0xa5)]) {
+      const sealed = encryptBytes(key, "ab/abcdef", plain);
+      expect(sealed).toHaveLength(plain.length + BYTES_OVERHEAD);
+      const opened = decryptBytes([key], "ab/abcdef", sealed);
+      expect(opened.ok && Buffer.from(opened.bytes).equals(Buffer.from(plain))).toBe(true);
+    }
+    expect(BYTES_OVERHEAD).toBe(69);
+  });
+
+  it("the layout is the one the README describes: opened with HMAC and AES-GCM only", () => {
+    const sealed = Buffer.from(encryptBytes(key, "ab/abcdef", PLAIN));
+    expect(sealed.subarray(0, 4).toString("ascii")).toBe("SSEC");
+    expect(sealed[4]).toBe(1);
+    expect(sealed.subarray(5, 9).toString("hex")).toBe("630dcd29");
+    const salt = sealed.subarray(9, 41);
+    const nonce = sealed.subarray(41, 53);
+    const tag = sealed.subarray(53, 69);
+    const valueKey = hkdfByHand(key.bytes, salt, Buffer.from("speicherstadt/secrets/v1/bytes"), 32);
+    const decipher = createDecipheriv("aes-256-gcm", valueKey, nonce, { authTagLength: 16 });
+    decipher.setAAD(Buffer.concat([sealed.subarray(0, 41), Buffer.from("ab/abcdef")]));
+    decipher.setAuthTag(tag);
+    expect(Buffer.concat([decipher.update(sealed.subarray(69)), decipher.final()]).equals(PLAIN)).toBe(true);
+  });
+
+  it("every value has its own salt, nonce and ciphertext", () => {
+    const a = Buffer.from(encryptBytes(key, "p", PLAIN));
+    const b = Buffer.from(encryptBytes(key, "p", PLAIN));
+    expect(a.subarray(9, 41).equals(b.subarray(9, 41))).toBe(false);
+    expect(a.subarray(41, 53).equals(b.subarray(41, 53))).toBe(false);
+    expect(a.subarray(69).equals(b.subarray(69))).toBe(false);
+    expect(a.includes(PLAIN.subarray(0, 8))).toBe(false);
+  });
+
+  it("works on a view into a larger buffer", () => {
+    const sealed = encryptBytes(key, "p", PLAIN);
+    const padded = new Uint8Array(sealed.length + 10);
+    padded.set(sealed, 5);
+    const opened = decryptBytes([key], "p", padded.subarray(5, 5 + sealed.length));
+    expect(opened.ok && Buffer.from(opened.bytes).equals(PLAIN)).toBe(true);
+  });
+
+  it("rotation: reads values of the old key, names the key of each value", () => {
+    const old = encryptBytes(other, "p", PLAIN);
+    expect(decryptBytes([key, other], "p", old).ok).toBe(true);
+    expect(keyIdOfBytes(old)).toBe(other.id);
+    expect(decryptBytes([key], "p", old)).toEqual({ ok: false, reason: "unknown_key" });
+  });
+
+  it("Angriff: a value read under another purpose, for example another object name", () => {
+    const sealed = encryptBytes(key, "ab/abcdef", PLAIN);
+    expect(decryptBytes([key], "ab/abcdeg", sealed)).toEqual({ ok: false, reason: "invalid" });
+    expect(decryptBytes([key], "", sealed)).toEqual({ ok: false, reason: "invalid" });
+    expect(() => encryptBytes(key, "", PLAIN)).toThrow();
+  });
+
+  it("Angriff: any changed byte of header, salt, nonce, tag or ciphertext", () => {
+    const sealed = encryptBytes(key, "p", PLAIN);
+    for (let index = 0; index < sealed.length; index++) {
+      expect(decryptBytes([key, other], "p", flipBit(sealed, index)).ok).toBe(false);
+    }
+  });
+
+  it("Angriff: salt or header taken from another value of the same key", () => {
+    const a = Buffer.from(encryptBytes(key, "p", PLAIN));
+    const b = Buffer.from(encryptBytes(key, "p", PLAIN));
+    const saltSwapped = Buffer.concat([a.subarray(0, 9), b.subarray(9, 41), a.subarray(41)]);
+    expect(decryptBytes([key], "p", saltSwapped)).toEqual({ ok: false, reason: "invalid" });
+    const headerSwapped = Buffer.concat([b.subarray(0, 53), a.subarray(53)]);
+    expect(decryptBytes([key], "p", headerSwapped)).toEqual({ ok: false, reason: "invalid" });
+  });
+
+  it("Angriff: a rewritten key id", () => {
+    const sealed = Buffer.from(encryptBytes(key, "p", PLAIN));
+    Buffer.from(other.id, "hex").copy(sealed, 5);
+    expect(decryptBytes([key, other], "p", sealed)).toEqual({ ok: false, reason: "invalid" });
+    expect(decryptBytes([{ id: other.id, bytes: key.bytes }], "p", sealed)).toEqual({ ok: false, reason: "invalid" });
+  });
+
+  it("Angriff: a shortened value, down to nothing", () => {
+    const sealed = encryptBytes(key, "p", PLAIN);
+    for (const length of [0, 4, 5, 41, 53, 68, 69, sealed.length - 1]) {
+      expect(decryptBytes([key], "p", sealed.subarray(0, length)).ok).toBe(false);
+    }
+    // An empty plaintext is 69 bytes; one byte less is not a value at all
+    expect(decryptBytes([key], "p", encryptBytes(key, "p", new Uint8Array(0)).subarray(0, 68))).toEqual({ ok: false, reason: "not_a_secret" });
+  });
+
+  it("Angriff: another format version, another magic, an unencrypted file", () => {
+    const sealed = Buffer.from(encryptBytes(key, "p", PLAIN));
+    const version2 = Buffer.from(sealed);
+    version2[4] = 2;
+    const magic = Buffer.from(sealed);
+    magic.write("SSEX", 0, "ascii");
+    for (const foreign of [version2, magic, Buffer.concat([PLAIN, Buffer.alloc(100)]), Buffer.alloc(200)]) {
+      expect(decryptBytes([key], "p", foreign)).toEqual({ ok: false, reason: "not_a_secret" });
+      expect(keyIdOfBytes(foreign)).toBeUndefined();
+    }
+  });
+
+  it("Angriff: the bytes of a value do not open as text and the other way round", () => {
+    const sealed = encryptBytes(key, "p", PLAIN);
+    // The master key itself never encrypts bytes: AES-GCM with it over the same nonce, tag and data fails
+    const decipher = createDecipheriv("aes-256-gcm", key.bytes, sealed.subarray(41, 53), { authTagLength: 16 });
+    decipher.setAAD(Buffer.concat([sealed.subarray(0, 41), Buffer.from("p")]));
+    decipher.setAuthTag(sealed.subarray(53, 69));
+    decipher.update(sealed.subarray(69));
+    expect(() => decipher.final()).toThrow();
+  });
+});
