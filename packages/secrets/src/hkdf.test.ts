@@ -50,6 +50,13 @@ describe("HKDF", () => {
     expect(deriveKey(testKey(), "tenant:\uFFFD")).toHaveLength(32);
   });
 
+  it("Angriff: a key object that does not hold 32 bytes, as a missing setting leaves it", () => {
+    // HKDF takes input of any length, an empty one too: the subkey would be known to everybody
+    for (const bytes of [new Uint8Array(0), new Uint8Array(16).fill(7), new Uint8Array(33).fill(7)]) {
+      expect(() => deriveKey({ id: "00000000", bytes }, "object-names")).toThrow();
+    }
+  });
+
   it("refuses an empty purpose and lengths that are too short to be a key", () => {
     expect(() => deriveKey(testKey(), "")).toThrow();
     expect(() => deriveKey(testKey(), "x", 8)).toThrow();

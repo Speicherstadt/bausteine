@@ -29,6 +29,17 @@ describe("Key", () => {
     expect(keyFromBytes(new Uint8Array(31)).ok).toBe(false);
   });
 
+  it("Angriff: text handed over as bytes does not become a key of zeros", () => {
+    // Uint8Array.from reads a string character by character and every letter as 0: a passphrase of 32 characters
+    // would be the same key for everybody
+    expect(Uint8Array.from("correct horse battery staple, ok" as unknown as number[])).toEqual(new Uint8Array(32));
+    expect(keyFromBytes("correct horse battery staple, ok" as unknown as Uint8Array).ok).toBe(false);
+    // 32 numbers that are no bytes: only the lower half of each would be kept
+    expect(keyFromBytes(new Uint16Array(32).fill(0xabcd) as unknown as Uint8Array).ok).toBe(false);
+    expect(keyFromBytes(Array.from({ length: 32 }, (_, i) => i * 100) as unknown as Uint8Array).ok).toBe(false);
+    expect(keyFromBytes(Buffer.alloc(32, 7)).ok).toBe(true);
+  });
+
   it("Angriff: characters the decoder would skip do not shorten or change the key", () => {
     // Node decodes this to the same 32 bytes as KEY_BASE64 and skips the blank
     const withBlank = `${KEY_BASE64.slice(0, 10)} ${KEY_BASE64.slice(10)}`;

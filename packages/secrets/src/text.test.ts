@@ -61,6 +61,13 @@ describe("Text", () => {
     expect(decryptText([key, twin], "p", value)).toEqual({ ok: true, value: "x" });
   });
 
+  it("a key object with an id that is not 8 hex digits writes nothing: the value could not be read again", () => {
+    // "v1.main.…" would come back as not_a_secret, which an app that still migrates takes for plain text
+    for (const id of ["main", "ABCDEF01", "abcdef0", "abcdef012", "p\nabcdef0"]) {
+      expect(() => encryptText({ id, bytes: key.bytes }, "p", "secret")).toThrow("not a key");
+    }
+  });
+
   it("Angriff: a value moved to another purpose", () => {
     const value = encryptText(key, "accounts.token:1", "x");
     expect(decryptText([key], "accounts.token:2", value)).toEqual({ ok: false, reason: "invalid" });

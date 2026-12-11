@@ -1,4 +1,4 @@
-import { createDecipheriv } from "node:crypto";
+import { createCipheriv, createDecipheriv } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { BYTES_OVERHEAD, decryptBytes, encryptBytes, keyIdOfBytes } from "./bytes.ts";
 import { flipBit, hkdfByHand, testKey } from "./test-helpers.ts";
@@ -90,6 +90,14 @@ describe("Bytes", () => {
     expect(opened.ok && Buffer.from(opened.bytes).equals(PLAIN)).toBe(true);
   });
 
+  it("a key object with an id that is not 8 hex digits writes nothing: the value could not be read again", () => {
+    // The header takes the hex digits it finds: fewer than four bytes move everything behind them, and capitals name a
+    // key no ring has
+    for (const id of ["main", "ABCDEF01", "abcdef0", "abcdef012"]) {
+      expect(() => encryptBytes({ id, bytes: key.bytes }, "p", PLAIN)).toThrow("not a key");
+    }
+  });
+
   it("Angriff: a value read under another purpose, for example another object name", () => {
     const sealed = encryptBytes(key, "ab/abcdef", PLAIN);
     expect(decryptBytes([key], "ab/abcdeg", sealed)).toEqual({ ok: false, reason: "invalid" });
@@ -111,6 +119,23 @@ describe("Bytes", () => {
     expect(() => encryptBytes(key, parts("accounts"), PLAIN)).toThrow();
     const sealed = encryptBytes(key, "\u0000\u0001", PLAIN);
     expect(decryptBytes([key], parts("invoices"), sealed)).toEqual({ ok: false, reason: "invalid" });
+  });
+
+  it("Angriff: a key object that does not hold 32 bytes, as a missing setting leaves it", () => {
+    // HKDF takes input of any length, an empty one too: the key of every value would be known to everybody
+    for (const bytes of [new Uint8Array(0), new Uint8Array(16).fill(7), new Uint8Array(33).fill(7)]) {
+      const broken = { id: "00000000", bytes };
+      expect(() => encryptBytes(broken, "p", PLAIN)).toThrow();
+      // A value sealed with it by hand, in the layout of the README, does not open either
+      const salt = Buffer.alloc(32, 1);
+      const nonce = Buffer.alloc(12, 2);
+      const prefix = Buffer.concat([Buffer.from("SSEC"), Buffer.from([1]), Buffer.from(broken.id, "hex"), salt]);
+      const cipher = createCipheriv("aes-256-gcm", hkdfByHand(bytes, salt, Buffer.from("speicherstadt/secrets/v1/bytes"), 32), nonce);
+      cipher.setAAD(Buffer.concat([prefix, Buffer.from("p")]));
+      const ciphertext = Buffer.concat([cipher.update(PLAIN), cipher.final()]);
+      const sealed = Buffer.concat([prefix, nonce, cipher.getAuthTag(), ciphertext]);
+      expect(decryptBytes([broken], "p", sealed)).toEqual({ ok: false, reason: "invalid" });
+    }
   });
 
   it("Angriff: any changed byte of header, salt, nonce, tag or ciphertext", () => {
