@@ -18,6 +18,8 @@ const key = parsed.key;
 
 `parseKey` accepts standard base64 of exactly 32 bytes, with or without padding, and nothing else, not even surrounding whitespace; Node's decoder would silently skip foreign characters.
 
+`keyFromBytes` takes the 32 bytes themselves, as a `Uint8Array`. A key object put together any other way is refused where it is used, unless it holds 32 bytes and an id of 8 hex digits: HKDF would derive keys from bytes of any length, even from none.
+
 Functions that decrypt take a key ring: `keys[0]` is the current key, the others are old keys still in use. Rotation is then: put the new key first, re-encrypt every value whose `keyIdOfText`/`keyIdOfBytes` is not the current id, drop the old key. The package has no helper for that loop; where the values live is the app's business.
 
 ## Text
@@ -30,7 +32,7 @@ const opened = decryptText([key, oldKey], "accounts\ntoken\n42", stored);
 if (!opened.ok) throw new Error(`token: ${opened.reason}`);
 ```
 
-The purpose names the place of the value, for example table, column and row. It is authenticated together with the key id: a value copied to another row, or one whose key id was rewritten, does not decrypt. An empty purpose is refused when encrypting.
+The purpose names the place of the value, for example table, column and row. It is authenticated together with the key id: a value copied to another row, or one whose key id was rewritten, does not decrypt. An empty purpose is refused when encrypting, and so is one with an unpaired surrogate (as UTF-8 it would be the bytes of another purpose); the same holds for bytes and subkeys.
 
 Decrypting returns a result, it does not throw:
 
