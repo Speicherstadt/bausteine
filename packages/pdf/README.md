@@ -148,8 +148,8 @@ viewer.destroy(); // when the element goes; in React in the cleanup of an effect
 Plain DOM without a framework, so React and Solid apps mount it alike. The element needs a height; the pages scroll
 inside it. The toolbar has the page as a field to type into (Enter jumps), previous and next page, zoom out, the zoom
 in percent (a click fits the width), zoom in, fit page, rotate, the search with the number of matches and previous and
-next match (Enter again goes on, Shift+Enter back), download and print. Ctrl or Cmd with the wheel, a pinch on the
-trackpad or with two fingers, and Ctrl or Cmd with plus, minus and 0 zoom the pages instead of the whole page.
+next match (Enter again goes on, Shift+Enter back), download and print. The zoom gestures (below) zoom the pages
+instead of the whole page.
 
 Every page stands as a box of its size from the start, so the scroll bar and paging are right at once; image and text
 of a page load when it comes within 400 pixels of the visible area. The image is chosen from `imageWidths` by `srcset`
