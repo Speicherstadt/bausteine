@@ -287,6 +287,18 @@ describe("search", () => {
     expect(onError).toHaveBeenCalledWith(new Error("busy"));
   });
 
+  it("tries a failed search again with Enter on the same words", async () => {
+    const onError = vi.fn();
+    const find = vi.fn(async (_query: string) => HITS).mockRejectedValueOnce(new Error("503"));
+    await open({ source: source({ search: find }), onError });
+    const { form } = await searchFor("total");
+    expect(onError).toHaveBeenCalledTimes(1);
+    form.requestSubmit();
+    await settle();
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 2");
+  });
+
   it("shows the app's marks under the matches", async () => {
     await open();
     viewer?.setMarks([{ page: 2, boxes: [{ x: 0, y: 0, width: 300, height: 400 }] }]);
