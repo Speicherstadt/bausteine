@@ -105,6 +105,23 @@ describe("building", () => {
     expect(host.querySelector("a[href^='javascript']")).toBeNull();
   });
 
+  it("Angriff: a PDF of 100,000 empty pages does not put a box per page into the browser", async () => {
+    // A file of 9 MiB, under the 64 MiB of the reader, with 100,000 pages of one dict each: reader.info counts them
+    // all. A box each hangs the tab of whoever opens the document for many seconds, and print fetches every page.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    await open({ source: source({ info: async () => ({ pages: 100_000, sizes: [] }) }) });
+    expect(q(".pdf-viewer-error")).toBeNull();
+    const boxes = host.querySelectorAll(".pdf-viewer-page").length;
+    expect(boxes).toBeGreaterThan(0);
+    expect(boxes).toBeLessThanOrEqual(5000);
+  }, 120_000);
+
   it("is gone after destroy and ignores a document that arrives later", async () => {
     let resolve: (info: PdfInfo) => void = () => {};
     viewer = createPdfViewer(host, { source: source({ info: () => new Promise((r) => (resolve = r)) }) });
