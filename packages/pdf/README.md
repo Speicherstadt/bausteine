@@ -183,8 +183,6 @@ The colours come from variables on `.pdf-viewer` or above it, with defaults from
 Like the text layer, the viewer sets text as text and styles one property at a time: it runs under a Content Security
 Policy without `'unsafe-inline'` in `style-src`, with `viewer.css` served as a file.
 
-The parts can also be used one by one: the text layer, the marks, the zoom gestures and the arithmetic below.
-
 ## Text layer in the browser
 
 ```ts
