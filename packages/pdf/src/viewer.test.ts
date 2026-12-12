@@ -148,6 +148,25 @@ describe("paging", () => {
     expect(field.value).toBe("3");
   });
 
+  it("goes to a page the app asks for before the document has arrived", async () => {
+    let resolve: (info: PdfInfo) => void = () => {};
+    viewer = createPdfViewer(host, { source: source({ info: () => new Promise((r) => (resolve = r)) }) });
+    viewer.goToPage(3);
+    resolve(INFO);
+    await settle();
+    expect(viewer.state().page).toBe(3);
+  });
+
+  it("goes to the first match of a search that is answered before the document has arrived", async () => {
+    let resolve: (info: PdfInfo) => void = () => {};
+    const onPage3: SearchResult = { hits: [HITS.hits[1] as SearchResult["hits"][number]], truncated: false };
+    viewer = createPdfViewer(host, { source: source({ info: () => new Promise((r) => (resolve = r)), search: async () => onPage3 }) });
+    await viewer.search("total");
+    resolve(INFO);
+    await settle();
+    expect(viewer.state().page).toBe(3);
+  });
+
   it("puts the page back into the field for something that is no number", async () => {
     await open();
     const field = q<HTMLInputElement>(".pdf-viewer-page-field");
