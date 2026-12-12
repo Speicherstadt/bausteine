@@ -9,6 +9,9 @@ export const PRINT_CLASS = "pdf-viewer-print";
 /** Sharp enough on paper: an A4 page at 1600 pixels is about 190 dots per inch */
 export const PRINT_WIDTH = 1600;
 
+/** Where `print()` neither blocks nor sends `afterprint`, the images stay this long for the dialog */
+const DIALOG_TIMEOUT = 60_000;
+
 /** If an image takes longer, the print goes on without it rather than never */
 const IMAGE_TIMEOUT = 30_000;
 
@@ -23,7 +26,8 @@ const loaded = (img: HTMLImageElement): Promise<void> =>
 
 /**
  * Builds the box, waits for its images, opens the print dialog and takes the box away afterwards. `win.print()`
- * blocks in most browsers until the dialog closes; `afterprint` covers the others.
+ * blocks in most browsers until the dialog closes; `afterprint` covers the others, and a minute those that send
+ * neither.
  */
 export async function printImages(win: Window, urls: string[], alt: (page: number) => string): Promise<void> {
   const doc = win.document;
@@ -40,7 +44,7 @@ export async function printImages(win: Window, urls: string[], alt: (page: numbe
     await Promise.all(images.map(loaded));
     const after = new Promise<void>((resolve) => {
       win.addEventListener("afterprint", () => resolve(), { once: true });
-      setTimeout(resolve, 1000);
+      setTimeout(resolve, DIALOG_TIMEOUT);
     });
     win.print();
     await after;

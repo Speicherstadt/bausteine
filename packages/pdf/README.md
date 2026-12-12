@@ -144,7 +144,7 @@ const viewer = createPdfViewer(element, {
 viewer.goToPage(3);
 viewer.search("total");
 viewer.setMarks([{ page: 1, boxes: [box] }]); // the app's own marks, for example where a value was found
-viewer.show({ page: 1, boxes: [box] }); // scrolls to its page; also setZoom(1.5), rotate(), state() for page, pages, zoom and rotation
+viewer.show({ page: 1, boxes: [box] }); // scrolls its first box into the middle, or to its page without one; also setZoom(1.5), rotate(), state() for page, pages, zoom and rotation
 viewer.destroy(); // when the element goes; in React in the cleanup of an effect
 ```
 

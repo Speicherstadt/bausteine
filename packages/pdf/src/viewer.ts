@@ -64,7 +64,7 @@ export interface PdfViewer {
   search: (query: string) => Promise<void>;
   /** Marks of the app's own, for example where a value was found; shown under the matches of the search */
   setMarks: (marks: SearchHit[]) => void;
-  /** Scrolls to a place on a page, in points like the marks */
+  /** Scrolls the first box of a mark into the middle, or to its page when it has none on the page; in points like the marks */
   show: (mark: SearchHit) => void;
   state: () => PdfViewerState;
   /** Stops listening and takes the viewer out of the element */

@@ -160,6 +160,12 @@ function searchControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActio
   const update = (state: ToolbarState) => {
     const s = state.search;
     shown = s;
+    // A search the app started shows its words in the field, unless someone types there
+    const query = s?.query ?? "";
+    if (query !== sent && field.ownerDocument.activeElement !== field) {
+      field.value = query;
+      sent = query;
+    }
     status.textContent =
       !s || s.query === "" ? "" : s.busy ? labels.searching : s.total === 0 ? labels.noMatches : labels.matchStatus(s.current + 1, s.total, s.more);
     disable(previous, !s || s.total < 2);

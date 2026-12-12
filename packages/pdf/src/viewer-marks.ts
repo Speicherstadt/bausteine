@@ -19,7 +19,7 @@ export function paintMarks(v: ViewerState): void {
   for (const p of v.pages) p.setHighlights(byPage.get(p.number) ?? []);
 }
 
-/** Scrolls the current mark of a page into the middle, or else to the page */
+/** Scrolls the place of a mark into the middle, or to its page when the mark has no box on it */
 export function show(v: ViewerState, mark: SearchHit): void {
   // Before the document arrived: goToPage keeps the page for then
   if (v.pages.length === 0) {
@@ -29,9 +29,7 @@ export function show(v: ViewerState, mark: SearchHit): void {
   const target = v.pages[mark.page - 1];
   if (!target) return;
   target.load();
-  const current = target.currentHighlight();
-  if (current) current.scrollIntoView({ block: "center", inline: "nearest" });
-  else goToPage(v, mark.page);
+  if (!target.reveal(mark.boxes)) goToPage(v, mark.page);
 }
 
 export function showMatch(v: ViewerState, index: number): void {

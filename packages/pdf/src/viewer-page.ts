@@ -4,9 +4,9 @@
  * near the visible area.
  */
 import { create, setStyles } from "./dom.ts";
-import { createHighlightLayer, type Highlight } from "./highlight-layer.ts";
+import { boxStyle, createHighlightLayer, type Highlight } from "./highlight-layer.ts";
 import { createTextLayer, type TextLayer } from "./text-layer.ts";
-import type { PageSize, PageText, Word } from "./types.ts";
+import type { Box, PageSize, PageText, Word } from "./types.ts";
 import { displayAspectRatio, imageDisplayWidth, isSideways, offeredWidth, type Rotation } from "./view.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
 
@@ -37,8 +37,9 @@ export interface ViewerPage {
   setRotation: (rotation: Rotation) => void;
   load: () => void;
   setHighlights: (highlights: Highlight[]) => void;
-  currentHighlight: () => HTMLElement | null;
   wordAt: (target: unknown) => Word | null;
+  /** Scrolls the first box into the middle of the view; false when none lies on the page */
+  reveal: (boxes: Box[]) => boolean;
 }
 
 /** Until the area is measured: the image as wide as the window */
@@ -141,7 +142,17 @@ export function createPage(options: PageOptions): ViewerPage {
       loadText();
     },
     setHighlights: highlights.set,
-    currentHighlight: highlights.current,
     wordAt: (target) => text?.wordAt(target) ?? null,
+    reveal: (boxes) => {
+      const styles = boxes.map((box) => boxStyle(box, size)).find((found) => found !== null);
+      if (!styles) return false;
+      // A stand-in at the place, turned with the sheet: the browser works out where it stands
+      const spot = create(doc, "div", "pdf-viewer-spot");
+      setStyles(spot, styles);
+      highlights.element.append(spot);
+      spot.scrollIntoView({ block: "center", inline: "nearest" });
+      spot.remove();
+      return true;
+    },
   };
 }

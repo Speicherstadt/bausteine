@@ -49,6 +49,7 @@ afterEach(() => {
   viewer = null;
   host.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 async function open(options: Partial<PdfViewerOptions> = {}) {
@@ -316,6 +317,29 @@ describe("search", () => {
     await settle();
     expect(find).toHaveBeenCalledTimes(2);
     expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 2");
+  });
+
+  it("scrolls the place of a mark into the middle, turned with its page", async () => {
+    const spots: { page: string | undefined; top: string; left: string }[] = [];
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+      spots.push({ page: this.closest<HTMLElement>(".pdf-viewer-page")?.dataset.page, top: this.style.top, left: this.style.left });
+    });
+    await open();
+    viewer?.show({ page: 2, boxes: [{ x: 300, y: 400, width: 60, height: 12 }] });
+    expect(spots).toEqual([{ page: "2", top: "50%", left: "50%" }]);
+    // The stand-in goes again; a mark without a box on the page goes to the page instead
+    expect(q(".pdf-viewer-spot")).toBeNull();
+    viewer?.show({ page: 3, boxes: [] });
+    expect(viewer?.state().page).toBe(3);
+  });
+
+  it("puts the words of a search the app starts into the field", async () => {
+    await open();
+    await viewer?.search("total");
+    expect(q<HTMLInputElement>(".pdf-viewer-search-field")?.value).toBe("total");
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 2");
+    await viewer?.search("");
+    expect(q<HTMLInputElement>(".pdf-viewer-search-field")?.value).toBe("");
   });
 
   it("shows the app's marks under the matches", async () => {
