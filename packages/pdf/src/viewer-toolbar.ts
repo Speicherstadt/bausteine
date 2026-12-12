@@ -131,10 +131,13 @@ function searchControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActio
   const previous = button(doc, labels.previousMatch, "previous", () => actions.match(-1));
   const next = button(doc, labels.nextMatch, "next", () => actions.match(1));
   let sent = "";
+  let shown: ToolbarState["search"] = null;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    // Enter again on the same words goes on to the next match, with Shift back
-    if (field.value === sent && sent !== "") actions.match(1);
+    // Enter again on the same words goes on to the next match, with Shift back; without matches (a failed search) it searches again
+    const same = field.value === sent && sent !== "" && shown?.query === sent;
+    if (same && shown?.busy) return;
+    if (same && (shown?.total ?? 0) > 0) actions.match(1);
     else {
       sent = field.value;
       search(field.value);
@@ -156,6 +159,7 @@ function searchControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActio
   form.append(icon(doc, "search"), field, status, previous, next);
   const update = (state: ToolbarState) => {
     const s = state.search;
+    shown = s;
     status.textContent =
       !s || s.query === "" ? "" : s.busy ? labels.searching : s.total === 0 ? labels.noMatches : labels.matchStatus(s.current + 1, s.total, s.more);
     disable(previous, !s || s.total < 2);
