@@ -10,6 +10,8 @@ import { type Key, parseKey } from "./key.ts";
  */
 
 const OWNER_ONLY = 0o600;
+/** For the folders made here: whoever may write to the folder can delete or replace the key file, whatever its mode */
+const FOLDER_OWNER_ONLY = 0o700;
 /** How long a start waits for another start that has created the file and not yet written the key into it */
 const WRITE_WAIT_MS = 1000;
 const WRITE_POLL_MS = 10;
@@ -42,13 +44,14 @@ const read = async (file: string): Promise<Key | undefined> => {
 };
 
 /**
- * The key in `file`. A missing file is created with a random key; an existing one is read, tightened to mode 0600 if
- * others could read it, and refused if it does not hold a key.
+ * The key in `file`. A missing file is created with a random key, missing folders with mode 0700; an existing file is
+ * read, tightened to mode 0600 if others could read it, and refused if it does not hold a key.
  */
 export const loadKeyFile = async (file: string): Promise<Key> => {
   const existing = await read(file);
   if (existing) return existing;
-  await mkdir(dirname(file), { recursive: true });
+  // The mode goes to every folder that is made here; one that is already there keeps its own
+  await mkdir(dirname(file), { recursive: true, mode: FOLDER_OWNER_ONLY });
   try {
     // "wx" fails if the file appeared meanwhile, so two starts at once cannot end up with two keys
     await writeFile(file, `${randomBytes(32).toString("base64")}\n`, { mode: OWNER_ONLY, flag: "wx" });
