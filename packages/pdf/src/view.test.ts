@@ -131,6 +131,14 @@ describe("scrollAnchor and scrollToAnchor", () => {
     });
   });
 
+  it("keeps a view scrolled sideways on the same spot", () => {
+    // Twice the zoom, scrolled to the right edge: the visible middle is at 800 + 400 = 1200 of 1600 px.
+    // Three times the zoom: that spot is at 1800 of 2400 px, so the view starts 400 px left of it
+    const anchor = scrollAnchor({ ...box, scrollLeft: 800, scrollWidth: 1600 });
+    expect(anchor.x).toBe(0.75);
+    expect(scrollToAnchor(anchor, { scrollWidth: 2400, scrollHeight: 18_000, clientWidth: 800, clientHeight: 1000 }).scrollLeft).toBe(1400);
+  });
+
   it("leaves a view at its top at the top", () => {
     const anchor = scrollAnchor({ ...box, scrollTop: 0 });
     expect(anchor.y).toBeNull();
