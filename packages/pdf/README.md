@@ -168,7 +168,8 @@ Buttons that have nothing to do (previous on the first page) stay in the tab ord
 has a name and a tooltip with the same words, the scrolling area takes the focus, and the number of matches is
 announced. A button that goes away with its click (a new attempt) leaves the focus in the area.
 
-The colours come from variables on `.pdf-viewer` or above it, with defaults from the colours around:
+The colours come from variables on `.pdf-viewer` or above it. Without them the viewer takes the colours around
+(`currentColor`, `Canvas`, `Highlight`) and the marks and selection the values shown here; for example:
 
 ```css
 .pdf-viewer {
@@ -179,6 +180,7 @@ The colours come from variables on `.pdf-viewer` or above it, with defaults from
   --pdf-viewer-hover: #f4f4f5;
   --pdf-highlight: rgb(255 200 0 / 0.35); /* matches and marks */
   --pdf-highlight-current: rgb(255 120 0 / 0.5);
+  --pdf-highlight-current-outline: rgb(200 80 0);
   --pdf-selection: rgb(0 0 255 / 0.25);
 }
 ```
