@@ -147,8 +147,7 @@ a table, are joined with a space. With forced colours (Windows contrast themes) 
 
 ## Zoom, rotation and paging in the browser
 
-The numbers behind a toolbar over the pages, without DOM and without a framework. Buttons, labels and styles stay the
-app's.
+The numbers behind a toolbar over the pages, without DOM and without a framework.
 
 ```ts
 import { currentPage, imageDisplayWidth, nextZoom, rotateClockwise, scrollAnchor, scrollToAnchor, ZOOM_STEPS } from "@speicherstadt/pdf/view";
