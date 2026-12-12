@@ -269,8 +269,8 @@ area.scrollLeft = scrollLeft;
 if (scrollTop !== null) area.scrollTop = scrollTop; // null: the view was at its top and stays there
 ```
 
-Zoom and rotation keep the middle of what is visible in place, or the point `at`; a view at its top stays at the top,
-so whoever zooms in from the start reads the head of the page. `currentPage` is the first page at the top and, with
+Zoom and rotation keep the middle of what is visible in place, or the point `at`; without `at`, a view at its top stays
+at the top, so whoever zooms in from the start reads the head of the page. `currentPage` is the first page at the top and, with
 `scrollHeight`, the last page at the bottom, also when the pages are too small to reach the middle.
 `offeredWidth(widths, wanted)` picks the image width to load among those the server offers.
 `displayAspectRatio(size, rotation)` gives the `aspect-ratio` of the box around a turned page.
