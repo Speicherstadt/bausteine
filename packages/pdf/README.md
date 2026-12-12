@@ -255,7 +255,7 @@ The numbers behind a toolbar over the pages, without DOM and without a framework
 ```ts
 import { clampPage, currentPage, fitPageZoom, imageDisplayWidth, nextZoom, rotateClockwise, scrollAnchor, scrollToAnchor, scrollTopForPage, ZOOM_STEPS } from "@speicherstadt/pdf/view";
 
-nextZoom(1, 1); // 1.25; ZOOM_STEPS go from 0.5 (MIN_ZOOM) to 4 (MAX_ZOOM), 1 fills the width of the view
+nextZoom(1, 1); // 1.25; ZOOM_STEPS go from 0.5 (MIN_ZOOM) to 4 (MAX_ZOOM), 1 fills the width of the view; at an end the zoom stays
 rotateClockwise(270); // 0; only the view turns
 imageDisplayWidth(800, size, 90); // width of the page's image before the CSS rotation, for `sizes`
 currentPage(pageTops, area.scrollTop, area.clientHeight, area.scrollHeight); // "page 2 of 12" while scrolling
