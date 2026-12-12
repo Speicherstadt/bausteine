@@ -137,6 +137,17 @@ describe("paging", () => {
     expect(viewer?.state().page).toBe(2);
   });
 
+  it("shows the page it went to in the field it still has the focus of, not a number beyond the document", async () => {
+    await open();
+    const field = q<HTMLInputElement>(".pdf-viewer-page-field");
+    if (!field) throw new Error("no field");
+    field.focus();
+    field.value = "99";
+    press(field, "Enter");
+    expect(viewer?.state().page).toBe(3);
+    expect(field.value).toBe("3");
+  });
+
   it("puts the page back into the field for something that is no number", async () => {
     await open();
     const field = q<HTMLInputElement>(".pdf-viewer-page-field");
