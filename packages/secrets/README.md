@@ -94,7 +94,7 @@ import { loadKeyFile } from "@speicherstadt/secrets/key-file";
 const key = await loadKeyFile("/data/secret.key");
 ```
 
-For apps that run without configuration. The file holds the key as base64 on one line. A missing file is created, with its folders, holding a random key, with mode `0600`; an existing file is never overwritten, a file that others can read is tightened to `0600`, and a file that holds no key is an error. On Windows the folder's permissions decide.
+For apps that run without configuration. The file holds the key as base64 on one line. A missing file is created, with its folders, holding a random key, with mode `0600`; an existing file is never overwritten, a file that others can read is tightened to `0600`, and a file that holds no key is an error. Folders the package creates get mode `0700`; a folder that is already there keeps its permissions, and keeping others from writing to it is up to the operator, because whoever can write to the folder can replace the key file. On Windows the folder's permissions decide.
 
 ## What it does not do
 
