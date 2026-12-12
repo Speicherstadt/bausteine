@@ -157,9 +157,9 @@ for the width it stands at. A page whose image fails shows a message with a new 
 viewer shows the reason from `describeError` and a new attempt, or the download where a new attempt cannot help.
 Errors of text, search and print go to `onError`.
 
-Print takes the page images at 1600 pixels of width (about 190 dpi on A4) into a box at the end of the body, opens
-the print dialog and removes the box again; `viewer.css` hides everything else while printing. The download is a
-link with `download`; only `http:`, `https:` and `blob:` addresses get one.
+Print takes the page images at the smallest of `imageWidths` from 1600 pixels on (about 190 dpi on A4), or the largest,
+into a box at the end of the body, opens the print dialog and removes the box again; `viewer.css` hides everything else
+while printing. The download is a link with `download`; only `http:`, `https:` and `blob:` addresses get one.
 
 Buttons that have nothing to do (previous on the first page) stay in the tab order with `aria-disabled`. Each button
 has a name and a tooltip with the same words, the scrolling area takes the focus, and the number of matches is
