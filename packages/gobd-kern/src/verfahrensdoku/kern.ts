@@ -4,7 +4,8 @@ import { abschnitt, type VerfahrensdokuAbschnitt } from "./modell.ts";
 /**
  * Textbausteine für das, was dieses Paket selbst leistet: Audit-Log als Hash-Kette, Siegel, Sperren und Prüfung in
  * Postgres (sql/vorlage.ts), Prüfwert (pruefwert.ts) und Dateispeicher (dateispeicher.ts). Sie stehen nur für Zusagen,
- * die der Code des Pakets einhält; was eine App darüber hinaus tut, beschreibt sie selbst.
+ * die der Code des Pakets einhält; was eine App darüber hinaus tut, beschreibt sie selbst. Der Text zum Dokument gilt
+ * einer App, deren Siegel über Dokumente gehen (sql/siegel.ts), nicht einer mit Siegeln über die Zeile.
  *
  * Quelle: GoBD, BMF-Schreiben vom 28.11.2019, Rz. 58 f. und 107 bis 112 (Unveränderbarkeit, Protokollierung), Rz. 60
  * (Nachweis der Kontrollen), Rz. 100 und 103 (Zugriffskontrollen, Schutz gegen unberechtigte Veränderung), Rz. 110
@@ -20,9 +21,13 @@ export const KERN_TEXTE = {
     "Jeder Eintrag im Protokoll trägt eine fortlaufende Nummer und den SHA-256 aus dem Hash seines Vorgängers und seinem eigenen Inhalt (Hash-Kette). Nummer und Hash des letzten Eintrags hält der Kopf der Kette, den nur das Protokoll selbst fortschreibt.",
   siegel:
     "Wird eine Zeile einer versiegelten Tabelle festgeschrieben, bei manchen Tabellen schon beim Einfügen, legt ein Trigger ein Siegel an: den SHA-256 über ihren Inhalt. Ab dann lehnt die Datenbank jede Änderung und das Löschen der Zeile ab. Siegel lassen sich nur ergänzen und stehen selbst im Protokoll (Rz. 58 und 107 bis 110).",
+  dokument:
+    "Versiegelt wird der Inhalt als Dokument: ein Text in fester Form mit einer Formatversion, den die Datenbank beim Festschreiben aus den Tabellen bildet und nur anhängbar ablegt; Binärdaten wie Dateien liegen dazu einmal unter ihrem SHA-256. Das Siegel ist der SHA-256 über diesen Text und lässt sich unabhängig vom heutigen Aufbau der Tabellen nachrechnen. Ein Abgleich vergleicht die Tabellen mit dem Dokument und meldet jede Abweichung. Ändert eine neue Version den Aufbau der Tabellen, bleiben Dokumente und Siegel, wie sie sind.",
   korrektur: "Eine Korrektur ist deshalb ein neuer Datensatz; der ursprüngliche Inhalt und die Tatsache der Korrektur bleiben erkennbar (Rz. 111).",
   pruefung:
     "Die Prüfung rechnet die Kette Eintrag für Eintrag nach, vergleicht den Kopf mit dem letzten Eintrag und jedes Siegel mit dem heutigen Inhalt seiner Zeile; sie meldet Lücken in der Nummerierung, falsche Verweise auf den Vorgänger und abweichende Inhalte. Die Kette verhindert keine Änderung durch jemanden, der die Datenbank selbst verändern kann; sie macht sie sichtbar (Rz. 60).",
+  pruefungMitDokument:
+    "Die Prüfung rechnet die Kette Eintrag für Eintrag nach, vergleicht den Kopf mit dem letzten Eintrag, rechnet jedes Siegel aus seinem Dokument nach und gleicht die Tabellen mit dem Dokument ab; sie meldet Lücken in der Nummerierung, falsche Verweise auf den Vorgänger, geänderte Dokumente und Tabellen, die vom Dokument abweichen. Die Kette verhindert keine Änderung durch jemanden, der die Datenbank selbst verändern kann; sie macht sie sichtbar (Rz. 60).",
   pruefwert:
     "Der Prüfwert ist Nummer und Hash des letzten Eintrags im Protokoll. Außerhalb des Servers aufbewahrt zeigt er später, ob das Protokoll bis zu diesem Eintrag nachträglich verändert wurde.",
   dateien:
@@ -53,8 +58,10 @@ export interface KernStand {
   versiegelt: string[];
   /** Kopf der Kette bei Erstellung des Dokuments */
   pruefwert?: { seq: number; hash: string } | null;
-  /** Zahl der Befunde der letzten Prüfung von Kette, Kopf und Siegeln; null, wenn keine gelaufen ist */
+  /** Zahl der Befunde der letzten Prüfung von Kette, Kopf und Siegeln, mit Dokumenten auch des Abgleichs; null, wenn keine gelaufen ist */
   befunde?: number | null;
+  /** Die Siegel der App gehen über Dokumente mit Formatversion, die Prüfung gleicht die Tabellen damit ab (sql/siegel.ts) */
+  dokumente?: boolean;
   /** Die App speichert Dateien mit dem Dateispeicher des Pakets */
   dateien?: boolean;
   zugriff?: DatenbankZugriff | null;
@@ -63,21 +70,23 @@ export interface KernStand {
 /** Abschnitt zur Unveränderbarkeit aus den Textbausteinen und dem Stand der Instanz */
 export function kernAbschnitt(titel: string, stand: KernStand): VerfahrensdokuAbschnitt {
   const pruefwert = stand.pruefwert ? `${KERN_TEXTE.pruefwert} Bei Erstellung dieses Dokuments: ${formatPruefwert(stand.pruefwert)}.` : KERN_TEXTE.pruefwert;
+  const umfang = stand.dokumente ? "Kette, Kopf, Siegeln und Abgleich" : "Kette, Kopf und Siegeln";
   const befunde =
     stand.befunde === undefined || stand.befunde === null
       ? ""
       : stand.befunde === 0
-        ? "Die letzte Prüfung von Kette, Kopf und Siegeln fand keine Befunde."
-        : `Die letzte Prüfung von Kette, Kopf und Siegeln fand ${stand.befunde === 1 ? "einen Befund" : `${stand.befunde} Befunde`}.`;
+        ? `Die letzte Prüfung von ${umfang} fand keine Befunde.`
+        : `Die letzte Prüfung von ${umfang} fand ${stand.befunde === 1 ? "einen Befund" : `${stand.befunde} Befunde`}.`;
   return abschnitt(titel, {
     absaetze: [
       KERN_TEXTE.unveraenderbarkeit,
       KERN_TEXTE.auditLog,
       KERN_TEXTE.hashKette,
       `${KERN_TEXTE.siegel} ${KERN_TEXTE.korrektur}`,
+      stand.dokumente ? KERN_TEXTE.dokument : "",
       stand.zugriff ? datenbankRollenText(stand.zugriff) : "",
       stand.dateien ? KERN_TEXTE.dateien : "",
-      KERN_TEXTE.pruefung,
+      stand.dokumente ? KERN_TEXTE.pruefungMitDokument : KERN_TEXTE.pruefung,
       befunde,
       pruefwert,
     ],

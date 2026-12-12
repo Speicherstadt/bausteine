@@ -1,26 +1,21 @@
-import { randomBytes } from "node:crypto";
-import postgres from "postgres";
+import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ANWEISUNGSGRENZE, akteurEinstellung, vorlageSql } from "./vorlage.ts";
+import { type TestDatenbank, testDatenbank, testUrl } from "../testing/datenbank.ts";
+import { umstellungSql } from "./umstellung.ts";
+import { akteurEinstellung, vorlageSql } from "./vorlage.ts";
 
-/*
- * Die Vorlage gegen eine eigene, frische Datenbank neben TEST_DATABASE_URL; ohne sie übersprungen. Der Benutzer braucht
- * CREATEDB und, um Manipulationen nachzustellen (session_replication_role), Superuser-Rechte.
- */
-const url = process.env.TEST_DATABASE_URL;
-
-describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
-  const name = `gobd_kern_${randomBytes(4).toString("hex")}`;
-  let admin: postgres.Sql;
+/* Die Vorlage gegen eine eigene, frische Datenbank (testing/datenbank.ts); ohne TEST_DATABASE_URL übersprungen */
+describe.skipIf(!testUrl)("SQL-Vorlage gegen Postgres", () => {
+  let db: TestDatenbank;
   let sql: postgres.Sql;
+  let mitAkteur: TestDatenbank["mitAkteur"];
+  let befunde: () => Promise<Omit<Awaited<ReturnType<TestDatenbank["befunde"]>>[number], "zeile">[]>;
 
   beforeAll(async () => {
-    admin = postgres(url!, { max: 1, onnotice: () => {} });
-    await admin.unsafe(`CREATE DATABASE ${name}`);
-    const ziel = new URL(url!);
-    ziel.pathname = `/${name}`;
-    sql = postgres(ziel.toString(), { max: 4, onnotice: () => {} });
-    for (const anweisung of vorlageSql({ praefix: "kern" }).split(ANWEISUNGSGRENZE)) await sql.unsafe(anweisung);
+    db = await testDatenbank("kern");
+    ({ sql, mitAkteur } = db);
+    befunde = () => sql`select art, tabelle, befund from kern_integrity_problems(100)`;
+    await db.migrieren(vorlageSql({ praefix: "kern" }));
     await sql.unsafe(`
       CREATE TABLE notizen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), text text NOT NULL, geheim text);
       CREATE TABLE belege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
@@ -31,20 +26,7 @@ describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
     `);
   });
 
-  afterAll(async () => {
-    await sql?.end();
-    await admin?.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-    await admin?.end();
-  });
-
-  /** Schreibt wie eine App: Transaktion mit Akteur */
-  const mitAkteur = <T>(akteur: string, arbeit: (tx: postgres.TransactionSql) => Promise<T>) =>
-    sql.begin(async (tx) => {
-      await tx`select set_config(${akteurEinstellung("kern")}, ${akteur}, true)`;
-      return arbeit(tx);
-    }) as Promise<T>;
-
-  const befunde = () => sql`select art, tabelle, befund from kern_integrity_problems(100)`;
+  afterAll(() => db?.schliessen());
 
   it("hat nach dem Einrichten eine gültige Kette ohne Befund", async () => {
     expect(await befunde()).toEqual([]);
@@ -68,7 +50,7 @@ describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
     expect(await befunde()).toEqual([]);
   });
 
-  it("setzt die Zeitpunkte von Eintrag und Siegel selbst, nicht aus den Standardwerten", async () => {
+  it("setzt die Zeitpunkte von Eintrag und Siegel selbst beim Schreiben, nicht aus den Standardwerten", async () => {
     const zurueck = new Error("zurückrollen");
     await sql
       .begin(async (tx) => {
@@ -76,8 +58,10 @@ describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
         await tx`alter table seals alter column created_at set default '2020-01-01 00:00:00+00'`;
         await tx`select set_config(${akteurEinstellung("kern")}, 'anna', true)`;
         const [beleg] = await tx`insert into eingaenge (sha256) values ('ab') returning id`;
-        expect(await tx`select at = now() as jetzt from audit_log order by seq desc limit 1`).toEqual([{ jetzt: true }]);
-        expect(await tx`select created_at = now() as jetzt from seals where row_id = ${beleg!.id}`).toEqual([{ jetzt: true }]);
+        expect(await tx`select at > now() and at <= clock_timestamp() as jetzt from audit_log order by seq desc limit 1`).toEqual([{ jetzt: true }]);
+        expect(await tx`select created_at > now() and created_at <= clock_timestamp() as jetzt from seals where row_id = ${beleg!.id}`).toEqual([
+          { jetzt: true },
+        ]);
         throw zurueck;
       })
       .catch((error: unknown) => {
@@ -85,12 +69,25 @@ describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
       });
   });
 
-  it("lehnt Ändern, Löschen und Leeren von Audit-Log, Kopf und Siegeln ab", async () => {
+  it("lehnt Ändern, Löschen und Leeren von Audit-Log, Kopf, Siegeln, Dokumenten, Formaten und Inhalten ab", async () => {
     await expect(sql`update audit_log set actor = 'x'`).rejects.toThrow(/darf nur ergänzt werden/);
     await expect(sql`delete from audit_log`).rejects.toThrow(/darf nur ergänzt werden/);
     await expect(sql`truncate audit_log`).rejects.toThrow(/darf nur ergänzt werden/);
     await expect(sql`update audit_chain set seq = 1`).rejects.toThrow(/nur vom Audit-Log fortgeschrieben/);
-    await expect(sql`truncate seals`).rejects.toThrow(/darf nur ergänzt werden/);
+    // Zeilen-Trigger feuern nur, wo es Zeilen gibt: ein Siegel samt Dokument und ein Inhalt
+    await mitAkteur("anna", (tx) => tx`insert into eingaenge (sha256) values ('ef')`);
+    await sql`insert into seal_contents (content) values ('\\x2550')`;
+    await expect(sql`update seals set digest = 'x'`).rejects.toThrow(/darf nur ergänzt werden/);
+    await expect(sql`truncate seals cascade`).rejects.toThrow(/seals darf nur ergänzt werden/);
+    for (const [tabelle, spalte] of [
+      ["seal_documents", "body"],
+      ["seal_formats", "builder"],
+      ["seal_contents", "content"],
+    ]) {
+      await expect(sql.unsafe(`update ${tabelle} set ${spalte} = null`)).rejects.toThrow(/darf nur ergänzt werden/);
+      await expect(sql.unsafe(`delete from ${tabelle}`)).rejects.toThrow(/darf nur ergänzt werden/);
+      await expect(sql.unsafe(`truncate ${tabelle}`)).rejects.toThrow(/darf nicht geleert werden/);
+    }
     await expect(sql`truncate notizen`).rejects.toThrow(/darf nicht geleert werden/);
   });
 
@@ -120,9 +117,8 @@ describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
     await expect(sql.begin("isolation level repeatable read", (tx) => tx`insert into notizen (text) values ('x')`)).rejects.toThrow(/nur unter READ COMMITTED/);
   });
 
-  it("lehnt Ändern und Löschen der angemeldeten versiegelten Tabellen ab", async () => {
-    await expect(sql`delete from sealed_tables where table_name = 'belege'`).rejects.toThrow(/darf nur ergänzt werden/);
-    await expect(sql`update sealed_tables set locked_column = null where table_name = 'belege'`).rejects.toThrow(/darf nur ergänzt werden/);
+  it("lehnt es ab, eine Tabelle ein zweites Mal als Art anzumelden", async () => {
+    await expect(sql`select kern_seal_table('belege', 'locked_at')`).rejects.toThrow(/Die Art belege ist schon angemeldet/);
     expect(await befunde()).toEqual([]);
   });
 
@@ -137,16 +133,16 @@ describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
     expect(await befunde()).toEqual([]);
   });
 
-  it("meldet eine an den Triggern vorbei geänderte versiegelte Zeile und einen veränderten Eintrag im Audit-Log", async () => {
+  it("meldet eine an den Triggern vorbei geänderte versiegelte Zeile im Abgleich und einen veränderten Eintrag im Audit-Log", async () => {
     const [b] = await mitAkteur("anna", (tx) => tx`insert into belege (betrag_cent, locked_at) values (2000, now()) returning id`);
     expect(await befunde()).toEqual([]);
-    await sql.begin(async (tx) => {
-      await tx`set local session_replication_role = replica`;
+    await db.vorbei(async (tx) => {
       await tx`update belege set betrag_cent = 1 where id = ${b!.id}`;
       await tx`update audit_log set actor = 'mallory' where seq = 1`;
     });
     const gefunden = await befunde();
-    expect(gefunden).toContainEqual({ art: "siegel", tabelle: "belege", befund: "Inhalt passt nicht zum Siegel" });
+    expect(gefunden).toContainEqual({ art: "abgleich", tabelle: "belege", befund: "Tabellen weichen vom Dokument ab" });
+    expect(gefunden).not.toContainEqual(expect.objectContaining({ art: "siegel", tabelle: "belege" }));
     expect(gefunden).toContainEqual({ art: "kette", tabelle: "audit_log", befund: "Inhalt passt nicht zum Hash" });
   });
 
@@ -154,8 +150,8 @@ describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
     const [e] = await mitAkteur("anna", (tx) => tx`insert into eingaenge (sha256) values (${"cd".repeat(32)}) returning id`);
     const [s] = await sql`select id from seals where row_id = ${e!.id}`;
     const [eintrag] = await sql`select seq from audit_log where table_name = 'seals' and row_id = ${s!.id} and action = 'INSERT'`;
-    await sql.begin(async (tx) => {
-      await tx`set local session_replication_role = replica`;
+    await db.vorbei(async (tx) => {
+      await tx`delete from seal_documents where seal_id = ${s!.id}`;
       await tx`delete from seals where id = ${s!.id}`;
       await tx`delete from eingaenge where id = ${e!.id}`;
     });
@@ -163,14 +159,15 @@ describe.skipIf(!url)("SQL-Vorlage gegen Postgres", () => {
     expect(gefunden).toEqual([{ art: "siegel", tabelle: "eingaenge", zeile: e!.id, seq: eintrag!.seq, befund: "Siegel fehlt, steht aber im Audit-Log" }]);
   });
 
-  it("meldet eine an den Triggern vorbei aus sealed_tables genommene Tabelle", async () => {
+  it("Angriff: meldet ein an den Triggern vorbei aus seal_formats genommenes Format", async () => {
     const [b] = await mitAkteur("anna", (tx) => tx`insert into belege (betrag_cent, locked_at) values (3000, now()) returning id`);
-    await sql.begin(async (tx) => {
-      await tx`set local session_replication_role = replica`;
-      await tx`delete from sealed_tables where table_name = 'belege'`;
+    await db.vorbei(async (tx) => {
+      await tx`delete from seal_formats where table_name = 'belege'`;
       await tx`update belege set betrag_cent = 1 where id = ${b!.id}`;
     });
-    expect(await befunde()).toContainEqual({ art: "siegel", tabelle: "belege", befund: "Angemeldete Tabelle fehlt in sealed_tables" });
+    const gefunden = await befunde();
+    expect(gefunden).toContainEqual({ art: "siegel", tabelle: "belege", befund: "Angemeldetes Format fehlt in seal_formats" });
+    expect(gefunden).toContainEqual({ art: "siegel", tabelle: "belege", befund: "Format des Siegels ist nicht angemeldet" });
   });
 });
 
@@ -179,6 +176,14 @@ describe("vorlageSql", () => {
     expect(() => vorlageSql({ praefix: "x; drop table audit_log" })).toThrow(/Ungültiges Präfix/);
     expect(() => vorlageSql({ praefix: "Groß" })).toThrow(/Ungültiges Präfix/);
     expect(akteurEinstellung("belegt")).toBe("belegt.actor");
+  });
+
+  // Das Schema steht in jeder Funktion; mit pg_temp entstünden die Tabellen der Vorlage still als temporäre
+  it("Angriff: lehnt ein Schema ab, das kein einfacher Bezeichner oder ein Schema des Systems ist", () => {
+    for (const schema of ["x; DROP TABLE audit_log; --", "Buch", "buch.kern", "", "pg_temp", "pg_catalog"]) {
+      expect(() => vorlageSql({ praefix: "kern", schema }), schema).toThrow(/Ungültiges Schema/);
+      expect(() => umstellungSql({ praefix: "kern", schema }), schema).toThrow(/Ungültiges Schema/);
+    }
   });
 
   it("nennt kein Produkt: Funktionen und Sperre tragen nur das Präfix", () => {

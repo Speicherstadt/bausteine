@@ -37,6 +37,9 @@ export type Zeilensicherheit = {
 /** Regeln auf Relationen im geprüften Schema, ohne die Abfrage einer Sicht */
 export type Regel = { table: string; name: string };
 
+/** Eine Trigger-Funktion mit den Rechten ihres Eigentümers, die eine andere Rolle ausführen darf; PUBLIC für alle */
+export type Ausfuehrbar = { funktion: string; rolle: string };
+
 /** Alles, was der Vergleich aus einer Datenbank braucht, gelesen in einer Transaktion */
 export interface Momentaufnahme {
   bestand: Sollbestand;
@@ -48,6 +51,7 @@ export interface Momentaufnahme {
   katalog: Katalogobjekte;
   zeilensicherheit: Zeilensicherheit;
   regeln: Regel[];
+  ausfuehrbar: Ausfuehrbar[];
 }
 
 /**
@@ -138,6 +142,7 @@ export async function leseMomentaufnahme(leser: Leser, optionen: LeseOptionen): 
         katalog,
         zeilensicherheit: await leseZeilensicherheit(abfrage, schema),
         regeln: await leseRegeln(abfrage, schema),
+        ausfuehrbar: await leseAusfuehrbar(abfrage, schema, praefix),
       };
     } finally {
       await abfrage("select pg_catalog.set_config('search_path', $1, true)", [einstellung!.path]);
@@ -248,4 +253,30 @@ async function leseRegeln(abfrage: Abfrage, schema: string): Promise<Regel[]> {
     [schema],
   );
   return [...regeln];
+}
+
+/*
+ * Rechte an Trigger-Funktionen mit SECURITY DEFINER: Wer eine solche Funktion ausführen darf, hängt sie an eine eigene
+ * Tabelle, auch eine temporäre, und schreibt mit den Rechten ihres Eigentümers, bei der Vorlage ins Audit-Log und in die
+ * Siegel (sql/vorlage.ts). Ohne Eintrag in proacl gelten die Standardrechte, also EXECUTE für PUBLIC. Erwartet
+ * search_path = pg_catalog.
+ * https://www.postgresql.org/docs/18/ddl-priv.html#PRIVILEGES-SUMMARY-TABLE
+ * https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-ACLITEM-FN-TABLE
+ */
+async function leseAusfuehrbar(abfrage: Abfrage, schema: string, praefix: string): Promise<Ausfuehrbar[]> {
+  const zeilen = await abfrage<Ausfuehrbar>(
+    `
+    select funktion, rolle from (
+      select format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) as funktion,
+        coalesce(r.rolname::text, 'PUBLIC') as rolle
+      from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      cross join lateral pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+      left join pg_catalog.pg_roles r on r.oid = a.grantee
+      where n.nspname = $1::text and left(p.proname, length($2::text)) = $2::text and p.prosecdef
+        and p.prorettype = 'pg_catalog.trigger'::pg_catalog.regtype and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner
+    ) rechte
+    order by funktion collate pg_catalog."C", rolle collate pg_catalog."C"`,
+    [schema, `${praefix}_`],
+  );
+  return [...zeilen];
 }

@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { createReadStream, type Dirent } from "node:fs";
+import { lstat, mkdir, open, opendir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+
+const HASH = /^[0-9a-f]{64}$/;
+const ORDNER = /^[0-9a-f]{2}$/;
+/** Name der temporären Datei aus `speichern`: Hash, sechs Zufallsbytes als Hex, `.tmp` */
+const REST = /^[0-9a-f]{64}\.[0-9a-f]{12}\.tmp$/;
 
 export function sha256Of(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -33,6 +38,14 @@ export interface PruefenAlleErgebnis {
   befunde: { sha256: string; befund: Dateibefund; ursache?: string }[];
 }
 
+/**
+ * Ein Eintrag beim Auflisten: eine gespeicherte Datei oder ein Rest, den `speichern` nach einem Abbruch zwischen
+ * Schreiben und Umbenennen hinterlassen hat. Kein Pfad, damit auch ein Speicher ohne Dateisystem (S3) ihn liefern kann.
+ */
+export type Speichereintrag =
+  | { art: "datei"; sha256: string; groesse: number; geaendert: Date }
+  | { art: "rest"; name: string; groesse: number; geaendert: Date };
+
 export interface Dateispeicher {
   /** Pfad der Datei zu einem Hash: <verzeichnis>/ab/abcdef… */
   pfad(sha256: string): string;
@@ -54,12 +67,31 @@ export interface Dateispeicher {
 }
 
 /**
+ * Dateispeicher, der sich auflisten lässt. Eine eigene Schnittstelle, damit eine App, die `Dateispeicher` selbst umsetzt
+ * (etwa für S3), ohne Änderung weiter passt und das Auflisten ergänzt, wenn sie es braucht.
+ */
+export interface AuflistbarerDateispeicher extends Dateispeicher {
+  /**
+   * Listet den Speicher gestreamt auf, in keiner festen Reihenfolge. Fremde Einträge in der Wurzel und Unbekanntes in
+   * den Ordnern der Hashes (Unterordner, Verknüpfungen, andere Namen) übergeht sie; was während des Laufs verschwindet,
+   * fehlt in der Liste, ohne Fehler.
+   */
+  auflisten(): AsyncIterable<Speichereintrag>;
+  /**
+   * Entfernt einen Rest aus `auflisten` unter seinem Namen; ein fehlender Rest ist kein Fehler. Ein junger Rest kann zu
+   * einem laufenden `speichern` gehören, das dann fehlschlägt: Die App entfernt nur Reste, die älter als ihre Schonfrist
+   * sind.
+   */
+  restEntfernen(name: string): Promise<void>;
+}
+
+/**
  * Dateien liegen unveränderlich unter ihrem SHA-256. Gleicher Inhalt ergibt dieselbe Datei, eine Änderung fällt beim
  * Lesen auf, und der Hash im Export belegt den Inhalt.
  */
-export function dateispeicher({ verzeichnis, bezeichnung = "Datei" }: DateispeicherOptionen): Dateispeicher {
+export function dateispeicher({ verzeichnis, bezeichnung = "Datei" }: DateispeicherOptionen): AuflistbarerDateispeicher {
   function pfad(sha256: string): string {
-    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error("Ungültiger Hash");
+    if (!HASH.test(sha256)) throw new Error("Ungültiger Hash");
     return join(resolve(verzeichnis()), sha256.slice(0, 2), sha256);
   }
 
@@ -143,5 +175,42 @@ export function dateispeicher({ verzeichnis, bezeichnung = "Datei" }: Dateispeic
     await rm(pfad(sha256), { force: true });
   }
 
-  return { pfad, speichern, laden, pruefen, pruefenAlle, entfernen };
+  /** Pfad eines Rests; nur genau der Name, den `speichern` erzeugt, damit kein Pfad aus dem Speicher führt */
+  function restPfad(name: string): string {
+    if (!REST.test(name)) throw new Error("Ungültiger Name eines Rests");
+    return join(resolve(verzeichnis()), name.slice(0, 2), name);
+  }
+
+  async function restEntfernen(name: string): Promise<void> {
+    await rm(restPfad(name), { force: true });
+  }
+
+  async function* auflisten(): AsyncGenerator<Speichereintrag> {
+    const wurzel = resolve(verzeichnis());
+    for await (const ordner of eintraege(wurzel)) {
+      if (!ordner.isDirectory() || !ORDNER.test(ordner.name)) continue;
+      for await (const datei of eintraege(join(wurzel, ordner.name))) {
+        if (!datei.name.startsWith(ordner.name)) continue;
+        const art = HASH.test(datei.name) ? "datei" : REST.test(datei.name) ? "rest" : null;
+        if (!art) continue;
+        const info = await lstat(join(wurzel, ordner.name, datei.name)).catch(ohneFehlend);
+        if (!info?.isFile()) continue;
+        const angaben = { groesse: info.size, geaendert: info.mtime };
+        yield art === "datei" ? { art, sha256: datei.name, ...angaben } : { art, name: datei.name, ...angaben };
+      }
+    }
+  }
+
+  return { pfad, speichern, laden, pruefen, pruefenAlle, entfernen, auflisten, restEntfernen };
+}
+
+/** Einträge eines Ordners, einzeln gelesen; ein Ordner, den es (nicht mehr) gibt, ist leer */
+async function* eintraege(ordner: string): AsyncGenerator<Dirent> {
+  const offen = await opendir(ordner).catch(ohneFehlend);
+  if (offen) yield* offen;
+}
+
+function ohneFehlend(error: unknown): null {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+  throw error;
 }
