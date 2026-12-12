@@ -54,7 +54,7 @@ TypeScript für Bun und Bundler wie Vite.
 | 🧾 [`einvoice`](packages/einvoice) | E-Rechnung nach EN 16931: XRechnung und Factur-X als CII, UBL, ZUGFeRD im PDF einbetten, eingehende E-Rechnungen lesen |
 | 🗄️ [`gobd-kern`](packages/gobd-kern) | Unveränderbare Aufbewahrung nach GoBD: Dateispeicher unter SHA-256, Hash-Kette, Siegel und Sperren in Postgres, Beschreibungsstandard, Verfahrensdoku |
 | 🤖 [`mcp`](packages/mcp) | MCP-Endpunkt für KI-Assistenten auf dem offiziellen SDK: Protokoll 2026-07-28 und älter ohne Sitzung, Origin exakt geprüft, keine internen Fehlermeldungen an das Modell |
-| 📄 [`pdf`](packages/pdf) | Fremde PDFs anzeigen, ohne sie im Prozess der App zu lesen: Seitenbilder und Wörter mit Position aus einem Arbeitsprozess mit Zeit- und Speichergrenze (MuPDF als WebAssembly), Textebene zum Markieren und Kopieren im Browser, Rechnung der Ansicht ohne DOM (Zoom, Drehen, aktuelle Seite) |
+| 📄 [`pdf`](packages/pdf) | Fremde PDFs anzeigen, ohne sie im Prozess der App zu lesen: Seitenbilder und Wörter mit Position aus einem Arbeitsprozess mit Zeit- und Speichergrenze (MuPDF als WebAssembly), Suche, im Browser ein Viewer mit Leiste (Seite, Zoom, Drehen, Suche, Download, Drucken) und seine Teile einzeln: Textebene zum Markieren und Kopieren, Markierungen, Zoomgesten, Rechnung der Ansicht |
 
 Dazu kommt ein Container-Image: [`images/backup`](images/backup) sichert jede App mit restic, mit Zeitplan,
 Aufbewahrung, Statusdatei und Test-Restore; die App liefert nur drei Skripte.

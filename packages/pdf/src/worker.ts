@@ -8,7 +8,7 @@ import type * as MuPdf from "mupdf";
 import { encodeImage, JPEG_QUALITY } from "./image-format.ts";
 import { imageWidth } from "./image-size.ts";
 import { type ImageResult, type InfoResult, MAX_OPEN, type WorkerErrorCode, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
-import type { PageText } from "./types.ts";
+import type { Box, PageText, SearchHit, SearchResult } from "./types.ts";
 import { collectLines } from "./words.ts";
 
 type Document = MuPdf.Document;
@@ -62,10 +62,11 @@ async function answer(request: WorkerRequest): Promise<void> {
   process.send?.(response);
 }
 
-function run(mupdf: typeof MuPdf, request: WorkerRequest): InfoResult | ImageResult | PageText {
+function run(mupdf: typeof MuPdf, request: WorkerRequest): InfoResult | ImageResult | PageText | SearchResult {
   const doc = documentFor(mupdf, request);
   if (request.op === "info") return info(doc, request.maxPages);
   if (request.op === "image") return image(mupdf, doc, request.page, request.width, request.maxPixels);
+  if (request.op === "search") return search(doc, request.query, request.maxHits, request.maxPages);
   return text(doc, request.page, request.maxWords);
 }
 
@@ -154,4 +155,44 @@ function text(doc: Document, number: number, maxWords: number): PageText {
   } finally {
     page.destroy();
   }
+}
+
+/** Options of MuPDF's search, as a list of names */
+const SEARCH_OPTIONS = "ignore-case,ignore-diacritics";
+
+/** MuPDF's page.search returns at most this many quads (runSearch in dist/mupdf.js); a page that fills them may have more */
+const MUPDF_MAX_QUADS = 500;
+
+/** The box around a quad of MuPDF: corners upper left, upper right, lower left, lower right, in points of the displayed page */
+function boxOf(quad: readonly number[]): Box {
+  const xs = [quad[0], quad[2], quad[4], quad[6]] as number[];
+  const ys = [quad[1], quad[3], quad[5], quad[7]] as number[];
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/**
+ * Where `query` stands, page by page, as a plain text and not a pattern. Without regard to case and to accents ("apfel"
+ * finds "Äpfel"), and across line breaks (fz_search_stext_page in source/fitz/stext-search.c); MuPDF compares case
+ * without these options. A hit over two lines has a quad per line.
+ */
+function search(doc: Document, query: string, maxHits: number, maxPages: number): SearchResult {
+  const hits: SearchHit[] = [];
+  const pages = doc.countPages();
+  let cut = pages > maxPages;
+  for (let number = 1; number <= Math.min(pages, maxPages); number++) {
+    const page = loadPage(doc, number);
+    try {
+      const found = page.search(query, SEARCH_OPTIONS);
+      if (found.reduce((sum, quads) => sum + quads.length, 0) >= MUPDF_MAX_QUADS) cut = true;
+      for (const quads of found) {
+        if (hits.length >= maxHits) return { hits, truncated: true };
+        hits.push({ page: number, boxes: quads.map(boxOf) });
+      }
+    } finally {
+      page.destroy();
+    }
+  }
+  return { hits, truncated: cut };
 }

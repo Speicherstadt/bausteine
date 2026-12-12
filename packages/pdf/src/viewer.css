@@ -1,0 +1,272 @@
+/*
+ * Styles of @speicherstadt/pdf/viewer. The app sets the colours through the variables on `.pdf-viewer` or above it;
+ * the defaults follow the colours of the page around (currentColor and the system colours).
+ *
+ * Measures are rem and the variables, no fixed font: the viewer takes the font of the app.
+ */
+
+.pdf-viewer {
+  --pdf-viewer-gap: 0.5rem;
+  --pdf-viewer-radius: 0.375rem;
+  --pdf-viewer-border: color-mix(in srgb, currentColor 20%, transparent);
+  --pdf-viewer-hover: color-mix(in srgb, currentColor 8%, transparent);
+  --pdf-viewer-focus: Highlight;
+  --pdf-viewer-surface: Canvas;
+  --pdf-viewer-backdrop: color-mix(in srgb, currentColor 6%, transparent);
+  --pdf-viewer-page-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+  /* Buttons of at least 40 px, 44 px for fingers (WCAG 2.5.8 asks 24) */
+  --pdf-viewer-button-size: 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pdf-viewer-gap);
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+@media (pointer: coarse) {
+  .pdf-viewer {
+    --pdf-viewer-button-size: 2.75rem;
+  }
+}
+
+.pdf-viewer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pdf-viewer-gap) calc(var(--pdf-viewer-gap) * 2);
+}
+
+/* Narrow: the groups closer together, so zoom and the file buttons share a row */
+@container (max-width: 30rem) {
+  .pdf-viewer-toolbar {
+    column-gap: var(--pdf-viewer-gap);
+  }
+
+  /* The search last, in a row of its own: the field keeps room for its text */
+  .pdf-viewer-search {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+.pdf-viewer-group {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  margin: 0;
+}
+
+.pdf-viewer-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--pdf-viewer-button-size);
+  height: var(--pdf-viewer-button-size);
+  padding: 0 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--pdf-viewer-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pdf-viewer-button:hover {
+  background: var(--pdf-viewer-hover);
+}
+
+.pdf-viewer-button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
+}
+
+.pdf-viewer :focus-visible {
+  outline: 2px solid var(--pdf-viewer-focus);
+  outline-offset: 2px;
+}
+
+.pdf-viewer-zoom-value {
+  min-width: 4rem;
+}
+
+.pdf-viewer-page-field,
+.pdf-viewer-search-field {
+  box-sizing: border-box;
+  height: var(--pdf-viewer-button-size);
+  padding: 0 0.5rem;
+  border: 1px solid var(--pdf-viewer-border);
+  border-radius: var(--pdf-viewer-radius);
+  background: var(--pdf-viewer-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.pdf-viewer-page-field {
+  width: 3.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-viewer-page-count {
+  padding: 0 0.375rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-viewer-search {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.pdf-viewer-search > svg {
+  flex: none;
+  margin-right: 0.25rem;
+  opacity: 0.6;
+}
+
+.pdf-viewer-search-field {
+  flex: 1 1 auto;
+  min-width: 6rem;
+}
+
+.pdf-viewer-search-status {
+  padding: 0 0.375rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-viewer-search-status:empty {
+  padding: 0;
+}
+
+.pdf-viewer-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--pdf-viewer-gap);
+  border-radius: var(--pdf-viewer-radius);
+  background: var(--pdf-viewer-backdrop);
+  /* Two fingers zoom the pages, not the whole page; one finger still scrolls */
+  touch-action: pan-x pan-y;
+}
+
+.pdf-viewer-pages {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pdf-viewer-gap) * 1.5);
+  width: 100%;
+  margin: 0 auto;
+}
+
+.pdf-viewer-page {
+  position: relative;
+  flex: none;
+  width: 100%;
+  overflow: hidden;
+  background: white;
+  box-shadow: var(--pdf-viewer-page-shadow);
+}
+
+.pdf-viewer-sheet {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  color: black;
+}
+
+.pdf-viewer-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.pdf-viewer-page-error,
+.pdf-viewer-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  text-align: center;
+}
+
+/* Over the text layer, which would catch the click on the button */
+.pdf-viewer-page-error {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.pdf-viewer-page-error p,
+.pdf-viewer-error p {
+  margin: 0;
+}
+
+.pdf-viewer-retry {
+  border-color: var(--pdf-viewer-border);
+  padding: 0 1rem;
+}
+
+.pdf-viewer-loading {
+  margin: 0;
+  padding: 1rem;
+}
+
+/* Translucent, so the text of the image shows through; a fixed blue as in pdf.js */
+.pdf-viewer .pdf-text-layer ::selection {
+  color: transparent;
+  background: var(--pdf-selection, rgb(0 0 255 / 0.25));
+}
+
+.pdf-highlight {
+  border-radius: 2px;
+  background: var(--pdf-highlight, rgb(255 200 0 / 0.35));
+  forced-color-adjust: none;
+}
+
+.pdf-highlight-current {
+  background: var(--pdf-highlight-current, rgb(255 120 0 / 0.5));
+  outline: 2px solid var(--pdf-highlight-current-outline, rgb(200 80 0));
+}
+
+/* Contrast themes: the colours above would vanish; an outline in the system colour stays */
+@media (forced-colors: active) {
+  .pdf-highlight {
+    background: transparent;
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Print: only the page images the viewer puts at the end of the body, one per sheet of paper */
+.pdf-viewer-print {
+  display: none;
+}
+
+@media print {
+  body:has(> .pdf-viewer-print) > :not(.pdf-viewer-print) {
+    display: none !important;
+  }
+
+  .pdf-viewer-print {
+    display: block;
+  }
+
+  .pdf-viewer-print img {
+    display: block;
+    width: 100%;
+    height: auto;
+    break-after: page;
+  }
+
+  .pdf-viewer-print img:last-child {
+    break-after: auto;
+  }
+}

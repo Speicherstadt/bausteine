@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ImageResult, type InfoResult, type Job, MAX_OPEN, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
-import type { PageImage, PageText, PdfInfo } from "./types.ts";
+import type { PageImage, PageText, PdfInfo, SearchResult } from "./types.ts";
 import { residentBytes, spawnWorker, watchWorker } from "./worker-process.ts";
 
 export type PdfErrorCode = "unreadable" | "password" | "page" | "too-large" | "timeout" | "memory" | "crashed" | "closed" | "busy";
@@ -58,6 +58,8 @@ export interface PdfReaderOptions {
   maxPages?: number;
   /** `pageText` returns this many words per page. Default 20,000 */
   maxWords?: number;
+  /** `search` returns this many hits and stops there. Default 1,000 */
+  maxHits?: number;
   /** Jobs that may wait behind the running one; one more is refused with `busy`. Default 100 */
   maxWaiting?: number;
   /** Starts the worker; default is this runtime with worker.ts of this package. An app that bundles its server names its own copy */
@@ -69,6 +71,11 @@ export interface PdfReader {
   /** `page` counts from 1; `width` is the wanted width in pixels */
   pageImage: (source: PdfSource, page: number, width: number) => Promise<PageImage>;
   pageText: (source: PdfSource, page: number) => Promise<PageText>;
+  /**
+   * Where `query` stands in the first `maxPages` pages, without regard to case and across line breaks. Up to 256
+   * characters; one without a letter or digit finds nothing and costs no job
+   */
+  search: (source: PdfSource, query: string) => Promise<SearchResult>;
   /** Ends the worker and rejects what is waiting; a later call starts a new worker */
   close: () => void;
 }
@@ -77,7 +84,7 @@ const MIB = 1024 * 1024;
 // Not `new URL("./worker.ts", import.meta.url)`: bundlers take that form as an asset to copy
 const WORKER_PATH = join(dirname(fileURLToPath(import.meta.url)), "worker.ts");
 
-type Result = InfoResult | ImageResult | PageText;
+type Result = InfoResult | ImageResult | PageText | SearchResult;
 
 interface Pending {
   job: Job;
@@ -268,6 +275,9 @@ function close(state: State): void {
   clearTimeout(state.idleTimer);
 }
 
+/** Longest text `search` takes: a sentence, not a document */
+const MAX_QUERY = 256;
+
 /** JSON has no Infinity: the worker would get null and take it for zero. The largest number that survives the way */
 const finite = (limit: number): number => Math.min(limit, Number.MAX_SAFE_INTEGER);
 
@@ -275,6 +285,7 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
   const maxPixels = finite(options.maxPixels ?? 16_000_000);
   const maxPages = finite(options.maxPages ?? 200);
   const maxWords = finite(options.maxWords ?? 20_000);
+  const maxHits = finite(options.maxHits ?? 1000);
   const state: State = {
     limits: {
       timeoutMs: options.timeoutMs ?? 20_000,
@@ -307,6 +318,12 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
       return { ...image, bytes: new Uint8Array(Buffer.from(image.bytes, "base64")) };
     },
     pageText: (source, page) => run(source, { op: "text", page, maxWords }) as Promise<PageText>,
+    search: async (source, query): Promise<SearchResult> => {
+      if (typeof query !== "string" || query.length > MAX_QUERY) throw new RangeError(`query must be a string of at most ${MAX_QUERY} characters`);
+      const trimmed = query.trim().replace(/\s+/g, " ");
+      if (!/[\p{L}\p{N}]/u.test(trimmed)) return { hits: [], truncated: false };
+      return (await run(source, { op: "search", query: trimmed, maxHits, maxPages })) as SearchResult;
+    },
     close: () => close(state),
   };
 }
