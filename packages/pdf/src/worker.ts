@@ -160,6 +160,9 @@ function text(doc: Document, number: number, maxWords: number): PageText {
 /** Options of MuPDF's search, as a list of names */
 const SEARCH_OPTIONS = "ignore-case,ignore-diacritics";
 
+/** MuPDF's page.search returns at most this many quads (runSearch in dist/mupdf.js); a page that fills them may have more */
+const MUPDF_MAX_QUADS = 500;
+
 /** The box around a quad of MuPDF: corners upper left, upper right, lower left, lower right, in points of the displayed page */
 function boxOf(quad: readonly number[]): Box {
   const xs = [quad[0], quad[2], quad[4], quad[6]] as number[];
@@ -177,10 +180,13 @@ function boxOf(quad: readonly number[]): Box {
 function search(doc: Document, query: string, maxHits: number, maxPages: number): SearchResult {
   const hits: SearchHit[] = [];
   const pages = doc.countPages();
+  let cut = pages > maxPages;
   for (let number = 1; number <= Math.min(pages, maxPages); number++) {
     const page = loadPage(doc, number);
     try {
-      for (const quads of page.search(query, SEARCH_OPTIONS)) {
+      const found = page.search(query, SEARCH_OPTIONS);
+      if (found.reduce((sum, quads) => sum + quads.length, 0) >= MUPDF_MAX_QUADS) cut = true;
+      for (const quads of found) {
         if (hits.length >= maxHits) return { hits, truncated: true };
         hits.push({ page: number, boxes: quads.map(boxOf) });
       }
@@ -188,5 +194,5 @@ function search(doc: Document, query: string, maxHits: number, maxPages: number)
       page.destroy();
     }
   }
-  return { hits, truncated: pages > maxPages };
+  return { hits, truncated: cut };
 }
