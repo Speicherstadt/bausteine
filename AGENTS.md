@@ -1,6 +1,6 @@
 # Hinweise für Coding-Agenten
 
-Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP, PDF-Vorschau),
+Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP, PDF-Vorschau, Verschlüsselung),
 je Paket ein Bun-Workspace unter `packages/`, veröffentlicht als Tarball am Release je Merge (`README.md`); dazu das
 Backup-Image unter `images/backup`, veröffentlicht in der GitHub Container Registry.
 

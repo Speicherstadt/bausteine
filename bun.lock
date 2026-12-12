@@ -86,6 +86,13 @@
         "@types/node": "^26.0.0",
       },
     },
+    "packages/secrets": {
+      "name": "@speicherstadt/secrets",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/node": "^26.0.0",
+      },
+    },
   },
   "packages": {
     "@better-auth/core": ["@better-auth/core@1.7.29", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "zod": "^4.5.4" }, "peerDependencies": { "@better-auth/utils": "^0.4.2 || ^0.5.0", "@better-fetch/fetch": "1.3.3", "@opentelemetry/api": "^1.9.0", "better-call": "~1.4.5", "jose": "^6.1.0", "kysely": "^0.28.5 || ^0.29.0", "nanostores": "^1.0.1" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-zLDC4nUtBz7t3uPM+TG6OukkALYQYi+IxWjBNX59ynSiyHomXLj0q2dDe6k61y3mFzhSAdDYhjZ/0D0W/LGcyw=="],
@@ -205,6 +212,8 @@
     "@speicherstadt/mcp": ["@speicherstadt/mcp@workspace:packages/mcp"],
 
     "@speicherstadt/pdf": ["@speicherstadt/pdf@workspace:packages/pdf"],
+
+    "@speicherstadt/secrets": ["@speicherstadt/secrets@workspace:packages/secrets"],
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 

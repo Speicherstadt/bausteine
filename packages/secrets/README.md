@@ -1,0 +1,104 @@
+# @speicherstadt/secrets
+
+Symmetric encryption for what an app stores: text in database columns and bytes in files or buckets. AES-256-GCM, bound to a purpose, with a key id in every value so keys can be rotated. Node's `crypto` only, zero dependencies.
+
+The package is written in English, as are its names: several apps share it and some of them are written in English. In the plan it was called `geheim`.
+
+## Keys
+
+A key is 32 random bytes, configured as base64 (`openssl rand -base64 32`). Its id is the first 8 hex digits of its SHA-256 and is stored with every value.
+
+```ts
+import { parseKey } from "@speicherstadt/secrets/key";
+
+const parsed = parseKey(process.env.MY_KEY ?? "");
+if (!parsed.ok) throw new Error("MY_KEY: expected 32 bytes as base64");
+const key = parsed.key;
+```
+
+`parseKey` accepts standard base64 of exactly 32 bytes, with or without padding, and nothing else, not even surrounding whitespace; Node's decoder would silently skip foreign characters.
+
+`keyFromBytes` takes the 32 bytes themselves, as a `Uint8Array`. A key object put together any other way is refused where it is used, unless it holds 32 bytes and an id of 8 hex digits: HKDF would derive keys from bytes of any length, even from none.
+
+Functions that decrypt take a key ring: `keys[0]` is the current key, the others are old keys still in use. Rotation is then: put the new key first, re-encrypt every value whose `keyIdOfText`/`keyIdOfBytes` is not the current id, drop the old key. The package has no helper for that loop; where the values live is the app's business.
+
+## Text
+
+```ts
+import { decryptText, encryptText } from "@speicherstadt/secrets/text";
+
+const stored = encryptText(key, "accounts\ntoken\n42", token); // "v1.630dcd29.r2bi…"
+const opened = decryptText([key, oldKey], "accounts\ntoken\n42", stored);
+if (!opened.ok) throw new Error(`token: ${opened.reason}`);
+```
+
+The purpose names the place of the value, for example table, column and row. It is authenticated together with the key id: a value copied to another row, or one whose key id was rewritten, does not decrypt. An empty purpose is refused when encrypting, and so is one with an unpaired surrogate (as UTF-8 it would be the bytes of another purpose); the same holds for bytes and subkeys.
+
+Decrypting returns a result, it does not throw:
+
+| `reason` | Meaning |
+|---|---|
+| `not_a_secret` | Not in this format, for example plaintext left in the column |
+| `unknown_key` | Written with a key that is not in the ring |
+| `invalid` | Changed, moved to another purpose, or the key with this id is a different one |
+
+Format: `v1.<key id>.<base64url(nonce ‖ tag ‖ ciphertext)>`, key id as 8 lowercase hex digits, base64url without padding, nonce 12 bytes, tag 16 bytes, additional data `<purpose>\n<key id>`; purpose and plaintext in UTF-8. It is the format of Speicherstadt/steuerzentrale, bit for bit; a test decrypts a value written there.
+
+## Bytes
+
+```ts
+import { BYTES_OVERHEAD, decryptBytes, encryptBytes } from "@speicherstadt/secrets/bytes";
+
+const sealed = encryptBytes(key, objectName, pdf); // pdf.length + BYTES_OVERHEAD bytes
+const opened = decryptBytes([key], objectName, sealed);
+if (opened.ok) use(opened.bytes);
+```
+
+Every value is encrypted with its own key, derived from the master key and a random salt with HKDF-SHA256 (RFC 5869; info `speicherstadt/secrets/v1/bytes`, 32 bytes). The limit of 2^32 encryptions per key that NIST SP 800-38D (section 8.3) sets for random nonces therefore does not apply to the master key, however many files there are.
+
+Format, lengths in bytes: `"SSEC"` (4) | version `0x01` (1) | key id (4, the 8 hex digits as bytes) | salt (32) | nonce (12) | tag (16) | ciphertext. Additional data: the first 41 bytes followed by the purpose in UTF-8. The results are the same three reasons as for text.
+
+A value is encrypted and decrypted in one piece, in memory; there is no streaming.
+
+## Subkeys
+
+```ts
+import { deriveKey } from "@speicherstadt/secrets/derive";
+
+const nameKey = deriveKey(key, "object-names"); // 32 bytes, e.g. for HMAC-SHA256 over object names
+```
+
+HKDF-SHA256 with an empty salt and `speicherstadt/secrets/v1/subkey\n<purpose>` as `info`. The same key and purpose always give the same subkey, 16 to 64 bytes long. A subkey changes when the master key is rotated: what was named or signed with it has to be redone.
+
+## Check value at start
+
+```ts
+import { createCheckValue, verifyCheckValue } from "@speicherstadt/secrets/check-value";
+
+const stored = await readCheckValue(); // wherever the app keeps it, next to the data
+if (stored === undefined) await writeCheckValue(createCheckValue(key, "my-store"));
+else {
+  const check = verifyCheckValue([key, oldKey], "my-store", stored);
+  if (!check.ok) throw new Error(`wrong key for this store (${check.reason}, written with ${check.keyId})`);
+  if (!check.current) await writeCheckValue(createCheckValue(key, "my-store"));
+}
+```
+
+The check value is a text value (format above) of a fixed content. A wrong key then stops the start before anything is written with it, even while the store holds no secret yet.
+
+## Key file
+
+```ts
+import { loadKeyFile } from "@speicherstadt/secrets/key-file";
+
+const key = await loadKeyFile("/data/secret.key");
+```
+
+For apps that run without configuration. The file holds the key as base64 on one line. A missing file is created, with its folders, holding a random key, with mode `0600`; an existing file is never overwritten, a file that others can read is tightened to `0600`, and a file that holds no key is an error. Folders the package creates get mode `0700`; a folder that is already there keeps its permissions, and keeping others from writing to it is up to the operator, because whoever can write to the folder can replace the key file. On Windows the folder's permissions decide.
+
+## What it does not do
+
+- No asymmetric encryption, no passwords (use a password hash), no key agreement.
+- It does not read formats other than its own. An app that has stored secrets in another format decrypts them with its old code once and writes them back with this package.
+- It does not hide the length of a value.
+- The key lives in the process's memory; whoever reads that memory or the configuration has it.
