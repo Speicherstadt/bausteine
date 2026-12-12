@@ -55,6 +55,13 @@ describe("searching a PDF", () => {
     expect(truncated).toBe(true);
   });
 
+  it("says a page had more matches than MuPDF returns at once instead of losing them silently", async () => {
+    // 60 lines of 10 words each: 600 matches on one page, more than the 500 quads MuPDF's page.search returns
+    const crowded = textPdf([{ lines: Array.from({ length: 60 }, () => "Frist Frist Frist Frist Frist Frist Frist Frist Frist Frist") }]);
+    const { hits, truncated } = await reader().search(source("crowded", crowded), "frist");
+    expect(truncated || hits.length === 600, `${hits.length} hits, truncated ${truncated}`).toBe(true);
+  });
+
   it("finds nothing for a text that is nowhere", async () => {
     expect(await reader().search(source("contract", contract), "Kaution")).toEqual({ hits: [], truncated: false });
   });
