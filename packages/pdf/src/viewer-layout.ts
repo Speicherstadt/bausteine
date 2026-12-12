@@ -47,6 +47,8 @@ export interface ViewerState {
 export const A4: PageSize = { width: 595, height: 842 };
 /** Pages load this far ahead of the visible area */
 const NEAR = "400px";
+/** Pages shown when the app sets no `maxPages`: a box each, so a tab with a hundred thousand would hang */
+const MAX_PAGES = 5000;
 /** Space above a page the view jumps to */
 const JUMP_MARGIN = 8;
 
@@ -135,8 +137,9 @@ function buildPages(v: ViewerState, info: PdfInfo) {
   v.observer?.disconnect();
   const keepFocus = () => v.area.focus({ preventScroll: true });
   const { doc, labels, onError } = v;
-  v.pages = Array.from({ length: Math.max(0, Math.floor(info.pages)) }, (_, index) =>
-    createPage({ doc, number: index + 1, pages: info.pages, size: info.sizes[index] ?? A4, labels, source: v.options.source, keepFocus, onError }),
+  const count = Math.min(Math.max(0, Math.floor(info.pages)), v.options.maxPages ?? MAX_PAGES) || 0;
+  v.pages = Array.from({ length: count }, (_, index) =>
+    createPage({ doc, number: index + 1, pages: count, size: info.sizes[index] ?? A4, labels, source: v.options.source, keepFocus, onError }),
   );
   v.stack.replaceChildren(...v.pages.map((p) => p.element));
   for (const p of v.pages) p.setRotation(v.rotation);

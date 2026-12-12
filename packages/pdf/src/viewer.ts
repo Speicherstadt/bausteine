@@ -38,6 +38,11 @@ export interface PdfViewerOptions {
   labels?: Partial<PdfViewerLabels>;
   /** The original file; without it there is no download button */
   download?: { url: string; filename?: string };
+  /**
+   * Pages the viewer shows at most, a box each; default 5,000. The page count of a PDF from outside is what its page
+   * tree says, and 100,000 empty pages fit into a few MiB
+   */
+  maxPages?: number;
   /** Print button, from the page images; default true */
   print?: boolean;
   /** A click on a word of the text layer */

@@ -155,8 +155,9 @@ next match (Enter again goes on, Shift+Enter back), download and print. The zoom
 instead of the whole page.
 
 Every page stands as a box of its size from the start, so the scroll bar and paging are right at once; image and text
-of a page load when it comes within 400 pixels of the visible area. The image is chosen from `imageWidths` by `srcset`
-for the width it stands at. A page whose image fails shows a message with a new attempt; when `info` fails, the
+of a page load when it comes within 400 pixels of the visible area. The viewer shows at most `maxPages` pages
+(default 5,000): `info` counts every page of the file, and an empty page costs a PDF from outside a few bytes. The
+image is chosen from `imageWidths` by `srcset` for the width it stands at. A page whose image fails shows a message with a new attempt; when `info` fails, the
 viewer shows the reason from `describeError` and a new attempt, or the download where a new attempt cannot help.
 Errors of text, search and print go to `onError`.
 
