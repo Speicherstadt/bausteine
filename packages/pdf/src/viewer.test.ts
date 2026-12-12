@@ -1,0 +1,360 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PageText, PdfInfo, SearchResult } from "./types.ts";
+import { createPdfViewer, type PdfViewer, type PdfViewerOptions, type PdfViewerSource } from "./viewer.ts";
+
+const INFO: PdfInfo = {
+  pages: 3,
+  sizes: [
+    { width: 600, height: 800 },
+    { width: 600, height: 800 },
+    { width: 800, height: 600 },
+  ],
+};
+const TEXT: PageText = { width: 600, height: 800, truncated: false, lines: [{ rotation: 0, words: [{ text: "Total", x: 60, y: 80, width: 60, height: 12 }] }] };
+const HITS: SearchResult = {
+  hits: [
+    { page: 1, boxes: [{ x: 60, y: 80, width: 60, height: 12 }] },
+    { page: 3, boxes: [{ x: 10, y: 10, width: 60, height: 12 }] },
+  ],
+  truncated: false,
+};
+
+/** Lets the promises of the viewer settle */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function source(overrides: Partial<PdfViewerSource> = {}): PdfViewerSource {
+  return {
+    info: vi.fn(async () => INFO),
+    imageUrl: (page, width) => `/pages/${page}?width=${width}`,
+    imageWidths: [600, 1000, 1600],
+    text: vi.fn(async () => TEXT),
+    search: vi.fn(async () => HITS),
+    ...overrides,
+  };
+}
+
+let host: HTMLElement;
+let viewer: PdfViewer | null = null;
+
+beforeEach(() => {
+  // Without an observer the viewer loads every page at once; happy-dom computes no layout to observe
+  vi.stubGlobal("IntersectionObserver", undefined);
+  host = document.createElement("div");
+  document.body.append(host);
+});
+
+afterEach(() => {
+  viewer?.destroy();
+  viewer = null;
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+async function open(options: Partial<PdfViewerOptions> = {}) {
+  viewer = createPdfViewer(host, { source: source(), ...options });
+  await settle();
+  return viewer;
+}
+
+const q = <T extends Element = HTMLElement>(selector: string) => host.querySelector<T>(selector);
+const button = (label: string) => q<HTMLButtonElement>(`[aria-label="${label}"]`);
+const press = (element: Element | null, key: string, init: KeyboardEventInit = {}) =>
+  element?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+
+describe("building", () => {
+  it("shows a page box per page with its image, text layer and the page count", async () => {
+    await open();
+    const pages = host.querySelectorAll(".pdf-viewer-page");
+    expect(pages).toHaveLength(3);
+    const img = q<HTMLImageElement>(".pdf-viewer-image");
+    expect(img?.getAttribute("srcset")).toBe("/pages/1?width=600 600w, /pages/1?width=1000 1000w, /pages/1?width=1600 1600w");
+    expect(img?.alt).toBe("Page 1 of 3");
+    expect(host.querySelectorAll(".pdf-text-layer")).toHaveLength(3);
+    expect(q(".pdf-viewer-page-count")?.textContent).toBe("of 3");
+    expect(q<HTMLInputElement>(".pdf-viewer-page-field")?.value).toBe("1");
+    // A landscape page stands in its own proportions
+    expect((pages[2] as HTMLElement).style.getPropertyValue("aspect-ratio")).toBe(`${800 / 600} / 1`);
+  });
+
+  it("takes the app's words", async () => {
+    await open({ labels: { pageCount: (n) => `von ${n}`, zoomIn: "Vergrößern" } });
+    expect(q(".pdf-viewer-page-count")?.textContent).toBe("von 3");
+    expect(button("Vergrößern")).not.toBeNull();
+    expect(button("Zoom out")).not.toBeNull();
+  });
+
+  it("leaves out search, download and print when the app gives none", async () => {
+    await open({ source: source({ search: undefined }), print: false });
+    expect(q(".pdf-viewer-search")).toBeNull();
+    expect(button("Download")).toBeNull();
+    expect(button("Print")).toBeNull();
+  });
+
+  it("offers the download as a link with the file name", async () => {
+    await open({ download: { url: "/files/7", filename: "invoice.pdf" } });
+    const link = q<HTMLAnchorElement>("a[aria-label='Download']");
+    expect(link?.getAttribute("download")).toBe("invoice.pdf");
+    expect(link?.href).toMatch(/\/files\/7$/);
+  });
+
+  it("Angriff: a javascript: URL for the download gets no link", async () => {
+    await open({ download: { url: "javascript:alert(1)" } });
+    expect(button("Download")).toBeNull();
+    expect(host.querySelector("a[href^='javascript']")).toBeNull();
+  });
+
+  it("is gone after destroy and ignores a document that arrives later", async () => {
+    let resolve: (info: PdfInfo) => void = () => {};
+    viewer = createPdfViewer(host, { source: source({ info: () => new Promise((r) => (resolve = r)) }) });
+    viewer.destroy();
+    resolve(INFO);
+    await settle();
+    expect(host.children).toHaveLength(0);
+  });
+});
+
+describe("paging", () => {
+  it("marks previous as unavailable on the first page without taking it out of the tab order", async () => {
+    await open();
+    expect(button("Previous page")?.getAttribute("aria-disabled")).toBe("true");
+    expect(button("Previous page")?.disabled).toBe(false);
+    expect(button("Next page")?.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("jumps to the page typed into the field, and within the document", async () => {
+    await open();
+    const field = q<HTMLInputElement>(".pdf-viewer-page-field");
+    if (!field) throw new Error("no field");
+    field.value = "3";
+    press(field, "Enter");
+    expect(viewer?.state().page).toBe(3);
+    expect(button("Next page")?.getAttribute("aria-disabled")).toBe("true");
+    field.value = "99";
+    press(field, "Enter");
+    expect(viewer?.state().page).toBe(3);
+    button("Previous page")?.click();
+    expect(viewer?.state().page).toBe(2);
+  });
+
+  it("puts the page back into the field for something that is no number", async () => {
+    await open();
+    const field = q<HTMLInputElement>(".pdf-viewer-page-field");
+    if (!field) throw new Error("no field");
+    field.value = "abc";
+    field.dispatchEvent(new Event("change"));
+    expect(field.value).toBe("1");
+    expect(viewer?.state().page).toBe(1);
+  });
+});
+
+describe("zoom and rotation", () => {
+  it("steps the zoom with the buttons and widens the pages", async () => {
+    await open();
+    button("Zoom in")?.click();
+    expect(viewer?.state().zoom).toBe(1.25);
+    expect(q(".pdf-viewer-pages")?.style.getPropertyValue("width")).toBe("125%");
+    expect(q(".pdf-viewer-zoom-value")?.textContent).toBe("125 %");
+    // The name begins with what the button shows (WCAG 2.5.3)
+    expect(q(".pdf-viewer-zoom-value")?.getAttribute("aria-label")).toBe("125 %, Fit width");
+    q<HTMLButtonElement>(".pdf-viewer-zoom-value")?.click();
+    expect(viewer?.state().zoom).toBe(1);
+  });
+
+  it("stops at the largest step", async () => {
+    await open();
+    viewer?.setZoom(4);
+    expect(button("Zoom in")?.getAttribute("aria-disabled")).toBe("true");
+    button("Zoom in")?.click();
+    expect(viewer?.state().zoom).toBe(4);
+  });
+
+  it("fits the whole page and goes to its top", async () => {
+    await open();
+    const area = q(".pdf-viewer-area");
+    if (!area) throw new Error("no area");
+    // happy-dom lays nothing out: an area of 800 × 700 and pages one below the other
+    Object.defineProperty(area, "clientWidth", { value: 800 });
+    Object.defineProperty(area, "clientHeight", { value: 700 });
+    host.querySelectorAll<HTMLElement>(".pdf-viewer-page").forEach((page, index) => {
+      Object.defineProperty(page, "offsetTop", { value: 1000 * index });
+    });
+    viewer?.goToPage(2);
+    button("Fit page")?.click();
+    // 800 wide, an upright page of 600 × 800 stands 1067 high; 700 of it fit
+    expect(viewer?.state().zoom).toBeCloseTo(700 / ((800 * 800) / 600), 5);
+    expect(area.scrollTop).toBe(1000 - 8);
+    expect(viewer?.state().page).toBe(2);
+  });
+
+  it("zooms with Ctrl and plus in the area", async () => {
+    await open();
+    press(q(".pdf-viewer-area"), "+", { ctrlKey: true });
+    expect(viewer?.state().zoom).toBe(1.25);
+  });
+
+  it("turns every page a quarter clockwise", async () => {
+    await open();
+    button("Rotate")?.click();
+    expect(viewer?.state().rotation).toBe(90);
+    const sheet = q(".pdf-viewer-sheet");
+    expect(sheet?.style.getPropertyValue("transform")).toBe("translate(-50%, -50%) rotate(90deg)");
+    expect(q(".pdf-viewer-page")?.style.getPropertyValue("aspect-ratio")).toBe(`${800 / 600} / 1`);
+  });
+});
+
+describe("search", () => {
+  async function searchFor(query: string) {
+    const field = q<HTMLInputElement>(".pdf-viewer-search-field");
+    const form = q<HTMLFormElement>(".pdf-viewer-search");
+    if (!field || !form) throw new Error("no search");
+    field.value = query;
+    form.requestSubmit();
+    await settle();
+    return { field, form };
+  }
+
+  it("marks every match and stands on the first", async () => {
+    const src = source();
+    await open({ source: src });
+    await searchFor("total");
+    expect(src.search).toHaveBeenCalledWith("total");
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 2");
+    expect(host.querySelectorAll(".pdf-highlight")).toHaveLength(2);
+    expect(q("[data-page='1'] .pdf-highlight-current")).not.toBeNull();
+  });
+
+  it("goes to the next match with Enter again and the button, around at the end", async () => {
+    await open();
+    const { form } = await searchFor("total");
+    form.requestSubmit();
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("2 of 2");
+    expect(q("[data-page='3'] .pdf-highlight-current")).not.toBeNull();
+    button("Next match")?.click();
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 2");
+    press(q(".pdf-viewer-search-field"), "Enter", { shiftKey: true });
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("2 of 2");
+  });
+
+  it("says when nothing was found, and that more may follow", async () => {
+    await open({ source: source({ search: async () => ({ hits: [], truncated: false }) }) });
+    await searchFor("nothing");
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("No matches");
+    viewer?.destroy();
+    host.replaceChildren();
+    await open({ source: source({ search: async () => ({ ...HITS, truncated: true }) }) });
+    await searchFor("total");
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 2+");
+  });
+
+  it("drops the answer to an older search that comes after the newer one", async () => {
+    const answers: ((result: SearchResult) => void)[] = [];
+    await open({ source: source({ search: () => new Promise((r) => answers.push(r)) }) });
+    await searchFor("old");
+    await searchFor("new");
+    answers[1]?.({ hits: [HITS.hits[1] as SearchResult["hits"][number]], truncated: false });
+    answers[0]?.(HITS);
+    await settle();
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 1");
+    expect(host.querySelectorAll(".pdf-highlight")).toHaveLength(1);
+  });
+
+  it("clears the marks for an empty field and hands a failed search to onError", async () => {
+    const onError = vi.fn();
+    const failing = vi.fn(async () => HITS);
+    await open({ source: source({ search: failing }), onError });
+    await searchFor("total");
+    const field = q<HTMLInputElement>(".pdf-viewer-search-field");
+    if (!field) throw new Error("no field");
+    field.value = "";
+    field.dispatchEvent(new Event("search"));
+    await settle();
+    expect(host.querySelectorAll(".pdf-highlight")).toHaveLength(0);
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("");
+    failing.mockRejectedValueOnce(new Error("busy"));
+    await searchFor("again");
+    expect(onError).toHaveBeenCalledWith(new Error("busy"));
+  });
+
+  it("shows the app's marks under the matches", async () => {
+    await open();
+    viewer?.setMarks([{ page: 2, boxes: [{ x: 0, y: 0, width: 300, height: 400 }] }]);
+    const mark = q("[data-page='2'] .pdf-highlight");
+    expect(mark?.style.width).toBe("50%");
+    expect(mark?.classList.contains("pdf-highlight-current")).toBe(false);
+  });
+});
+
+describe("words", () => {
+  it("reports a click on a word with its page", async () => {
+    const onWordClick = vi.fn();
+    await open({ onWordClick });
+    q("[data-page='2'] .pdf-text-word")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(onWordClick).toHaveBeenCalledWith(TEXT.lines[0]?.words[0], 2);
+  });
+});
+
+describe("errors", () => {
+  it("puts a card with a new attempt on a page whose image fails, and keeps the focus in the area", async () => {
+    await open();
+    q(".pdf-viewer-image")?.dispatchEvent(new Event("error"));
+    const card = q("[data-page='1'] .pdf-viewer-page-error");
+    expect(card?.textContent).toContain("Page 1 could not be shown.");
+    expect(q("[data-page='1'] .pdf-viewer-image")).toBeNull();
+    card?.querySelector("button")?.click();
+    expect(document.activeElement).toBe(q(".pdf-viewer-area"));
+    expect(q("[data-page='1'] .pdf-viewer-page-error")).toBeNull();
+    expect(q("[data-page='1'] .pdf-viewer-image")).not.toBeNull();
+  });
+
+  it("shows the app's reason when the document cannot be read, and loads again on retry", async () => {
+    const info = vi.fn().mockRejectedValueOnce(new Error("503")).mockResolvedValueOnce(INFO);
+    await open({ source: source({ info }), describeError: () => ({ message: "Busy, try in a minute.", retry: true }) });
+    expect(q(".pdf-viewer-error")?.getAttribute("role")).toBe("alert");
+    expect(q(".pdf-viewer-error")?.textContent).toContain("Busy, try in a minute.");
+    q<HTMLButtonElement>(".pdf-viewer-error button")?.click();
+    await settle();
+    expect(info).toHaveBeenCalledTimes(2);
+    expect(host.querySelectorAll(".pdf-viewer-page")).toHaveLength(3);
+  });
+
+  it("offers the download instead when a new attempt cannot help", async () => {
+    await open({
+      source: source({ info: async () => Promise.reject(new Error("password")) }),
+      describeError: () => ({ message: "The PDF is locked.", retry: false }),
+      download: { url: "/files/7" },
+    });
+    expect(q(".pdf-viewer-error button")).toBeNull();
+    expect(q<HTMLAnchorElement>(".pdf-viewer-error a")?.textContent).toBe("Download the file");
+  });
+
+  it("Angriff: a reason with markup stays text", async () => {
+    await open({
+      source: source({ info: async () => Promise.reject(new Error("x")) }),
+      describeError: () => ({ message: '<img src=x onerror="alert(1)">', retry: false }),
+    });
+    expect(q(".pdf-viewer-error img")).toBeNull();
+    expect(q(".pdf-viewer-error p")?.textContent).toBe('<img src=x onerror="alert(1)">');
+  });
+});
+
+describe("print", () => {
+  it("prints every page from its image and takes the images away afterwards", async () => {
+    let printed: string[] = [];
+    // happy-dom has no print dialog
+    vi.stubGlobal("print", () => {
+      printed = Array.from(document.querySelectorAll(".pdf-viewer-print img"), (img) => img.getAttribute("src") ?? "");
+      window.dispatchEvent(new Event("afterprint"));
+    });
+    await open();
+    // happy-dom loads no images: they count as done when they fail
+    const loading = vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    button("Print")?.click();
+    expect(button("Print")?.getAttribute("aria-disabled")).toBe("true");
+    await vi.waitFor(() => expect(printed).toHaveLength(3));
+    expect(printed[0]).toBe("/pages/1?width=1600");
+    await vi.waitFor(() => expect(document.querySelector(".pdf-viewer-print")).toBeNull());
+    expect(button("Print")?.getAttribute("aria-disabled")).toBeNull();
+    loading.mockRestore();
+  });
+});

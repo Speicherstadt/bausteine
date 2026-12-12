@@ -50,9 +50,13 @@ export function offeredWidth(widths: readonly number[], wanted: number): number 
 
 /**
  * The page that counts as the current one, from 1: the last whose top edge lies above the middle of the visible area.
- * `pageTops` are the top edges of the pages in the scrolling area (`offsetTop`), in order.
+ * `pageTops` are the top edges of the pages in the scrolling area (`offsetTop`), in order. With `scrollHeight`, a view at
+ * its top shows the first page and one at its bottom the last: a page lower than half the area (zoomed out, on its
+ * side, on a phone) would otherwise never get its top above the middle.
  */
-export function currentPage(pageTops: readonly number[], scrollTop: number, viewportHeight: number): number {
+export function currentPage(pageTops: readonly number[], scrollTop: number, viewportHeight: number, scrollHeight?: number): number {
+  if (pageTops.length === 0 || scrollTop <= 0) return 1;
+  if (scrollHeight !== undefined && scrollTop + viewportHeight >= scrollHeight - 1) return pageTops.length;
   const middle = scrollTop + viewportHeight / 2;
   return (
     Math.max(
@@ -72,26 +76,36 @@ export interface ScrollBox {
   clientHeight: number;
 }
 
-/** The middle of what is visible, as a share of the content; `y` is null while the view stands at its top */
+/**
+ * A spot of the content as a share of its width and height, and where in the visible area it stood (`atX`, `atY`, in
+ * CSS pixels from its top-left corner). `y` is null while the view stands at its top and is to stay there.
+ */
 export interface ScrollAnchor {
   x: number;
   y: number | null;
+  atX: number;
+  atY: number;
 }
 
 /**
- * The spot to keep before zoom or rotation change: the middle of what is visible, as a share of the content. A view at
- * its top stays there, so whoever zooms in from the start reads the head of the page.
+ * The spot to keep before zoom or rotation change. Without `at`, the middle of what is visible, and a view at its top
+ * stays there, so whoever zooms in from the start reads the head of the page. With `at`, the point under the pointer
+ * or between two fingers, in CSS pixels from the top-left corner of the visible area: it stays under them.
  */
-export function scrollAnchor(box: ScrollBox): ScrollAnchor {
-  const share = (offset: number, visible: number, content: number) => (content > 0 ? (offset + visible / 2) / content : 0);
+export function scrollAnchor(box: ScrollBox, at?: { x: number; y: number }): ScrollAnchor {
+  const atX = at?.x ?? box.clientWidth / 2;
+  const atY = at?.y ?? box.clientHeight / 2;
+  const share = (offset: number, point: number, content: number) => (content > 0 ? (offset + point) / content : 0);
   return {
-    x: share(box.scrollLeft, box.clientWidth, box.scrollWidth),
-    y: box.scrollTop === 0 ? null : share(box.scrollTop, box.clientHeight, box.scrollHeight),
+    x: share(box.scrollLeft, atX, box.scrollWidth),
+    y: !at && box.scrollTop === 0 ? null : share(box.scrollTop, atY, box.scrollHeight),
+    atX,
+    atY,
   };
 }
 
 /**
- * Where to scroll after the change, so that the anchor is in the middle again: set `scrollLeft`, and `scrollTop` unless
+ * Where to scroll after the change, so that the anchor stands where it stood: set `scrollLeft`, and `scrollTop` unless
  * it is null (the view stays at its top). The browser clamps values beyond the content.
  */
 export function scrollToAnchor(
@@ -102,7 +116,37 @@ export function scrollToAnchor(
   scrollTop: number | null;
 } {
   return {
-    scrollLeft: anchor.x * box.scrollWidth - box.clientWidth / 2,
-    scrollTop: anchor.y === null ? null : anchor.y * box.scrollHeight - box.clientHeight / 2,
+    scrollLeft: anchor.x * box.scrollWidth - anchor.atX,
+    scrollTop: anchor.y === null ? null : anchor.y * box.scrollHeight - anchor.atY,
   };
+}
+
+/** The smallest and largest zoom a view allows: the ends of the steps */
+export const MIN_ZOOM = ZOOM_STEPS[0] as number;
+export const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1] as number;
+
+/** Keeps a zoom from a gesture within the steps; something that is not a number becomes 1 */
+export const clampZoom = (zoom: number, min = MIN_ZOOM, max = MAX_ZOOM): number => (Number.isFinite(zoom) ? Math.min(max, Math.max(min, zoom)) : 1);
+
+/**
+ * The zoom at which the whole page fits into the visible area, never above 1 (the width of the view). `area` is the
+ * visible area without padding, `size` the page; 1 fills the width with an upright page.
+ */
+export function fitPageZoom(area: { width: number; height: number }, size: PageSize, rotation: Rotation): number {
+  if (!(area.width > 0 && area.height > 0 && size.width > 0 && size.height > 0)) return 1;
+  // At zoom 1 the turned page stands as wide as the area and this high
+  const heightAtOne = area.width / displayAspectRatio(size, rotation);
+  return clampZoom(Math.min(1, area.height / heightAtOne));
+}
+
+/** A page number within 1 and `pages`; something that is not a number goes to the first page */
+export const clampPage = (page: number, pages: number): number => (Number.isFinite(page) ? Math.min(Math.max(1, Math.round(page)), Math.max(1, pages)) : 1);
+
+/**
+ * How far to scroll so that `page` stands at the top of the area. `pageTops` are the top edges of the pages in the
+ * scrolling area (`offsetTop`), `margin` the room to leave above it.
+ */
+export function scrollTopForPage(pageTops: readonly number[], page: number, margin = 0): number {
+  const top = pageTops[clampPage(page, pageTops.length) - 1] ?? 0;
+  return Math.max(0, top - margin);
 }

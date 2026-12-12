@@ -2,7 +2,8 @@
 
 Shows a PDF from outside (an upload, a mail attachment, a download) in the app's own interface instead of the browser's
 viewer: the server turns pages into images and words with their position, the browser lays the words invisibly over the
-image, so text can be selected, copied and clicked. The PDF itself never reaches the browser.
+image, so text can be selected, copied and clicked. The PDF itself never reaches the browser. For the browser there is a
+complete viewer with toolbar (paging, zoom, rotate, search, download, print), or its parts one by one.
 
 The file is parsed by [MuPDF](https://mupdf.com) as WebAssembly in a worker process, never in the process of the app.
 The process is killed when a job exceeds its time or its memory, and of the app's environment it inherits only `PATH`.
@@ -20,6 +21,7 @@ const source = { key: file.sha256, load: () => store.read(file.sha256) };
 const { pages, sizes } = await reader.info(source); // sizes in points, one per page up to maxPages
 const { bytes, type, width, height } = await reader.pageImage(source, 1, 1200); // page 1, 1200 px wide, PNG or JPEG
 const text = await reader.pageText(source, 1); // { width, height, lines: [{ rotation, words: [{ text, x, y, width, height }] }], truncated }
+const found = await reader.search(source, "total"); // { hits: [{ page, boxes: [{ x, y, width, height }] }], truncated }
 ```
 
 Pages count from 1. All lengths are PDF points from the top-left corner of the page as it is displayed, after the page's
@@ -53,7 +55,13 @@ the user:
 | `closed` | `close()` was called before the job finished |
 | `busy` | Too many jobs wait already; the next try can succeed |
 
-Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 is a `RangeError`.
+Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 is a `RangeError`, as is a search text
+that is no string or longer than 256 characters.
+
+`search` finds the text without regard to case and accents (`apfel` finds `Äpfel`), across the end of a line, with one
+box per line it runs over. The text is plain text, not a pattern; runs of spaces count as one. A text without a letter
+or digit finds nothing and does not load the document. It searches the first `maxPages` pages and stops at `maxHits`
+matches; `truncated` says that there may be more.
 
 ### Limits
 
@@ -65,6 +73,7 @@ Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 
 | `maxPixels` | 16 million per image | A page of 5 × 5 metres, a huge `width`; the image gets smaller instead |
 | `maxPages` | 200 sizes from `info` | A document of a million pages |
 | `maxWords` | 20,000 per page | A page of nothing but words; `truncated` says so |
+| `maxHits` | 1,000 per search | A search for a word on every line of a long document |
 | `idleMs` | 60 s | The worker ends without work and frees its memory |
 | `maxWaiting` | 100 jobs | More jobs than one worker gets through: one more than may wait is refused with `busy` |
 
@@ -110,6 +119,72 @@ const reader = createPdfReader({ workerCommand: [process.execPath, "/app/pdf-wor
 With Bun, `mupdf` must be installed where the worker finds it, or the worker started with `--no-install`: where no
 `node_modules` folder exists at all, Bun fetches a missing package from the registry at the moment it is imported.
 
+## Viewer in the browser
+
+```ts
+import { createPdfViewer } from "@speicherstadt/pdf/viewer";
+import "@speicherstadt/pdf/viewer.css";
+
+const viewer = createPdfViewer(element, {
+  source: {
+    info: () => fetch(`/documents/${id}/pages`).then((r) => r.json()), // the result of reader.info
+    imageUrl: (page, width) => `/documents/${id}/pages/${page}?width=${width}`, // reader.pageImage
+    imageWidths: [600, 1000, 1600, 2400], // the widths the route allows
+    text: (page) => fetch(`/documents/${id}/pages/${page}/text`).then((r) => r.json()), // reader.pageText; optional
+    search: (query) => fetch(`/documents/${id}/search?q=${encodeURIComponent(query)}`).then((r) => r.json()), // optional
+  },
+  labels: { pageCount: (n) => `von ${n}`, zoomIn: "Vergrößern" /* … */ }, // missing words are English
+  download: { url: `/documents/${id}/file`, filename: "invoice.pdf" }, // optional
+  describeError: (error) => ({ message: "…", retry: true }), // when info fails; optional
+  onWordClick: (word, page) => {}, // optional
+});
+
+viewer.goToPage(3);
+viewer.search("total");
+viewer.setMarks([{ page: 1, boxes: [box] }]); // the app's own marks, for example where a value was found
+viewer.destroy(); // when the element goes; in React in the cleanup of an effect
+```
+
+Plain DOM without a framework, so React and Solid apps mount it alike. The element needs a height; the pages scroll
+inside it. The toolbar has the page as a field to type into (Enter jumps), previous and next page, zoom out, the zoom
+in percent (a click fits the width), zoom in, fit page, rotate, the search with the number of matches and previous and
+next match (Enter again goes on, Shift+Enter back), download and print. Ctrl or Cmd with the wheel, a pinch on the
+trackpad or with two fingers, and Ctrl or Cmd with plus, minus and 0 zoom the pages instead of the whole page.
+
+Every page stands as a box of its size from the start, so the scroll bar and paging are right at once; image and text
+of a page load when it comes within 400 pixels of the visible area. The image is chosen from `imageWidths` by `srcset`
+for the width it stands at. A page whose image fails shows a message with a new attempt; when `info` fails, the
+viewer shows the reason from `describeError` and a new attempt, or the download where a new attempt cannot help.
+Errors of text, search and print go to `onError`.
+
+Print takes the page images at 1600 pixels of width (about 190 dpi on A4) into a box at the end of the body, opens
+the print dialog and removes the box again; `viewer.css` hides everything else while printing. The download is a
+link with `download`; only `http:`, `https:` and `blob:` addresses get one.
+
+Buttons that have nothing to do (previous on the first page) stay in the tab order with `aria-disabled`. Each button
+has a name and a tooltip with the same words, the scrolling area takes the focus, and the number of matches is
+announced. A button that goes away with its click (a new attempt) leaves the focus in the area.
+
+The colours come from variables on `.pdf-viewer` or above it, with defaults from the colours around:
+
+```css
+.pdf-viewer {
+  --pdf-viewer-focus: #2563eb;
+  --pdf-viewer-surface: white; /* fields */
+  --pdf-viewer-backdrop: #f4f4f5; /* behind the pages */
+  --pdf-viewer-border: #d4d4d8;
+  --pdf-viewer-hover: #f4f4f5;
+  --pdf-highlight: rgb(255 200 0 / 0.35); /* matches and marks */
+  --pdf-highlight-current: rgb(255 120 0 / 0.5);
+  --pdf-selection: rgb(0 0 255 / 0.25);
+}
+```
+
+Like the text layer, the viewer sets text as text and styles one property at a time: it runs under a Content Security
+Policy without `'unsafe-inline'` in `style-src`, with `viewer.css` served as a file.
+
+The parts can also be used one by one: the text layer, the marks, the zoom gestures and the arithmetic below.
+
 ## Text layer in the browser
 
 ```ts
@@ -145,30 +220,62 @@ A copy reads like the page: every line ends with a line break, and lines that go
 a table, are joined with a space. With forced colours (Windows contrast themes) the text stays transparent
 (`forced-color-adjust: none`); the browser would otherwise paint it over the image.
 
+## Marks in the browser
+
+```ts
+import { createHighlightLayer } from "@speicherstadt/pdf/highlight-layer";
+
+const marks = createHighlightLayer(size, [{ boxes: hit.boxes, current: true }]); // size of the page in points
+pageBox.append(marks.element); // after the text layer
+marks.set([]); // replaces the marks
+marks.current()?.scrollIntoView({ block: "center" });
+```
+
+A box per line, in percent of the page, so the marks follow the image through zoom and rotation. Clicks go through to
+the text layer. Only finite numbers reach the style, cut to the page. The colours come from `.pdf-highlight` and
+`.pdf-highlight-current` (in `viewer.css`, or the app's own stylesheet).
+
+## Zoom gestures in the browser
+
+```ts
+import { attachZoomGestures } from "@speicherstadt/pdf/gestures";
+
+const detach = attachZoomGestures(area, { zoom: () => zoom, onZoom: (next, at) => setZoom(next, at) });
+```
+
+Ctrl or Cmd with the wheel (a pinch on the trackpad arrives the same way), two fingers, Safari's gesture events, and
+Ctrl or Cmd with plus, minus and 0 while the focus is in `area`. `at` is the point between the fingers or under the
+pointer, relative to `area`; pass it to `scrollAnchor` to keep that point in place. Without it, the browser would zoom
+the whole page.
+
 ## Zoom, rotation and paging in the browser
 
 The numbers behind a toolbar over the pages, without DOM and without a framework.
 
 ```ts
-import { currentPage, imageDisplayWidth, nextZoom, rotateClockwise, scrollAnchor, scrollToAnchor, ZOOM_STEPS } from "@speicherstadt/pdf/view";
+import { clampPage, currentPage, fitPageZoom, imageDisplayWidth, nextZoom, rotateClockwise, scrollAnchor, scrollToAnchor, scrollTopForPage, ZOOM_STEPS } from "@speicherstadt/pdf/view";
 
-nextZoom(1, 1); // 1.25; ZOOM_STEPS go from 0.5 to 4, 1 fills the width of the view; at an end the zoom stays
+nextZoom(1, 1); // 1.25; ZOOM_STEPS go from 0.5 (MIN_ZOOM) to 4 (MAX_ZOOM), 1 fills the width of the view
 rotateClockwise(270); // 0; only the view turns
 imageDisplayWidth(800, size, 90); // width of the page's image before the CSS rotation, for `sizes`
-currentPage(pageTops, area.scrollTop, area.clientHeight); // "page 2 of 12" while scrolling
+currentPage(pageTops, area.scrollTop, area.clientHeight, area.scrollHeight); // "page 2 of 12" while scrolling
+fitPageZoom({ width, height }, size, rotation); // the zoom at which the whole page fits, at most 1
+area.scrollTop = scrollTopForPage(pageTops, clampPage(typed, pages), 8); // jump to a page
 
 // Before zoom or rotation change, and again once the new layout stands (in React: useLayoutEffect)
-const anchor = scrollAnchor(area);
+const anchor = scrollAnchor(area); // or scrollAnchor(area, at) for the point under the pointer
 const { scrollLeft, scrollTop } = scrollToAnchor(anchor, area);
 area.scrollLeft = scrollLeft;
 if (scrollTop !== null) area.scrollTop = scrollTop; // null: the view was at its top and stays there
 ```
 
-Zoom and rotation keep the middle of what is visible in place; a view at its top stays at the top, so whoever zooms in
-from the start reads the head of the page. `offeredWidth(widths, wanted)` picks the image width to load among those
-the server offers. `displayAspectRatio(size, rotation)` gives the `aspect-ratio` of the box around a turned page.
+Zoom and rotation keep the middle of what is visible in place, or the point `at`; a view at its top stays at the top,
+so whoever zooms in from the start reads the head of the page. `currentPage` is the first page at the top and, with
+`scrollHeight`, the last page at the bottom, also when the pages are too small to reach the middle.
+`offeredWidth(widths, wanted)` picks the image width to load among those the server offers.
+`displayAspectRatio(size, rotation)` gives the `aspect-ratio` of the box around a turned page.
 
 ## Not in this package
 
-The toolbar itself and search belong to the interface of the app. Writing, signing and merging PDFs, and the PDF of
-an e-invoice (`@speicherstadt/einvoice`), are other tasks.
+The routes that serve pages, text and search, with the rights of the user, belong to the app; so does OCR for scans.
+Writing, signing and merging PDFs, and the PDF of an e-invoice (`@speicherstadt/einvoice`), are other tasks.

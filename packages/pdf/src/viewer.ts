@@ -1,0 +1,188 @@
+/*
+ * A complete PDF viewer for the browser, without a framework: toolbar, pages as images with selectable text, zoom,
+ * rotation, search with marked matches, download and print. The app gives where pages, text and matches come from
+ * (usually its own routes around the reader), its labels and its colours; the PDF itself never reaches the browser.
+ *
+ *   const viewer = createPdfViewer(element, { source, labels, download: { url, filename } });
+ *   viewer.destroy(); // when the element goes
+ */
+import { create } from "./dom.ts";
+import { attachZoomGestures } from "./gestures.ts";
+import type { PageText, PdfInfo, SearchHit, SearchResult, Word } from "./types.ts";
+import { fitPageZoom, nextZoom, type Rotation } from "./view.ts";
+import { DEFAULT_LABELS } from "./viewer-labels.ts";
+import type { PdfViewerLabels } from "./viewer-labels.ts";
+import { A4, goToPage, innerSize, load, measure, rotate, setZoom, updatePage, type ViewerState } from "./viewer-layout.ts";
+import { paintMarks, print, runSearch, show, showMatch } from "./viewer-marks.ts";
+import { createToolbar } from "./viewer-toolbar.ts";
+
+export type { PdfViewerLabels } from "./viewer-labels.ts";
+export { DEFAULT_LABELS } from "./viewer-labels.ts";
+
+export interface PdfViewerSource {
+  /** Number of pages and the sizes the reader returns (`reader.info`) */
+  info: () => Promise<PdfInfo>;
+  /** Address of a page image at one of `imageWidths` */
+  imageUrl: (page: number, width: number) => string;
+  /** The widths in pixels the server offers, for `srcset` */
+  imageWidths: readonly number[];
+  /** Words with their position (`reader.pageText`); without it the text cannot be selected */
+  text?: (page: number) => Promise<PageText>;
+  /** Matches in the whole document (`reader.search`); without it the toolbar has no search */
+  search?: (query: string) => Promise<SearchResult>;
+}
+
+export interface PdfViewerOptions {
+  source: PdfViewerSource;
+  /** Words of the viewer in the app's language; missing ones are English */
+  labels?: Partial<PdfViewerLabels>;
+  /** The original file; without it there is no download button */
+  download?: { url: string; filename?: string };
+  /** Print button, from the page images; default true */
+  print?: boolean;
+  /** A click on a word of the text layer */
+  onWordClick?: (word: Word, page: number) => void;
+  /** When `source.info` fails: the reason and whether a new attempt can help; default the general message and yes */
+  describeError?: (error: unknown) => { message: string; retry: boolean };
+  /** Errors of text, search and print, for the app's log; the view goes on */
+  onError?: (error: unknown) => void;
+}
+
+export interface PdfViewerState {
+  page: number;
+  pages: number;
+  zoom: number;
+  rotation: Rotation;
+}
+
+export interface PdfViewer {
+  goToPage: (page: number) => void;
+  /** 1 fills the width of the area */
+  setZoom: (zoom: number) => void;
+  rotate: () => void;
+  /** Searches like the field in the toolbar and shows the first match; "" clears */
+  search: (query: string) => Promise<void>;
+  /** Marks of the app's own, for example where a value was found; shown under the matches of the search */
+  setMarks: (marks: SearchHit[]) => void;
+  /** Scrolls to a place on a page, in points like the marks */
+  show: (mark: SearchHit) => void;
+  state: () => PdfViewerState;
+  /** Stops listening and takes the viewer out of the element */
+  destroy: () => void;
+}
+
+function toolbarFor(v: ViewerState) {
+  const { options } = v;
+  return createToolbar(v.doc, v.labels, {
+    goToPage: (page) => goToPage(v, page),
+    step: (by) => goToPage(v, v.page + by),
+    zoomStep: (by) => setZoom(v, nextZoom(v.zoom, by)),
+    fitWidth: () => setZoom(v, 1),
+    fitPage: () => {
+      const page = v.page;
+      setZoom(v, fitPageZoom(innerSize(v), v.pages[page - 1]?.size ?? A4, v.rotation));
+      // The whole page in view: from its top
+      goToPage(v, page);
+    },
+    rotate: () => rotate(v),
+    search: options.source.search ? (query) => void runSearch(v, query) : null,
+    match: (by) => showMatch(v, (v.search?.current ?? 0) + by),
+    print: options.print === false ? null : () => void print(v),
+    download: options.download ?? null,
+  });
+}
+
+/** Scroll, size, gestures and clicks on words; returns what stops them */
+function listen(v: ViewerState): () => void {
+  let frame = 0;
+  const onScroll = () => {
+    if (frame) return;
+    frame = v.win.requestAnimationFrame(() => {
+      frame = 0;
+      updatePage(v);
+    });
+  };
+  v.area.addEventListener("scroll", onScroll, { passive: true });
+  const resize = v.win.ResizeObserver ? new v.win.ResizeObserver(() => measure(v)) : null;
+  resize?.observe(v.area);
+  const detachGestures = attachZoomGestures(v.area, { zoom: () => v.zoom, onZoom: (zoom, at) => setZoom(v, zoom, at) });
+  const onClick = (event: Event) => {
+    const onWordClick = v.options.onWordClick;
+    const target = event.target;
+    if (!onWordClick || !(target instanceof v.win.Element)) return;
+    const box = target.closest<HTMLElement>(".pdf-viewer-page");
+    const page = box ? v.pages[Number(box.dataset.page) - 1] : undefined;
+    const word = page?.wordAt(target);
+    if (page && word) onWordClick(word, page.number);
+  };
+  v.area.addEventListener("click", onClick);
+  return () => {
+    v.area.removeEventListener("scroll", onScroll);
+    v.area.removeEventListener("click", onClick);
+    if (frame) v.win.cancelAnimationFrame(frame);
+    resize?.disconnect();
+    detachGestures();
+  };
+}
+
+/**
+ * Builds the viewer into `element` and loads the document. The element needs a height (the pages scroll inside);
+ * the styles come from `@speicherstadt/pdf/viewer.css`.
+ */
+export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions): PdfViewer {
+  const doc = element.ownerDocument;
+  const win = doc.defaultView;
+  if (!win) throw new TypeError("the element must belong to a document with a window");
+  const root = create(doc, "div", "pdf-viewer");
+  const area = create(doc, "div", "pdf-viewer-area");
+  // A scrolling area must be reachable with the keyboard (axe: scrollable-region-focusable); keys zoom in it
+  area.tabIndex = 0;
+  area.setAttribute("role", "region");
+  const stack = create(doc, "div", "pdf-viewer-pages");
+  area.append(stack);
+  const v: ViewerState = {
+    doc,
+    win: win as Window & typeof globalThis,
+    labels: { ...DEFAULT_LABELS, ...options.labels },
+    options,
+    onError: options.onError ?? (() => {}),
+    area,
+    stack,
+    toolbar: null,
+    pages: [],
+    zoom: 1,
+    rotation: 0,
+    page: 1,
+    search: null,
+    marks: [],
+    printing: false,
+    destroyed: false,
+    observer: null,
+    paint: () => paintMarks(v),
+  };
+  area.setAttribute("aria-label", v.labels.pages);
+  v.toolbar = toolbarFor(v);
+  root.append(v.toolbar.element, area);
+  element.append(root);
+  const stop = listen(v);
+  void load(v);
+  return {
+    goToPage: (page) => goToPage(v, page),
+    setZoom: (zoom) => setZoom(v, zoom),
+    rotate: () => rotate(v),
+    search: (query) => runSearch(v, query),
+    setMarks: (marks) => {
+      v.marks = marks;
+      paintMarks(v);
+    },
+    show: (mark) => show(v, mark),
+    state: () => ({ page: v.page, pages: v.pages.length, zoom: v.zoom, rotation: v.rotation }),
+    destroy: () => {
+      if (v.destroyed) return;
+      v.destroyed = true;
+      v.observer?.disconnect();
+      stop();
+      root.remove();
+    },
+  };
+}

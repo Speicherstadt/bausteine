@@ -53,3 +53,25 @@ export interface PageText extends PageSize {
   /** The page has more words than `maxWords` of the reader */
   truncated: boolean;
 }
+
+/** A box in points from the top-left corner of the page, like a word */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One place where the searched text stands: a box per line it runs over */
+export interface SearchHit {
+  /** From 1 */
+  page: number;
+  boxes: Box[];
+}
+
+export interface SearchResult {
+  /** In the order of the pages, on a page in reading order */
+  hits: SearchHit[];
+  /** The search stopped at `maxHits` or at `maxPages`: there may be more */
+  truncated: boolean;
+}
