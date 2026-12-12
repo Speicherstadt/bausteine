@@ -75,7 +75,8 @@ function pageControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
   const jump = () => {
     const wanted = Number.parseInt(field.value, 10);
     if (Number.isFinite(wanted)) actions.goToPage(wanted);
-    else field.value = String(shown);
+    // The page it went to, also when the number lay beyond the document
+    field.value = String(shown);
   };
   field.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
