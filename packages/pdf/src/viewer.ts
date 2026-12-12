@@ -153,6 +153,7 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
     zoom: 1,
     rotation: 0,
     page: 1,
+    wanted: null,
     search: null,
     marks: [],
     printing: false,

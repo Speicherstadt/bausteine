@@ -21,6 +21,11 @@ export function paintMarks(v: ViewerState): void {
 
 /** Scrolls the current mark of a page into the middle, or else to the page */
 export function show(v: ViewerState, mark: SearchHit): void {
+  // Before the document arrived: goToPage keeps the page for then
+  if (v.pages.length === 0) {
+    goToPage(v, mark.page);
+    return;
+  }
   const target = v.pages[mark.page - 1];
   if (!target) return;
   target.load();

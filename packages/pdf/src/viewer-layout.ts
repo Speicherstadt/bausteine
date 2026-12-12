@@ -32,6 +32,8 @@ export interface ViewerState {
   zoom: number;
   rotation: Rotation;
   page: number;
+  /** A page asked for before the document arrived; the view goes there once the pages stand */
+  wanted: number | null;
   search: Search | null;
   marks: SearchHit[];
   printing: boolean;
@@ -117,7 +119,10 @@ export function rotate(v: ViewerState): void {
 }
 
 export function goToPage(v: ViewerState, page: number): void {
-  if (v.pages.length === 0) return;
+  if (v.pages.length === 0) {
+    v.wanted = page;
+    return;
+  }
   const target = clampPage(page, v.pages.length);
   v.pages[target - 1]?.load();
   v.area.scrollTop = scrollTopForPage(tops(v), target, JUMP_MARGIN);
@@ -149,6 +154,9 @@ function buildPages(v: ViewerState, info: PdfInfo) {
   measure(v);
   v.paint();
   refresh(v);
+  const wanted = v.wanted;
+  v.wanted = null;
+  if (wanted !== null) goToPage(v, wanted);
 }
 
 /** Instead of the pages: the reason, and a new attempt or the download */
