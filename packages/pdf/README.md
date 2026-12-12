@@ -145,7 +145,31 @@ A copy reads like the page: every line ends with a line break, and lines that go
 a table, are joined with a space. With forced colours (Windows contrast themes) the text stays transparent
 (`forced-color-adjust: none`); the browser would otherwise paint it over the image.
 
+## Zoom, rotation and paging in the browser
+
+The numbers behind a toolbar over the pages, without DOM and without a framework. Buttons, labels and styles stay the
+app's.
+
+```ts
+import { currentPage, imageDisplayWidth, nextZoom, rotateClockwise, scrollAnchor, scrollToAnchor, ZOOM_STEPS } from "@speicherstadt/pdf/view";
+
+nextZoom(1, 1); // 1.25; ZOOM_STEPS go from 0.5 to 4, 1 fills the width of the view; at an end the zoom stays
+rotateClockwise(270); // 0; only the view turns
+imageDisplayWidth(800, size, 90); // width of the page's image before the CSS rotation, for `sizes`
+currentPage(pageTops, area.scrollTop, area.clientHeight); // "page 2 of 12" while scrolling
+
+// Before zoom or rotation change, and again once the new layout stands (in React: useLayoutEffect)
+const anchor = scrollAnchor(area);
+const { scrollLeft, scrollTop } = scrollToAnchor(anchor, area);
+area.scrollLeft = scrollLeft;
+if (scrollTop !== null) area.scrollTop = scrollTop; // null: the view was at its top and stays there
+```
+
+Zoom and rotation keep the middle of what is visible in place; a view at its top stays at the top, so whoever zooms in
+from the start reads the head of the page. `offeredWidth(widths, wanted)` picks the image width to load among those
+the server offers. `displayAspectRatio(size, rotation)` gives the `aspect-ratio` of the box around a turned page.
+
 ## Not in this package
 
-Toolbar, paging, zoom and search belong to the interface of the app. Writing, signing and merging PDFs, and the PDF of
+The toolbar itself and search belong to the interface of the app. Writing, signing and merging PDFs, and the PDF of
 an e-invoice (`@speicherstadt/einvoice`), are other tasks.

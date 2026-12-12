@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "description": "Read PDFs from outside in a worker process with time and memory limits (MuPDF as WebAssembly): page images, words with their position, and a selectable text layer for the browser",
+  "description": "Read PDFs from outside in a worker process with time and memory limits (MuPDF as WebAssembly): page images, words with their position, a selectable text layer for the browser, and the arithmetic of a page view (zoom, rotation, current page)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Speicherstadt/bausteine.git",
@@ -13,6 +13,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./text-layer": "./src/text-layer.ts",
+    "./view": "./src/view.ts",
     "./worker": "./src/worker.ts"
   },
   "files": [
