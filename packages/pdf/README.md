@@ -135,13 +135,16 @@ const viewer = createPdfViewer(element, {
   },
   labels: { pageCount: (n) => `von ${n}`, zoomIn: "Vergrößern" /* … */ }, // missing words are English
   download: { url: `/documents/${id}/file`, filename: "invoice.pdf" }, // optional
+  print: false, // no print button; default true
   describeError: (error) => ({ message: "…", retry: true }), // when info fails; optional
+  onError: (error) => log(error), // errors of text, search and print; optional
   onWordClick: (word, page) => {}, // optional
 });
 
 viewer.goToPage(3);
 viewer.search("total");
 viewer.setMarks([{ page: 1, boxes: [box] }]); // the app's own marks, for example where a value was found
+viewer.show({ page: 1, boxes: [box] }); // scrolls to its page; also setZoom(1.5), rotate(), state() for page, pages, zoom and rotation
 viewer.destroy(); // when the element goes; in React in the cleanup of an effect
 ```
 
