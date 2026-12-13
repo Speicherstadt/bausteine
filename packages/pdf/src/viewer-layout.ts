@@ -39,6 +39,8 @@ export interface ViewerState {
   printing: boolean;
   destroyed: boolean;
   observer: IntersectionObserver | null;
+  /** What `pageOverlay` returned, to call when the viewer goes */
+  overlays: (() => void)[];
   /** Paints the marks again after the pages were built */
   paint: () => void;
 }
@@ -154,6 +156,7 @@ function buildPages(v: ViewerState, info: PdfInfo) {
   );
   v.stack.replaceChildren(...v.pages.map((p) => p.element));
   for (const p of v.pages) p.setRotation(v.rotation);
+  handOverlays(v);
   const Observer = v.win.IntersectionObserver;
   if (Observer) {
     v.observer = new Observer(
@@ -171,6 +174,33 @@ function buildPages(v: ViewerState, info: PdfInfo) {
   const wanted = v.wanted;
   v.wanted = null;
   if (wanted !== null) goToPage(v, wanted);
+}
+
+/** The app's own layer on each page; an error in the app's code costs its layer, not the pages */
+function handOverlays(v: ViewerState) {
+  takeOverlays(v);
+  const give = v.options.pageOverlay;
+  if (!give) return;
+  for (const p of v.pages) {
+    try {
+      const done = give(p.number, p.overlay);
+      if (typeof done === "function") v.overlays.push(() => done());
+    } catch (error) {
+      v.onError(error);
+    }
+  }
+}
+
+export function takeOverlays(v: ViewerState): void {
+  const done = v.overlays;
+  v.overlays = [];
+  for (const take of done) {
+    try {
+      take();
+    } catch (error) {
+      v.onError(error);
+    }
+  }
 }
 
 /** Instead of the pages: the reason, and a new attempt or the download */

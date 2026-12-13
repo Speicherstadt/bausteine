@@ -538,3 +538,54 @@ describe("a card without the download", () => {
     expect(q(".pdf-viewer-error button")).toBeNull();
   });
 });
+
+describe("the app's layer on each page", () => {
+  it("hands each page a layer in its sheet, so what the app puts there turns and zooms along, and takes it back at the end", async () => {
+    const cleanups: number[] = [];
+    const overlay = vi.fn((page: number, element: HTMLElement) => {
+      const label = document.createElement("button");
+      label.textContent = `Mark on ${page}`;
+      element.append(label);
+      return () => cleanups.push(page);
+    });
+    await open({ pageOverlay: overlay });
+    expect(overlay).toHaveBeenCalledTimes(3);
+    for (const page of [1, 2, 3]) {
+      const layer = q(`[data-page='${page}'] .pdf-viewer-sheet > .pdf-viewer-overlay`);
+      expect(layer?.textContent).toBe(`Mark on ${page}`);
+      // Over the text and the marks, without taking their clicks: only what the app puts there takes them
+      expect(layer?.style.pointerEvents).toBe("none");
+      expect(layer?.previousElementSibling?.classList.contains("pdf-highlight-layer")).toBe(true);
+    }
+    viewer?.destroy();
+    expect(cleanups).toEqual([1, 2, 3]);
+  });
+
+  it("hands no layer before the pages are there, and none for a document that cannot be read", async () => {
+    const overlay = vi.fn();
+    await open({ source: source({ info: async () => Promise.reject(new Error("password")) }), pageOverlay: overlay });
+    expect(overlay).not.toHaveBeenCalled();
+    expect(q(".pdf-viewer-overlay")).toBeNull();
+  });
+
+  it("keeps the layer when the image of the page fails, and the word clicks go on under it", async () => {
+    const onWordClick = vi.fn();
+    await open({ pageOverlay: (_page, element) => element.append(document.createElement("i")), onWordClick });
+    q(".pdf-viewer-image")?.dispatchEvent(new Event("error"));
+    expect(q("[data-page='1'] .pdf-viewer-overlay i")).not.toBeNull();
+    q("[data-page='2'] .pdf-text-word")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(onWordClick).toHaveBeenCalledWith(expect.objectContaining({ text: "Total" }), 2);
+  });
+});
+
+describe("narrow", () => {
+  it("lays the toolbar out for a narrow column when the app asks, also where no container query reaches", async () => {
+    await open({ narrow: true });
+    expect(q(".pdf-viewer")?.classList.contains("pdf-viewer-narrow")).toBe(true);
+  });
+
+  it("leaves it to the container query by default", async () => {
+    await open();
+    expect(q(".pdf-viewer")?.classList.contains("pdf-viewer-narrow")).toBe(false);
+  });
+});

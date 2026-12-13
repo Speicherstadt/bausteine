@@ -139,6 +139,8 @@ const viewer = createPdfViewer(element, {
   describeError: (error) => ({ message: "…", retry: false, download: true }), // when info fails; optional
   onError: (error) => log(error), // errors of text, search and print; optional
   onWordClick: (word, page) => {}, // optional
+  pageOverlay: (page, layer) => {}, // the app's own layer on each page; may return a cleanup; optional
+  narrow: true, // the toolbar for a narrow column, without the container query; optional
 });
 
 viewer.goToPage(3);
@@ -163,6 +165,16 @@ area load a new width, the others when they come near. A page whose image fails 
 When `info` fails, the viewer shows the reason from `describeError` and a new attempt, or the download where a new
 attempt cannot help; `download: false` leaves it out, for a file that is gone.
 Errors of text, search and print go to `onError`.
+
+`setMarks` draws boxes without words. For more, such as a numbered label at each found value that leads to its field
+and stands out on hover, `pageOverlay` hands the app an empty layer on each page once the pages are built: over the
+text and the marks, in the sheet that turns. What the app places in it in percent of the page turns and zooms with the
+page; in React, `createPortal` into the layer. The layer lets clicks through to the text, so elements that take clicks
+need `pointer-events: auto`. A function it returns is called when the viewer goes.
+
+The toolbar has a narrow layout for an area below 30rem (a container query; the search gets its own row). An app that
+turns the size container off (`container-type: normal` on `.pdf-viewer`) gives `narrow: true` or the class
+`pdf-viewer-narrow` on `.pdf-viewer` instead.
 
 Print takes the page images at the smallest of `imageWidths` from 1600 pixels on (about 190 dpi on A4), or the largest,
 into a box at the end of the body, opens the print dialog and removes the box again; `viewer.css` hides everything else

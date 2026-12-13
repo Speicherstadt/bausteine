@@ -44,6 +44,8 @@ export interface ViewerPage {
   setNear: (near: boolean) => void;
   setHighlights: (highlights: Highlight[]) => void;
   wordAt: (target: unknown) => Word | null;
+  /** For the app's own things on the page (`pageOverlay`): over text and marks, in the sheet, letting clicks through */
+  overlay: HTMLElement;
   /** Scrolls the first box into the middle of the view; false when none lies on the page */
   reveal: (boxes: Box[]) => boolean;
 }
@@ -74,6 +76,17 @@ function reveal(doc: Pick<Document, "createElement">, layer: HTMLElement, size: 
   spot.scrollIntoView({ block: "center", inline: "nearest" });
   spot.remove();
   return true;
+}
+
+/** Over text and marks, letting clicks through to them */
+function overlayLayer(doc: Pick<Document, "createElement">): HTMLElement {
+  const overlay = create(doc, "div", "pdf-viewer-overlay");
+  setStyles(overlay, [
+    ["position", "absolute"],
+    ["inset", "0"],
+    ["pointer-events", "none"],
+  ]);
+  return overlay;
 }
 
 export function createPage(options: PageOptions): ViewerPage {
@@ -147,7 +160,8 @@ export function createPage(options: PageOptions): ViewerPage {
     loadText();
   }
 
-  sheet.append(highlights.element);
+  const overlay = overlayLayer(doc);
+  sheet.append(highlights.element, overlay);
   layout();
   return {
     number,
@@ -170,6 +184,7 @@ export function createPage(options: PageOptions): ViewerPage {
     },
     setHighlights: highlights.set,
     wordAt: (target) => text?.wordAt(target) ?? null,
+    overlay,
     reveal: (boxes) => reveal(doc, highlights.element, size, boxes),
   };
 }

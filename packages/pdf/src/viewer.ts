@@ -12,7 +12,7 @@ import type { PageText, PdfInfo, SearchHit, SearchResult, Word } from "./types.t
 import { fitPageZoom, nextZoom, type Rotation } from "./view.ts";
 import { DEFAULT_LABELS } from "./viewer-labels.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
-import { A4, centerPage, goToPage, innerSize, load, measure, rotate, setZoom, updatePage, type ViewerState } from "./viewer-layout.ts";
+import { takeOverlays, A4, centerPage, goToPage, innerSize, load, measure, rotate, setZoom, updatePage, type ViewerState } from "./viewer-layout.ts";
 import { paintMarks, print, runSearch, show, showMatch } from "./viewer-marks.ts";
 import { createToolbar } from "./viewer-toolbar.ts";
 
@@ -54,6 +54,18 @@ export interface PdfViewerOptions {
   describeError?: (error: unknown) => { message: string; retry: boolean; download?: boolean };
   /** Errors of text, search and print, for the app's log; the view goes on */
   onError?: (error: unknown) => void;
+  /**
+   * A layer of the app's own on each page, over the text and the marks, called once per page when the pages are
+   * built. It lies in the sheet, so what the app places in it in percent of the page turns and zooms with the page,
+   * for example numbered labels at the marks. The layer lets clicks through; elements in it take them with
+   * `pointer-events: auto`. If it returns a function, the viewer calls it when it goes
+   */
+  pageOverlay?: (page: number, element: HTMLElement) => unknown;
+  /**
+   * The toolbar laid out for a narrow column, as the container query below 30rem does; for apps that turn the size
+   * container off. The class `pdf-viewer-narrow` on the `.pdf-viewer` element does the same
+   */
+  narrow?: boolean;
 }
 
 export interface PdfViewerState {
@@ -141,7 +153,7 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
   const doc = element.ownerDocument;
   const win = doc.defaultView;
   if (!win) throw new TypeError("the element must belong to a document with a window");
-  const root = create(doc, "div", "pdf-viewer");
+  const root = create(doc, "div", options.narrow ? "pdf-viewer pdf-viewer-narrow" : "pdf-viewer");
   const area = create(doc, "div", "pdf-viewer-area");
   // A scrolling area must be reachable with the keyboard (axe: scrollable-region-focusable); keys zoom in it
   area.tabIndex = 0;
@@ -167,6 +179,7 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
     printing: false,
     destroyed: false,
     observer: null,
+    overlays: [],
     paint: () => paintMarks(v),
   };
   area.setAttribute("aria-label", v.labels.pages);
@@ -190,6 +203,7 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
       if (v.destroyed) return;
       v.destroyed = true;
       v.observer?.disconnect();
+      takeOverlays(v);
       stop();
       root.remove();
     },

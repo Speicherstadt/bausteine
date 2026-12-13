@@ -50,6 +50,16 @@
   }
 }
 
+/* The same where the app asks for it (`narrow`), for a column without a size container */
+.pdf-viewer-narrow .pdf-viewer-toolbar {
+  column-gap: var(--pdf-viewer-gap);
+}
+
+.pdf-viewer-narrow .pdf-viewer-search {
+  order: 1;
+  flex-basis: 100%;
+}
+
 .pdf-viewer-group {
   display: flex;
   align-items: center;
