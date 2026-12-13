@@ -39,13 +39,20 @@ const read = async (file: string): Promise<Key | undefined> => {
   const parsed = parseKey(content.trim());
   if (!parsed.ok) throw new Error(`${file}: not a key (expected 32 bytes as base64); the file is left untouched`);
   // Windows has no such modes; there the folder's permissions decide
-  if (process.platform !== "win32" && ((await stat(file)).mode & 0o077) !== 0) await chmod(file, OWNER_ONLY);
+  if (process.platform !== "win32" && ((await stat(file)).mode & 0o077) !== 0) {
+    // Only a read-only file system (EROFS), as with a mounted secret, is accepted: nothing can be changed there, and the
+    // mode is the operator's choice. Any other failure (EPERM, EACCES) stops the start instead of leaving the key open.
+    await chmod(file, OWNER_ONLY).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EROFS") throw error;
+    });
+  }
   return parsed.key;
 };
 
 /**
  * The key in `file`. A missing file is created with a random key, missing folders with mode 0700; an existing file is
- * read, tightened to mode 0600 if others could read it, and refused if it does not hold a key.
+ * read, tightened to mode 0600 if others could read it (left as it is on a read-only file system), and refused if it
+ * does not hold a key.
  */
 export const loadKeyFile = async (file: string): Promise<Key> => {
   const existing = await read(file);
