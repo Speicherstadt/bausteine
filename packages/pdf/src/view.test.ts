@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
+  clampPage,
+  clampZoom,
   currentPage,
   displayAspectRatio,
+  fitPageZoom,
   imageDisplayWidth,
   isSideways,
+  MAX_ZOOM,
+  MIN_ZOOM,
   nextZoom,
   offeredWidth,
   rotateClockwise,
   scrollAnchor,
   scrollToAnchor,
+  scrollTopForPage,
 } from "./view.ts";
 
 const A4 = { width: 595, height: 842 };
@@ -123,7 +129,7 @@ describe("scrollAnchor and scrollToAnchor", () => {
 
   it("keeps the middle of the view in place when the content doubles", () => {
     const anchor = scrollAnchor(box);
-    expect(anchor).toEqual({ x: 0.5, y: 2000 / 6000 });
+    expect(anchor).toEqual({ x: 0.5, y: 2000 / 6000, atX: 400, atY: 500 });
     // Twice the zoom: the middle at 2000 px is now at 4000 px, so the view starts 500 px above it
     expect(scrollToAnchor(anchor, { scrollWidth: 1600, scrollHeight: 12_000, clientWidth: 800, clientHeight: 1000 })).toEqual({
       scrollLeft: 400,
@@ -146,6 +152,75 @@ describe("scrollAnchor and scrollToAnchor", () => {
   });
 
   it("does not divide by zero in an empty area", () => {
-    expect(scrollAnchor({ ...box, scrollWidth: 0, scrollHeight: 0 })).toEqual({ x: 0, y: 0 });
+    expect(scrollAnchor({ ...box, scrollWidth: 0, scrollHeight: 0 })).toEqual({ x: 0, y: 0, atX: 400, atY: 500 });
+  });
+});
+
+describe("zooming around a point", () => {
+  it("keeps the point under the pointer in place, also at the top", () => {
+    // Pointer 100 px right and 200 px down in a view at its top; content 800 × 4000, zoom doubles it
+    const box = { scrollLeft: 0, scrollTop: 0, scrollWidth: 800, scrollHeight: 4000, clientWidth: 800, clientHeight: 1000 };
+    const anchor = scrollAnchor(box, { x: 100, y: 200 });
+    expect(anchor).toEqual({ x: 100 / 800, y: 200 / 4000, atX: 100, atY: 200 });
+    // The point was 100 px from the left of the content, now 200: scroll by 100 so it stays under the pointer
+    expect(scrollToAnchor(anchor, { scrollWidth: 1600, scrollHeight: 8000, clientWidth: 800, clientHeight: 1000 })).toEqual({
+      scrollLeft: 100,
+      scrollTop: 200,
+    });
+  });
+});
+
+describe("fitPageZoom", () => {
+  it("shrinks an upright A4 page until it fits the height of a wide area", () => {
+    // 800 px wide: A4 stands 800 × 842 / 595 = 1132 px high; the area is 566 high, half of it
+    expect(fitPageZoom({ width: 800, height: 566 }, A4, 0)).toBeCloseTo(0.5, 2);
+  });
+
+  it("stays at the width when the page fits already", () => {
+    expect(fitPageZoom({ width: 400, height: 1000 }, A4, 0)).toBe(1);
+    expect(fitPageZoom({ width: 800, height: 600 }, A4, 90)).toBe(1);
+  });
+
+  it("does not go below the smallest step, and is 1 for an area without size", () => {
+    expect(fitPageZoom({ width: 800, height: 100 }, A4, 0)).toBe(MIN_ZOOM);
+    expect(fitPageZoom({ width: 0, height: 0 }, A4, 0)).toBe(1);
+    expect(fitPageZoom({ width: 800, height: 600 }, { width: 595, height: 0 }, 0)).toBe(1);
+  });
+});
+
+describe("clampZoom and clampPage", () => {
+  it("keeps a zoom within the steps and turns what is not a number into 1", () => {
+    expect([clampZoom(0.1), clampZoom(9), clampZoom(1.3), clampZoom(Number.NaN), clampZoom(Number.POSITIVE_INFINITY)]).toEqual([MIN_ZOOM, MAX_ZOOM, 1.3, 1, 1]);
+  });
+
+  it("keeps a page number within the document", () => {
+    expect([clampPage(0, 5), clampPage(9, 5), clampPage(2.6, 5), clampPage(Number.NaN, 5), clampPage(3, 0)]).toEqual([1, 5, 3, 1, 1]);
+  });
+});
+
+describe("scrollTopForPage", () => {
+  const tops = [12, 1040, 2068];
+
+  it("scrolls to the top of the page, with room above it", () => {
+    expect(scrollTopForPage(tops, 2)).toBe(1040);
+    expect(scrollTopForPage(tops, 2, 12)).toBe(1028);
+  });
+
+  it("goes to the last page for a number beyond the end and never above 0", () => {
+    expect(scrollTopForPage(tops, 99)).toBe(2068);
+    expect(scrollTopForPage(tops, 1, 50)).toBe(0);
+    expect(scrollTopForPage([], 3)).toBe(0);
+  });
+});
+
+describe("currentPage at the ends", () => {
+  // Four pages of 300 px with 28 px between them in a view of 1000 px: the last top never reaches the middle
+  const tops = [0, 328, 656, 984];
+
+  it("is the first page at the top and the last at the bottom", () => {
+    expect(currentPage(tops, 0, 1000, 1284)).toBe(1);
+    expect(currentPage(tops, 284, 1000, 1284)).toBe(4);
+    // Without the height of the content, as before: the page whose top passed the middle
+    expect(currentPage(tops, 284, 1000)).toBe(3);
   });
 });
