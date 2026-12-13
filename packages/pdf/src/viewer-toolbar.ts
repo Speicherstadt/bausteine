@@ -211,7 +211,8 @@ export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerL
   const element = create(doc, "div", "pdf-viewer-toolbar");
   element.setAttribute("role", "group");
   element.setAttribute("aria-label", labels.toolbar);
-  const parts: { element: HTMLElement; update: (state: ToolbarState) => void }[] = [pageControls(doc, labels, actions), zoomControls(doc, labels, actions)];
+  const paging = pageControls(doc, labels, actions);
+  const parts: { element: HTMLElement; update: (state: ToolbarState) => void }[] = [paging, zoomControls(doc, labels, actions)];
   if (actions.search) parts.push(searchControls(doc, labels, actions, actions.search));
   const files = fileControls(doc, labels, actions, doc.baseURI);
   if (files.element.childElementCount > 0) parts.push(files);
@@ -219,11 +220,12 @@ export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerL
   return {
     element,
     update: (state) => {
-      // Without pages (loading, or the card instead of them) only the download has something to do
+      // Without pages (loading, or the card instead of them) only the download has something to do; with one page, paging nothing
       for (const part of parts) {
         part.update(state);
         if (part !== files) part.element.hidden = state.pages === 0;
       }
+      if (state.pages === 1) paging.element.hidden = true;
     },
   };
 }

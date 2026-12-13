@@ -589,3 +589,18 @@ describe("narrow", () => {
     expect(q(".pdf-viewer")?.classList.contains("pdf-viewer-narrow")).toBe(false);
   });
 });
+
+describe("a document of one page", () => {
+  it("leaves out the paging, which has nothing to do, and keeps zoom, rotation and the rest", async () => {
+    await open({ source: source({ info: async () => ({ pages: 1, sizes: [{ width: 600, height: 800 }] }) }) });
+    const shown = (label: string) => {
+      const element = button(label) ?? q(`[aria-label^="${label}"]`);
+      return Boolean(element) && !element?.closest("[hidden]");
+    };
+    expect(shown("Page")).toBe(false);
+    expect(shown("Next page")).toBe(false);
+    expect(shown("Zoom in")).toBe(true);
+    expect(shown("Rotate")).toBe(true);
+    expect(shown("Search in document")).toBe(true);
+  });
+});
