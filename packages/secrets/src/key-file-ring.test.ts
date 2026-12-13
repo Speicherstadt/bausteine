@@ -71,9 +71,9 @@ describe("Key file with several keys", () => {
   it("empty lines and blanks around a key are skipped, with line ends of Windows too", async () => {
     await writeFile(file, `\n  ${NEW_BASE64}\t \r\n\r\n \n${KEY_BASE64}`, { mode: 0o600 });
     expect(await idsOf()).toEqual([NEW_ID, OLD_ID]);
-    // base64url on one line, standard base64 on the next
-    await writeFile(file, `${Buffer.alloc(32, 0xfb).toString("base64url")}\r\n${KEY_BASE64}\r\n`);
-    expect(await idsOf()).toEqual([NEW_ID, OLD_ID]);
+    // base64url on one line, standard base64 on the next; the ring keeps the order of the lines
+    await writeFile(file, `${Buffer.alloc(32, 0xfb).toString("base64url")}\r\n${TWINS[0]}\r\n${KEY_BASE64}\r\n`);
+    expect(await idsOf()).toEqual([NEW_ID, "6ac3909c", OLD_ID]);
   });
 
   it("Angriff: a damaged line is not dropped without a word, which would leave an old key missing", async () => {
