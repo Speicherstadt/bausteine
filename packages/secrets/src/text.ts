@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { type Key, keyBytes, keysWithId } from "./key.ts";
-import { isPurpose, requirePurpose } from "./purpose.ts";
+import { requirePurpose } from "./purpose.ts";
+import { isWellFormedText } from "./utf8.ts";
 
 /*
  * Encrypted text for database columns: AES-256-GCM, stored as "v1.<key id>." + base64url(nonce ‖ tag ‖ ciphertext).
@@ -22,6 +23,9 @@ const additionalData = (purpose: string, id: string) => Buffer.from(`${purpose}\
 
 export const encryptText = (key: Key, purpose: string, plaintext: string): string => {
   requirePurpose("encryptText", purpose);
+  // As UTF-8 an unpaired surrogate is U+FFFD, and bytes passed for text are read as UTF-8 later: decryptText would
+  // return another text than the one stored here, without an error. The message must not quote the text.
+  if (!isWellFormedText(plaintext)) throw new Error("encryptText needs a plain text: text that has no unpaired surrogate");
   const nonce = randomBytes(NONCE_LENGTH);
   const cipher = createCipheriv("aes-256-gcm", keyBytes(key), nonce);
   cipher.setAAD(additionalData(purpose, key.id));
@@ -65,7 +69,7 @@ export const decryptText = (keys: readonly Key[], purpose: string, value: string
   // encryptText writes is the value, so a stored value cannot be changed without notice.
   if (raw.toString("base64url") !== parsed.payload) return { ok: false, reason: "invalid" };
   // Nothing was written under a purpose that is no text or does not keep its bytes (purpose.ts)
-  if (!isPurpose(purpose)) return { ok: false, reason: "invalid" };
+  if (!isWellFormedText(purpose)) return { ok: false, reason: "invalid" };
   for (const key of candidates) {
     const plaintext = open(key, purpose, raw);
     if (plaintext !== undefined) return { ok: true, value: plaintext };

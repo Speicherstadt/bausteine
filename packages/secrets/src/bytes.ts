@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { type Key, keyBytes, keysWithId } from "./key.ts";
-import { isPurpose, requirePurpose } from "./purpose.ts";
+import { requirePurpose } from "./purpose.ts";
+import { isWellFormedText } from "./utf8.ts";
 
 /*
  * Encrypted bytes for files and objects. Layout, all lengths in bytes:
@@ -79,7 +80,7 @@ export const decryptBytes = (keys: readonly Key[], purpose: string, sealed: Uint
   const candidates = keysWithId(keys, id);
   if (candidates.length === 0) return { ok: false, reason: "unknown_key" };
   // Nothing was written under a purpose that is no text or does not keep its bytes (purpose.ts)
-  if (!isPurpose(purpose)) return { ok: false, reason: "invalid" };
+  if (!isWellFormedText(purpose)) return { ok: false, reason: "invalid" };
   const buffer = Buffer.from(sealed.buffer, sealed.byteOffset, sealed.byteLength);
   for (const key of candidates) {
     const plaintext = open(key, purpose, buffer);

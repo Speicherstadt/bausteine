@@ -34,6 +34,8 @@ if (!opened.ok) throw new Error(`token: ${opened.reason}`);
 
 The purpose names the place of the value, for example table, column and row. It is authenticated together with the key id: a value copied to another row, or one whose key id was rewritten, does not decrypt. An empty purpose is refused when encrypting, and so is one with an unpaired surrogate (as UTF-8 it would be the bytes of another purpose); the same holds for bytes and subkeys.
 
+`encryptText` also refuses a plain text with an unpaired surrogate, as `"🔑".slice(0, 1)` leaves one: as UTF-8 it would be stored as U+FFFD and come back as another text.
+
 Decrypting returns a result, it does not throw:
 
 | `reason` | Meaning |
