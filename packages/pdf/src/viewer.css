@@ -37,29 +37,6 @@
   gap: var(--pdf-viewer-gap) calc(var(--pdf-viewer-gap) * 2);
 }
 
-/* Narrow: the groups closer together, so zoom and the file buttons share a row */
-@container (max-width: 30rem) {
-  .pdf-viewer-toolbar {
-    column-gap: var(--pdf-viewer-gap);
-  }
-
-  /* The search last, in a row of its own: the field keeps room for its text */
-  .pdf-viewer-search {
-    order: 1;
-    flex-basis: 100%;
-  }
-}
-
-/* The same where the app asks for it (`narrow`), for a column without a size container */
-.pdf-viewer-narrow .pdf-viewer-toolbar {
-  column-gap: var(--pdf-viewer-gap);
-}
-
-.pdf-viewer-narrow .pdf-viewer-search {
-  order: 1;
-  flex-basis: 100%;
-}
-
 .pdf-viewer-group {
   display: flex;
   align-items: center;
@@ -135,6 +112,30 @@
 .pdf-viewer-search {
   flex: 1 1 16rem;
   min-width: 0;
+}
+
+/* Narrow: the groups closer together, so zoom and the file buttons share a row. After the rule above, so the search
+   really gets a row of its own */
+@container (max-width: 30rem) {
+  .pdf-viewer-toolbar {
+    column-gap: var(--pdf-viewer-gap);
+  }
+
+  /* The search last, in a row of its own: the field keeps room for its text */
+  .pdf-viewer-search {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+/* The same where the app asks for it (`narrow`), for a column without a size container */
+.pdf-viewer-narrow .pdf-viewer-toolbar {
+  column-gap: var(--pdf-viewer-gap);
+}
+
+.pdf-viewer-narrow .pdf-viewer-search {
+  order: 1;
+  flex-basis: 100%;
 }
 
 .pdf-viewer-search > svg {

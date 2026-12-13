@@ -203,9 +203,13 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
       if (v.destroyed) return;
       v.destroyed = true;
       v.observer?.disconnect();
-      takeOverlays(v);
-      stop();
-      root.remove();
+      // Also when the app's onError throws on an error of its own cleanup: the viewer goes all the same
+      try {
+        takeOverlays(v);
+      } finally {
+        stop();
+        root.remove();
+      }
     },
   };
 }

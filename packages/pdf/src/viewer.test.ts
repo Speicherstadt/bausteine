@@ -555,6 +555,7 @@ describe("the app's layer on each page", () => {
       expect(layer?.textContent).toBe(`Mark on ${page}`);
       // Over the text and the marks, without taking their clicks: only what the app puts there takes them
       expect(layer?.style.pointerEvents).toBe("none");
+      expect(layer?.style.userSelect).toBe("none");
       expect(layer?.previousElementSibling?.classList.contains("pdf-highlight-layer")).toBe(true);
     }
     viewer?.destroy();
@@ -602,6 +603,21 @@ describe("the app's layer on each page", () => {
     expect(q("[data-page='1'] .pdf-viewer-overlay i")).not.toBeNull();
     q("[data-page='2'] .pdf-text-word")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(onWordClick).toHaveBeenCalledWith(expect.objectContaining({ text: "Total" }), 2);
+  });
+});
+
+describe("going", () => {
+  it("goes all the same when the app's onError throws on an error of its own cleanup", async () => {
+    await open({
+      pageOverlay: () => () => {
+        throw new Error("cleanup");
+      },
+      onError: (error) => {
+        throw error;
+      },
+    });
+    expect(() => viewer?.destroy()).toThrow("cleanup");
+    expect(q(".pdf-viewer")).toBeNull();
   });
 });
 

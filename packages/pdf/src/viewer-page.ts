@@ -85,6 +85,8 @@ function overlayLayer(doc: Pick<Document, "createElement">): HTMLElement {
     ["position", "absolute"],
     ["inset", "0"],
     ["pointer-events", "none"],
+    // Labels in it are not text of the page: a selection over several pages leaves them out
+    ["user-select", "none"],
   ]);
   return overlay;
 }

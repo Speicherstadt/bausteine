@@ -154,7 +154,7 @@ Plain DOM without a framework, so React and Solid apps mount it alike. The eleme
 inside it. The toolbar has the page as a field to type into (Enter jumps), previous and next page, zoom out, the zoom
 in percent (a click fits the width), zoom in, fit page, rotate, the search with the number of matches and previous and
 next match (Enter again goes on, Shift+Enter back), download and print. While there are no pages (loading, or the
-card with the reason instead of them) it shows only the download. The zoom gestures (below) zoom the pages
+card with the reason instead of them) it shows only the download; for a single page it leaves out the paging. The zoom gestures (below) zoom the pages
 instead of the whole page.
 
 Every page stands as a box of its size from the start, so the scroll bar and paging are right at once; image and text
