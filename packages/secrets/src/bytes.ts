@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { isUint8Array } from "node:util/types";
 import { type Key, keyBytes, keysWithId } from "./key.ts";
 import { requirePurpose } from "./purpose.ts";
 import { isWellFormedText } from "./utf8.ts";
@@ -39,6 +40,9 @@ const additionalData = (prefix: Uint8Array, purpose: string) => Buffer.concat([p
 
 export const encryptBytes = (key: Key, purpose: string, plaintext: Uint8Array): Uint8Array<ArrayBuffer> => {
   requirePurpose("encryptBytes", purpose);
+  // The cipher takes text too and encrypts its UTF-8, with U+FFFD for every unpaired surrogate (utf8.ts): the bytes
+  // that come back would not be the text that went in. Text goes through encryptText.
+  if (!isUint8Array(plaintext)) throw new Error("encryptBytes needs the plain bytes as a Uint8Array");
   const salt = randomBytes(SALT_LENGTH);
   const nonce = randomBytes(NONCE_LENGTH);
   const cipher = createCipheriv("aes-256-gcm", valueKey(key, salt), nonce);

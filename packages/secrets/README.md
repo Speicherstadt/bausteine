@@ -60,7 +60,7 @@ Every value is encrypted with its own key, derived from the master key and a ran
 
 Format, lengths in bytes: `"SSEC"` (4) | version `0x01` (1) | key id (4, the 8 hex digits as bytes) | salt (32) | nonce (12) | tag (16) | ciphertext. Additional data: the first 41 bytes followed by the purpose in UTF-8. The results are the same three reasons as for text.
 
-A value is encrypted and decrypted in one piece, in memory; there is no streaming.
+A value is encrypted and decrypted in one piece, in memory; there is no streaming. `encryptBytes` takes a `Uint8Array` (a `Buffer` is one) and refuses anything else: of a string the cipher would encrypt the UTF-8, with U+FFFD for an unpaired surrogate.
 
 ## Subkeys
 
