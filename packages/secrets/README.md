@@ -76,7 +76,7 @@ import { deriveKey } from "@speicherstadt/secrets/derive";
 const nameKey = deriveKey(key, "object-names"); // 32 bytes, e.g. for HMAC-SHA256 over object names
 ```
 
-A third argument sets the length, 16 to 64 bytes: `deriveKey(key, "cache", 16)`. The same key, purpose and length always give the same subkey. Another length gives an unrelated subkey, not the start of the longer one. A subkey changes when the master key is rotated: what was named or signed with it has to be redone. A large store, such as a bucket, therefore gets a random key of its own, kept encrypted with `encryptText`, and derives from that one: rotating the master key then re-encrypts this one value only.
+A third argument sets the length, 16 to 64 bytes: `deriveKey(key, "cache", 16)`. The same key, purpose and length always give the same subkey. Another length gives an unrelated subkey, not the start of the longer one. A subkey changes when the master key is rotated: what was named or signed with it has to be redone. A large store, such as a bucket, therefore gets a random key of its own, kept encrypted with `encryptText`, and derives from that one: rotating the master key then re-encrypts this one value only. It does not replace that key: once the master key and the stored value are both known, so is the store's key, and the store has to be encrypted again under a new one.
 
 HKDF-SHA256 (RFC 5869) with an empty salt. `info` is three parts without separators:
 
