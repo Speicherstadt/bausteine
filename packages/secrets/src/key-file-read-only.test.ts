@@ -48,8 +48,6 @@ const asUser = async <T>(uid: number | undefined, run: () => Promise<T>): Promis
   process.setegid?.(uid);
   process.seteuid?.(uid);
   try {
-    // A switch that did not take would let the test pass with the rights of root
-    expect(process.geteuid?.()).toBe(uid);
     return await run();
   } finally {
     process.seteuid?.(0);
@@ -94,6 +92,14 @@ describe("Key file that cannot be closed", () => {
       await openKeyFile(file);
       const readOnly = spawnSync("mount", ["-o", "remount,ro", mount], { encoding: "utf8" });
       expect(readOnly).toMatchObject({ status: 0, stderr: "" });
+      // A switch that did not take would let the test pass with the rights of root
+      expect(await asUser(uid, async () => process.geteuid?.())).toBe(uid ?? 0);
+      // Where a folder above keeps the other user out, the file cannot be read at all and the test would show nothing
+      const reachable = await asUser(uid, () => stat(file)).then(
+        () => true,
+        () => false,
+      );
+      skip(!reachable, "the other user cannot reach the temporary folder");
       expect((await asUser(uid, () => loadKeyFile(file))).id).toBe("630dcd29");
       // Still open: on a mount that could be written, root would have closed it and the other user would have failed
       expect(await modeOf(file)).toBe("444");
