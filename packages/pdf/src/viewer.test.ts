@@ -432,6 +432,20 @@ describe("errors", () => {
     expect(q<HTMLAnchorElement>(".pdf-viewer-error a")?.textContent).toBe("Download the file");
   });
 
+  it("keeps only the download in the toolbar while there are no pages, and brings the rest back with them", async () => {
+    const info = vi.fn().mockRejectedValueOnce(new Error("503")).mockResolvedValueOnce(INFO);
+    await open({ source: source({ info }), download: { url: "/files/7" }, print: true });
+    const shown = () =>
+      [...host.querySelectorAll<HTMLElement>(".pdf-viewer-toolbar button, .pdf-viewer-toolbar a, .pdf-viewer-toolbar input")]
+        .filter((e) => !e.closest("[hidden]"))
+        .map((e) => e.getAttribute("aria-label"));
+    expect(shown()).toEqual(["Download"]);
+    q<HTMLButtonElement>(".pdf-viewer-error button")?.click();
+    await settle();
+    expect(shown()).toContain("Page");
+    expect(shown()).toContain("Print");
+  });
+
   it("Angriff: a reason with markup stays text", async () => {
     await open({
       source: source({ info: async () => Promise.reject(new Error("x")) }),

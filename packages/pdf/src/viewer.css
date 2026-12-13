@@ -57,6 +57,10 @@
   margin: 0;
 }
 
+.pdf-viewer-toolbar [hidden] {
+  display: none;
+}
+
 .pdf-viewer-button {
   display: inline-flex;
   align-items: center;

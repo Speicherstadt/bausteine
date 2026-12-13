@@ -199,7 +199,10 @@ function fileControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
   const print = actions.print ? button(doc, labels.print, "print", actions.print) : null;
   if (print) element.append(print);
   const update = (state: ToolbarState) => {
-    if (print) disable(print, state.printing);
+    if (print) {
+      disable(print, state.printing);
+      print.hidden = state.pages === 0;
+    }
   };
   return { element, update };
 }
@@ -216,7 +219,11 @@ export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerL
   return {
     element,
     update: (state) => {
-      for (const part of parts) part.update(state);
+      // Without pages (loading, or the card instead of them) only the download has something to do
+      for (const part of parts) {
+        part.update(state);
+        if (part !== files) part.element.hidden = state.pages === 0;
+      }
     },
   };
 }
