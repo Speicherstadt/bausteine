@@ -105,6 +105,8 @@ describe("Key file with several keys", () => {
 
   it("a key that stands twice is refused: most likely a rotation that put the old key on top again", async () => {
     expect(await refusal(`${KEY_BASE64}\n${NEW_BASE64}\n\n${KEY_BASE64}\n`)).toBe("<file>: line 4 repeats the key of line 1; the file is left untouched");
+    // Both numbers are the ones an editor shows, the empty lines above the first key counted too
+    expect(await refusal(`\n\n${KEY_BASE64}\n\n${NEW_BASE64}\n${KEY_BASE64}\n`)).toBe("<file>: line 6 repeats the key of line 3; the file is left untouched");
     // The same key in its other spelling
     expect(await refusal(`${NEW_BASE64}\n${Buffer.alloc(32, 0xfb).toString("base64url")}\n`)).toBe(
       "<file>: line 2 repeats the key of line 1; the file is left untouched",

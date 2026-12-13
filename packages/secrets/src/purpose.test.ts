@@ -80,6 +80,12 @@ describe("Purpose from parts", () => {
     expect(() => untyped(["accounts", "token", 42])).toThrow("purposeOf needs");
   });
 
+  it("the refusal names the part that is none, counted from 1", () => {
+    expect(() => purposeOf("")).toThrow("part 1 is neither");
+    expect(() => purposeOf("accounts", "", 42)).toThrow("part 2 is neither");
+    expect(() => purposeOf("accounts", "token", 0.5)).toThrow("part 3 is neither");
+  });
+
   it("refuses to make a purpose out of nothing", () => {
     expect(() => purposeOf()).toThrow("purposeOf needs at least one part");
   });
