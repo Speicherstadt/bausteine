@@ -16,6 +16,7 @@ import { type Key, parseKey } from "./key.ts";
 type KeyRing = readonly [Key, ...Key[]];
 
 const OWNER_ONLY = 0o600;
+const GROUP_OR_OTHERS_WRITE = 0o022;
 /** For the folders made here: whoever may write to the folder can delete or replace the key file, whatever its mode */
 const FOLDER_OWNER_ONLY = 0o700;
 /** How long a start waits for another start that has created the file and not yet written the key into it */
@@ -66,11 +67,19 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
   if (content === undefined) return undefined;
   const keys = keysOf(file, content);
   // Windows has no such modes; there the folder's permissions decide
-  if (process.platform !== "win32" && ((await stat(file)).mode & 0o077) !== 0) {
-    // Only a read-only file system (EROFS), as with a mounted secret, is accepted: nothing can be changed there, and the
-    // mode is the operator's choice. Any other failure (EPERM, EACCES) stops the start instead of leaving the key open.
+  const mode = process.platform === "win32" ? 0 : (await stat(file)).mode;
+  if ((mode & 0o077) !== 0) {
+    // Only a read-only file system (EROFS), as with a mounted secret, is accepted: who may read the file is then the
+    // operator's choice. Any other failure (EPERM, EACCES) stops the start instead of leaving the key open.
     await chmod(file, OWNER_ONLY).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "EROFS") throw error;
+      // Read-only holds for this mount only: where the same volume is mounted writable, whoever may write to the file
+      // puts a key of their own into it. The message names the file, never what it says.
+      if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
+        throw new Error(
+          `${file}: the key file can be written by its group or by others, and on a read-only file system it cannot be closed; take the write permission away (chmod go-w) where the file can be changed`,
+        );
+      }
     });
   }
   return keys;
@@ -78,8 +87,9 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
 
 /**
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
- * 0700; an existing file is read, tightened to mode 0600 if its group or others have any right to it (left as it is on
- * a read-only file system), and refused if a line of it is not a key or it holds no key.
+ * 0700; an existing file is read, tightened to mode 0600 if its group or others have any right to it, and refused if a
+ * line of it is not a key or it holds no key. On a read-only file system it is left as it is, and refused if its group
+ * or others may write to it.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);
