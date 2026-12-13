@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest";
 import { deriveKey } from "./derive.ts";
 import { hkdfByHand, testKey } from "./test-helpers.ts";
 
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+
+/** `info` as the README gives it: the label, the length of the subkey as 2 bytes big-endian, the purpose as UTF-8 */
+const info = (purpose: string, length: number) =>
+  Buffer.concat([Buffer.from("speicherstadt/secrets/v1/subkey\n", "utf8"), Buffer.from([length >> 8, length & 0xff]), Buffer.from(purpose, "utf8")]);
+
 describe("HKDF", () => {
   it("the hand-written HKDF of the tests gives the test vector of RFC 5869, A.1", () => {
     const ikm = Buffer.alloc(22, 0x0b);
@@ -13,16 +19,44 @@ describe("HKDF", () => {
     expect(Buffer.from(hkdfSync("sha256", ikm, salt, info, 42)).toString("hex")).toBe(okm);
   });
 
-  it("derives a subkey per purpose, as written out from the RFC", () => {
+  it("derives a subkey per purpose and length, as written out from the RFC", () => {
     const key = testKey();
-    const expected = hkdfByHand(key.bytes, new Uint8Array(0), Buffer.from("speicherstadt/secrets/v1/subkey\nobject-names"), 32);
-    expect(Buffer.from(deriveKey(key, "object-names")).equals(expected)).toBe(true);
-    expect(deriveKey(key, "object-names")).toHaveLength(32);
-    expect(deriveKey(key, "object-names", 64)).toHaveLength(64);
-    expect(deriveKey(key, "object-names", 16)).toHaveLength(16);
     // The purpose goes into `info` as UTF-8
-    const umlauts = hkdfByHand(key.bytes, new Uint8Array(0), Buffer.from("speicherstadt/secrets/v1/subkey\nnamen/Müller €", "utf8"), 32);
-    expect(Buffer.from(deriveKey(key, "namen/Müller €")).equals(umlauts)).toBe(true);
+    for (const purpose of ["object-names", "namen/Müller €"]) {
+      for (const length of [16, 32, 64]) {
+        const expected = hkdfByHand(key.bytes, new Uint8Array(0), info(purpose, length), length);
+        expect(hex(deriveKey(key, purpose, length))).toBe(expected.toString("hex"));
+        expect(deriveKey(key, purpose, length)).toHaveLength(length);
+      }
+    }
+    // Without a length the subkey has 32 bytes
+    expect(hex(deriveKey(key, "object-names"))).toBe(hex(deriveKey(key, "object-names", 32)));
+  });
+
+  it("gives the subkeys worked out outside this package, with HMAC alone", () => {
+    // Python's hmac, the 32 bytes also with `openssl dgst -mac HMAC`: PRK = HMAC(32 zero bytes, key), then
+    // HMAC(PRK, info ‖ 0x01), for 64 bytes followed by HMAC(PRK, the first block ‖ info ‖ 0x02). The info for 32 bytes:
+    // 737065696368657273746164742f736563726574732f76312f7375626b65790a 0020 6f626a6563742d6e616d6573
+    const key = testKey();
+    expect(hex(deriveKey(key, "object-names", 16))).toBe("0b72a0aacbcd1778ef54f2e6abdbbc7a");
+    expect(hex(deriveKey(key, "object-names"))).toBe("e503b46842f07a4386ea262cba7bbbf6a877d6290b8472a44e72b914b77932f7");
+    expect(hex(deriveKey(key, "object-names", 64))).toBe(
+      "2324db4033211da860fd9e5ff256377087be990e513171d0d4f7d209f5e7d226a2238bd798987b99f4258a296e93aea5dfaa2050e0669743a716f1f05b2bd7ae",
+    );
+  });
+
+  it("Angriff: a shorter subkey is not the start of a longer one for the same purpose", () => {
+    // HKDF-Expand cuts one stream to the length asked for (RFC 5869, 2.3): without the length in `info`, whoever holds
+    // the 16 bytes of an AES-128 key would hold the first half of the 32 bytes another part of the app signs with
+    const key = testKey();
+    for (const [shorter, longer] of [
+      [16, 32],
+      [16, 64],
+      [32, 64],
+    ] as const) {
+      const start = deriveKey(key, "object-names", longer).subarray(0, shorter);
+      expect(hex(start)).not.toBe(hex(deriveKey(key, "object-names", shorter)));
+    }
   });
 
   it("a subkey goes to Web Crypto as it is", async () => {
