@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,11 +36,23 @@ afterEach(async () => {
 
 const modeOf = async (path: string) => ((await stat(path)).mode & 0o777).toString(8);
 
-/** A key file that everyone can read, as a mounted secret has it */
-const openKeyFile = async (file: string) => {
+/** A key file that is not closed; everyone can read it unless `mode` (octal) says otherwise, as a mounted secret has it */
+const openKeyFile = async (file: string, mode = "444") => {
   await writeFile(file, `${KEY_BASE64}\n`);
-  await chmod(file, 0o444);
+  await chmod(file, Number.parseInt(mode, 8));
 };
+
+/** One start of the app: the ids of its keys, or why the start was refused */
+const start = (file: string): Promise<string> =>
+  loadKeyFile(file).then(
+    (keys) => keys.map((key) => key.id).join(),
+    (error: Error) => `refused: ${error.message.replace(file, "<file>")}`,
+  );
+
+const REFUSED_AS_WRITABLE =
+  "refused: <file>: the key file can be written by its group or by others, and on a read-only file system it cannot be closed; take the write permission away (chmod go-w) where the file can be changed";
+/** The key another user puts in the place of the app's; its id is 456a0498 */
+const OTHER_KEY_BASE64 = Buffer.alloc(32, 0xfb).toString("base64");
 
 /** Runs as another user of the machine, with the rights of root taken away for that time */
 const asUser = async <T>(uid: number | undefined, run: () => Promise<T>): Promise<T> => {
@@ -75,13 +87,26 @@ const switchRefusal = (uid: number): string | undefined => {
 };
 
 describe("Key file that cannot be closed", () => {
-  it.skipIf(!posix)("a key file on a read-only file system is read as it is", async () => {
+  // Readable for the group or for everyone is how Kubernetes and Docker mount a secret
+  it.skipIf(!posix).each(["444", "440", "644", "640"])("a key file on a read-only file system (mode %s) is read as it is", async (mode) => {
     const file = join(dir, "secret.key");
-    await openKeyFile(file);
+    await openKeyFile(file, mode);
     chmodFailsWith = "EROFS";
-    expect((await loadKeyFile(file)).map((key) => key.id)).toEqual(["630dcd29"]);
-    expect(await modeOf(file)).toBe("444");
+    expect(await start(file)).toBe("630dcd29");
+    expect(await modeOf(file)).toBe(mode);
   });
+
+  it.skipIf(!posix).each(["666", "662", "664", "620", "602"])(
+    "Angriff: a key file its group or others may write (mode %s) is rewritten through another mount of the volume, so a read-only file system does not excuse it",
+    async (mode) => {
+      // Read-only is one mount's view: where the same volume is mounted writable, whoever may write the file replaces the key
+      const file = join(dir, "secret.key");
+      await openKeyFile(file, mode);
+      chmodFailsWith = "EROFS";
+      expect(await start(file)).toBe(REFUSED_AS_WRITABLE);
+      expect(await modeOf(file)).toBe(mode);
+    },
+  );
 
   it.skipIf(!posix).each(["EPERM", "EACCES"])(
     "Angriff: other users keep reading a key file that could be closed but is not (%s), so the start fails",
@@ -125,6 +150,44 @@ describe("Key file that cannot be closed", () => {
       expect(await modeOf(file)).toBe("444");
     } finally {
       spawnSync("umount", [mount]);
+    }
+  });
+
+  // The real thing again: one folder mounted twice, writable where it lives and read-only where the app sees it, as
+  // `-v volume:/data:ro` gives one container a volume that the host or another container can write
+  it.runIf(asRoot)("Angriff: another user rewrites a key file that others may write, through a mount of the volume that is not read-only", async ({ skip }) => {
+    const refusal = switchRefusal(OTHER_USER);
+    skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
+    await chmod(dir, 0o755);
+    const [volume, view] = [join(dir, "volume"), join(dir, "view")];
+    await mkdir(volume);
+    await mkdir(view);
+    // The app's own key file, left open for everyone: a slip of the operator, a umask of 0
+    await openKeyFile(join(volume, "secret.key"), "666");
+    skip(spawnSync("mount", ["--bind", volume, view]).status !== 0, "cannot mount a folder a second time here");
+    try {
+      const readOnly = spawnSync("mount", ["-o", "remount,ro,bind", view], { encoding: "utf8" });
+      expect(readOnly).toMatchObject({ status: 0, stderr: "" });
+      // A switch that did not take would let root write the file, which shows nothing
+      expect(await asUser(OTHER_USER, async () => process.geteuid?.())).toBe(OTHER_USER);
+      const reachable = await asUser(OTHER_USER, () => stat(join(volume, "secret.key"))).then(
+        () => true,
+        () => false,
+      );
+      skip(!reachable, "the other user cannot reach the temporary folder");
+
+      const first = await start(join(view, "secret.key"));
+      // The app cannot change the file, the other user can: not through the app's mount, but through the folder itself
+      await expect(asUser(OTHER_USER, () => writeFile(join(view, "secret.key"), `${OTHER_KEY_BASE64}\n`))).rejects.toMatchObject({ code: "EROFS" });
+      await asUser(OTHER_USER, () => writeFile(join(volume, "secret.key"), `${OTHER_KEY_BASE64}\n`));
+      const second = await start(join(view, "secret.key"));
+
+      // Without the refusal the second start runs with the key the other user knows
+      expect({ first, second }).toEqual({ first: REFUSED_AS_WRITABLE, second: REFUSED_AS_WRITABLE });
+      // The other user did replace the key: the refusal is all that stands between that key and the app
+      expect(await readFile(join(view, "secret.key"), "utf8")).toBe(`${OTHER_KEY_BASE64}\n`);
+    } finally {
+      spawnSync("umount", [view]);
     }
   });
 });
