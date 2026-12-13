@@ -112,7 +112,7 @@ import { loadKeyFile } from "@speicherstadt/secrets/key-file";
 const keys = await loadKeyFile("/data/secret.key"); // keys[0] is the current key
 ```
 
-For apps that run without configuration. The file holds one key per line as base64 and nothing else: the first line is the current key, the lines below are old keys that still decrypt. Empty lines are skipped; a line that is not a key, or a key that stands twice, is an error for the whole file. A missing file is created, with its folders, holding one random key, with mode `0600`; an existing file is never overwritten, and a file that others can read is tightened to `0600`.
+For apps that run without configuration. The file holds one key per line, as `parseKey` reads it ([Keys](#keys)), and nothing else; blanks around a key and Windows line ends do not count. The first line is the current key, the lines below are old keys that still decrypt. Empty lines are skipped; a line that is not a key, a key that stands twice, and a file without any key are an error for the whole file. A missing file is created, with its folders, holding one random key, with mode `0600`; an existing file is never overwritten, and a file that grants its group or others any right is tightened to `0600`.
 
 To rotate, the operator puts a new key (`openssl rand -base64 32`) on a line above the others and restarts the app; once every value is re-encrypted, the old line is deleted.
 
