@@ -1,10 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { chmod, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64 } from "./test-helpers.ts";
+import { KEY_BASE64, poolHolds, sharedPool } from "./test-helpers.ts";
 
 const posix = process.platform !== "win32";
 let dir: string;
@@ -34,6 +35,24 @@ describe("Key file", () => {
     await writeFile(join(dir, "b.key"), KEY_BASE64, { mode: 0o600 });
     expect((await loadKeyFile(join(dir, "a.key"))).map((key) => key.id)).toEqual(["630dcd29"]);
     expect((await loadKeyFile(join(dir, "b.key"))).map((key) => key.id)).toEqual(["630dcd29"]);
+  });
+
+  it("Angriff: an app that hands out the memory behind one of its small Buffers does not hand out the keys of the file", async () => {
+    // Under Node that memory is the pool all small Buffers share (test-helpers.ts). Under Bun this shows nothing.
+    const file = join(dir, "secret.key");
+    const created = sharedPool();
+    const [first] = await loadKeyFile(file);
+    const text = (await readFile(file, "utf8")).trim();
+    // Neither the bytes nor the line the new key was written as
+    expect(poolHolds([created, sharedPool()], first.bytes)).toBe(false);
+    expect(poolHolds([created, sharedPool()], new TextEncoder().encode(text))).toBe(false);
+    // A file that is already there, with more than one key: looking for a key that stands twice copies none of them
+    const old = randomBytes(32);
+    await writeFile(file, `${text}\n${old.toString("base64url")}\n`);
+    const read = sharedPool();
+    expect(await loadKeyFile(file)).toHaveLength(2);
+    expect(poolHolds([read, sharedPool()], first.bytes)).toBe(false);
+    expect(poolHolds([read, sharedPool()], old)).toBe(false);
   });
 
   it("two starts at once end up with one key", async () => {

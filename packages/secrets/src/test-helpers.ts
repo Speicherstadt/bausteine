@@ -32,6 +32,16 @@ export const hkdfByHand = (ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, 
   return Buffer.concat(blocks).subarray(0, length);
 };
 
+/**
+ * The pool Node cuts its small Buffers from (Buffer.from, Buffer.concat, Buffer.allocUnsafe): one ArrayBuffer of
+ * Buffer.poolSize bytes that all of them share, so `.buffer` of any of them is the whole pool. Bun has no such pool,
+ * every Buffer there has memory of its own: a test that looks for something in the pool shows nothing under Bun.
+ */
+export const sharedPool = (): ArrayBufferLike => Buffer.from("x").buffer;
+
+/** Whether one of the pools holds `needle`. A full pool is replaced by a new one, so a test looks at the one before and the one after. */
+export const poolHolds = (pools: readonly ArrayBufferLike[], needle: Uint8Array): boolean => pools.some((pool) => Buffer.from(pool).includes(needle));
+
 export const flipBit = (bytes: Uint8Array, index: number): Uint8Array => {
   const copy = Uint8Array.from(bytes);
   copy[index] = (copy[index] ?? 0) ^ 0x01;

@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { keyFromBytes, keyId, parseKey } from "./key.ts";
-import { KEY_BASE64 } from "./test-helpers.ts";
+import { KEY_BASE64, poolHolds, sharedPool } from "./test-helpers.ts";
 
 describe("Key", () => {
   it("reads 32 bytes of base64 and names the key like Steuerzentrale does", () => {
@@ -20,6 +21,17 @@ describe("Key", () => {
     bytes.fill(0);
     if (!result.ok) throw new Error("key");
     expect(result.key.bytes[0]).toBe(7);
+  });
+
+  it("Angriff: an app that hands out the memory behind one of its small Buffers does not hand out the key", () => {
+    // Under Node that memory is the pool all small Buffers share (test-helpers.ts). Under Bun this shows nothing.
+    const bytes = randomBytes(32);
+    const before = sharedPool();
+    expect(parseKey(bytes.toString("base64")).ok).toBe(true);
+    expect(parseKey(bytes.toString("base64url")).ok).toBe(true);
+    expect(poolHolds([before, sharedPool()], bytes)).toBe(false);
+    // The search does find what a Buffer holds
+    expect(poolHolds([Buffer.from(bytes).buffer], bytes)).toBe(true);
   });
 
   it("Angriff: a key of the wrong length", () => {
