@@ -1,0 +1,48 @@
+import { expect, it } from "vitest";
+import { example, issuer, ok, redirect, resource } from "./testing/oauth-example.ts";
+
+// OAuth 2.1 draft 13 §§3.1–3.2: an empty value is absent, unrecognized parameters are ignored.
+it("omits empty optional parameters at approval, exchange and rotation", async () => {
+  const { oauth, query, register, form } = example({ scopes: ["read"] });
+  const client = await register();
+  const auth = query(client, "");
+  auth.set("scope", "");
+  auth.set("state", "");
+  expect(await oauth.inspect(auth)).toMatchObject({ redirectUri: redirect, scopes: ["read"] });
+  const decision = ok(await oauth.authorize(auth, { subject: "owner", scopes: ["read"] }));
+  const result = new URL(decision.redirect);
+  expect(result.searchParams.get("iss")).toBe(issuer);
+  expect(result.searchParams.has("state")).toBe(false);
+  const exchange = form(client, result.searchParams.get("code")!);
+  exchange.set("redirect_uri", "");
+  exchange.set("client_secret", "");
+  const tokens = ok(await oauth.token(exchange));
+  const refresh = new URLSearchParams({ client_id: client, grant_type: "refresh_token", resource, refresh_token: tokens.refresh_token!, scope: "" });
+  expect(await oauth.token(refresh)).toHaveProperty("access_token");
+});
+
+it("ignores repeated extension fields on the authorization and token endpoints", async () => {
+  const { oauth, query, register, form } = example();
+  const client = await register();
+  const auth = query(client);
+  const extension = (params: URLSearchParams) => {
+    params.append("example_hint", "a");
+    params.append("example_hint", "b");
+  };
+  extension(auth);
+  const decision = ok(await oauth.authorize(auth, { subject: "owner", scopes: ["read"] }));
+  const exchange = form(client, new URL(decision.redirect).searchParams.get("code")!);
+  extension(exchange);
+  expect(await oauth.token(exchange)).toHaveProperty("access_token");
+});
+
+it("Angriff: an empty value hides a duplicate recognized field", async () => {
+  const { oauth, query, register, form, approve } = example();
+  const client = await register();
+  const auth = query(client);
+  auth.append("redirect_uri", "");
+  expect(await oauth.inspect(auth)).toEqual({ error: "invalid_request" });
+  const exchange = form(client, await approve(client));
+  exchange.append("code_verifier", "");
+  expect(await oauth.token(exchange)).toEqual({ error: "invalid_request" });
+});
