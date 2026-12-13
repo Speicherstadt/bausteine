@@ -412,6 +412,19 @@ describe("words", () => {
     q("[data-page='2'] .pdf-text-word")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(onWordClick).toHaveBeenCalledWith(TEXT.lines[0]?.words[0], 2);
   });
+
+  it("ignores the click that ends a text selection", async () => {
+    const onWordClick = vi.fn();
+    await open({ onWordClick });
+    const word = q("[data-page='2'] .pdf-text-word");
+    if (!word) throw new Error("no word on page 2");
+    const range = document.createRange();
+    range.selectNodeContents(word);
+    window.getSelection()?.addRange(range);
+    word.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    window.getSelection()?.removeAllRanges();
+    expect(onWordClick).not.toHaveBeenCalled();
+  });
 });
 
 describe("errors", () => {

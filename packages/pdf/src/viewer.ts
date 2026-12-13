@@ -130,6 +130,8 @@ function listen(v: ViewerState): () => void {
     const onWordClick = v.options.onWordClick;
     const target = event.target;
     if (!onWordClick || !(target instanceof v.win.Element)) return;
+    // Whoever just marked text wanted to copy it, not to pick the word under the pointer
+    if (v.win.getSelection()?.isCollapsed === false) return;
     const box = target.closest<HTMLElement>(".pdf-viewer-page");
     const page = box ? v.pages[Number(box.dataset.page) - 1] : undefined;
     const word = page?.wordAt(target);

@@ -138,7 +138,7 @@ const viewer = createPdfViewer(element, {
   print: false, // no print button; default true
   describeError: (error) => ({ message: "…", retry: false, download: true }), // when info fails; optional
   onError: (error) => log(error), // errors of text, search and print; optional
-  onWordClick: (word, page) => {}, // optional
+  onWordClick: (word, page) => {}, // optional, not called for the click that ends a text selection
   pageOverlay: (page, layer) => {}, // the app's own layer on each page; may return a cleanup; optional
   narrow: true, // the toolbar for a narrow column, without the container query; optional
 });
