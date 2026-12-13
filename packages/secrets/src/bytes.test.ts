@@ -60,6 +60,14 @@ describe("Bytes", () => {
     expect(opened.ok && Buffer.from(opened.bytes).equals(PLAIN)).toBe(true);
   });
 
+  it("plain bytes that are text are refused, as untyped code may pass it", () => {
+    // The cipher takes a string and encrypts its UTF-8: one cut inside a surrogate pair would be stored as U+FFFD,
+    // without an error, as it was for encryptText
+    for (const text of ["🔑".slice(0, 1), "%PDF-1.7"]) {
+      expect(() => encryptBytes(key, "p", text as unknown as Uint8Array)).toThrow("Uint8Array");
+    }
+  });
+
   it("the results are byte arrays over memory of their own, ready for fetch, Blob and Web Crypto", async () => {
     const sealed = encryptBytes(key, "p", PLAIN);
     const opened = decryptBytes([key], "p", sealed);
