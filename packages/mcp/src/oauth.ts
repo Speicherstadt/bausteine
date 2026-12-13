@@ -60,7 +60,8 @@ async function inspect(tx: OAuthTransaction, params: URLSearchParams, config: Mc
   const error = checkRequest(params, config.resource);
   if (error) return error;
   const client = await tx.client(params.get("client_id") ?? "");
-  const uri = params.get("redirect_uri");
+  // OAuth 2.1 draft 13 §4.1.1 makes the parameter optional for exactly one registered URI.
+  const uri = params.get("redirect_uri") ?? (client?.redirectUris.length === 1 ? client.redirectUris[0] : undefined);
   if (!client || !allowed(uri, config.redirectUris) || !client.redirectUris.some((registered) => matches(registered, uri)))
     return { error: "invalid_request" } as const;
   if (params.get("response_type") !== "code") return { error: "unsupported_response_type" } as const;
