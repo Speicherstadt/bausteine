@@ -8,7 +8,7 @@
  */
 import { create } from "./dom.ts";
 import { attachZoomGestures } from "./gestures.ts";
-import type { PageText, PdfInfo, SearchHit, SearchResult, Word } from "./types.ts";
+import type { PageText, PdfInfo, SearchHit, SearchResult, Word, PageSize } from "./types.ts";
 import { fitPageZoom, nextZoom, type Rotation } from "./view.ts";
 import { DEFAULT_LABELS } from "./viewer-labels.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
@@ -58,9 +58,10 @@ export interface PdfViewerOptions {
    * A layer of the app's own on each page, over the text and the marks, called once per page when the pages are
    * built. It lies in the sheet, so what the app places in it in percent of the page turns and zooms with the page,
    * for example numbered labels at the marks. The layer lets clicks through; elements in it take them with
-   * `pointer-events: auto`. If it returns a function, the viewer calls it when it goes
+   * `pointer-events: auto`. `size` is the page in points, like the boxes of words and marks. The page cuts off what
+   * reaches over its edge. If it returns a function, the viewer calls it when it goes
    */
-  pageOverlay?: (page: number, element: HTMLElement) => unknown;
+  pageOverlay?: (page: number, element: HTMLElement, size: PageSize) => unknown;
   /**
    * The toolbar laid out for a narrow column, as the container query below 30rem does; for apps that turn the size
    * container off. The class `pdf-viewer-narrow` on the `.pdf-viewer` element does the same

@@ -139,7 +139,7 @@ const viewer = createPdfViewer(element, {
   describeError: (error) => ({ message: "…", retry: false, download: true }), // when info fails; optional
   onError: (error) => log(error), // errors of text, search and print; optional
   onWordClick: (word, page) => {}, // optional, not called for the click that ends a text selection
-  pageOverlay: (page, layer) => {}, // the app's own layer on each page; may return a cleanup; optional
+  pageOverlay: (page, layer, size) => {}, // the app's own layer on each page, size in points; may return a cleanup; optional
   narrow: true, // the toolbar for a narrow column, without the container query; optional
 });
 
@@ -170,7 +170,8 @@ Errors of text, search and print go to `onError`.
 and stands out on hover, `pageOverlay` hands the app an empty layer on each page once the pages are built: over the
 text and the marks, in the sheet that turns. What the app places in it in percent of the page turns and zooms with the
 page; in React, `createPortal` into the layer. The layer lets clicks through to the text, so elements that take clicks
-need `pointer-events: auto`. A function it returns is called when the viewer goes.
+need `pointer-events: auto`. The page cuts off what reaches over its edge, so labels belong inside it; `size`
+(the page in points, like the boxes) helps to place them. A function it returns is called when the viewer goes.
 
 The toolbar has a narrow layout for an area below 30rem (a container query; the search gets its own row). An app that
 turns the size container off (`container-type: normal` on `.pdf-viewer`) gives `narrow: true` or the class

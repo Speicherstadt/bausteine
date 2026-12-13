@@ -183,7 +183,7 @@ function handOverlays(v: ViewerState) {
   if (!give) return;
   for (const p of v.pages) {
     try {
-      const done = give(p.number, p.overlay);
+      const done = give(p.number, p.overlay, p.size);
       if (typeof done === "function") v.overlays.push(() => done());
     } catch (error) {
       v.onError(error);

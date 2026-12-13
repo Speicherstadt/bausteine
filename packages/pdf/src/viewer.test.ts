@@ -571,7 +571,7 @@ describe("a card without the download", () => {
 describe("the app's layer on each page", () => {
   it("hands each page a layer in its sheet, so what the app puts there turns and zooms along, and takes it back at the end", async () => {
     const cleanups: number[] = [];
-    const overlay = vi.fn((page: number, element: HTMLElement) => {
+    const overlay = vi.fn((page: number, element: HTMLElement, _size: { width: number; height: number }) => {
       const label = document.createElement("button");
       label.textContent = `Mark on ${page}`;
       element.append(label);
@@ -579,6 +579,8 @@ describe("the app's layer on each page", () => {
     });
     await open({ pageOverlay: overlay });
     expect(overlay).toHaveBeenCalledTimes(3);
+    // With the size of the page in points, as the boxes of words and marks
+    expect(overlay).toHaveBeenLastCalledWith(3, expect.anything(), { width: 800, height: 600 });
     for (const page of [1, 2, 3]) {
       const layer = q(`[data-page='${page}'] .pdf-viewer-sheet > .pdf-viewer-overlay`);
       expect(layer?.textContent).toBe(`Mark on ${page}`);
