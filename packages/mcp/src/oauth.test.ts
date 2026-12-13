@@ -16,16 +16,16 @@ function ok<T extends object>(result: T): Exclude<T, { error: string }> {
   return result as Exclude<T, { error: string }>;
 }
 
-function example() {
-  const { transaction, read } = memoryStore();
+function example({ store = memoryStore(), scopes = ["read", "write"], redirectUris = [redirect] } = {}) {
+  const { transaction, read } = store;
   const oauth = createMcpOAuth({
     issuer,
     resource,
     authorizationEndpoint: `${issuer}/consent`,
     registrationEndpoint: `${issuer}/register`,
     tokenEndpoint: `${issuer}/token`,
-    redirectUris: [redirect],
-    scopes: ["read", "write"],
+    redirectUris,
+    scopes,
     maxUnusedClients: 2,
     transaction,
   });
@@ -185,6 +185,15 @@ describe("Client and consent boundaries", () => {
     expect(await oauth.authorize(query(client, `${redirect}/more`), { subject: "owner", scopes: ["read"] })).toHaveProperty("error");
   });
 
+  it("Angriff: a previously registered HTTPS callback is no longer allowed at consent", async () => {
+    const store = memoryStore();
+    const { register, query } = example({ store });
+    const params = query(await register());
+    const { oauth } = example({ store, redirectUris: [] });
+    expect(await oauth.authorize(params, { subject: "owner", scopes: ["read"] })).toEqual({ error: "invalid_request" });
+    expect(store.read().grants.size).toBe(0);
+  });
+
   it("Angriff: wrong PKCE method, challenge, client, verifier or expired code", async () => {
     vi.useFakeTimers();
     const { oauth, register, approve, form, query } = example();
@@ -252,6 +261,19 @@ describe("Client and consent boundaries", () => {
     });
     vi.advanceTimersByTime(30 * 86_400_000);
     expect(await refresh(client, refresh_token!)).toEqual({ error: "invalid_grant" });
+  });
+
+  it.each(["server", "client"])("Angriff: a scope removed by the %s is still issued on exchange or rotation", async (source) => {
+    const store = memoryStore();
+    const { oauth, register, form, approve } = example({ store });
+    const client = await register();
+    const tokens = ok(await oauth.token(form(client, await approve(client))));
+    const pending = form(client, await approve(client));
+
+    if (source === "client") store.read().clients.get(client)!.scopes = ["write"];
+    const current = example(source === "server" ? { store, scopes: ["write"] } : { store });
+    expect(await current.oauth.token(pending)).toEqual({ error: "invalid_grant" });
+    expect(await current.refresh(client, tokens.refresh_token!)).toEqual({ error: "invalid_grant" });
   });
 
   it.each(["client_secret_basic", "client_secret_post"])("Angriff: missing, incorrect or mixed %s credentials", async (method) => {
