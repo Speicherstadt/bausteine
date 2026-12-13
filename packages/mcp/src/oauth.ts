@@ -86,6 +86,7 @@ async function inspect(tx: OAuthTransaction, params: URLSearchParams, config: Mc
   const uri = params.get("redirect_uri") ?? (client?.redirectUris.length === 1 ? client.redirectUris[0] : undefined);
   if (!client || !allowed(uri, config.redirectUris) || !client.redirectUris.some((registered) => matches(registered, uri)))
     return { error: "invalid_request" } as const;
+  if (!params.has("response_type")) return { error: "invalid_request" } as const;
   if (params.get("response_type") !== "code") return { error: "unsupported_response_type" } as const;
   const challenge = params.get("code_challenge") ?? "";
   if (params.get("code_challenge_method") !== "S256" || !/^[\w-]{43}$/.test(challenge)) return { error: "invalid_request" } as const;
