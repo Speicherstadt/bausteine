@@ -568,6 +568,33 @@ describe("the app's layer on each page", () => {
     expect(q(".pdf-viewer-overlay")).toBeNull();
   });
 
+  it("gives an error in the app's code to onError and builds the other pages and their layers", async () => {
+    const onError = vi.fn();
+    const taken: number[] = [];
+    const broken = new Error("layer 2");
+    const gone = new Error("cleanup 1");
+    await open({
+      onError,
+      pageOverlay: (page, element) => {
+        if (page === 2) throw broken;
+        element.append(document.createElement("i"));
+        return () => {
+          taken.push(page);
+          if (page === 1) throw gone;
+        };
+      },
+    });
+    expect(onError).toHaveBeenCalledWith(broken);
+    expect(host.querySelectorAll(".pdf-viewer-page")).toHaveLength(3);
+    expect(q(".pdf-viewer-error")).toBeNull();
+    expect(q("[data-page='3'] .pdf-viewer-overlay i")).not.toBeNull();
+    viewer?.destroy();
+    // The cleanup after the one that threw still runs, and the viewer still goes
+    expect(taken).toEqual([1, 3]);
+    expect(onError).toHaveBeenLastCalledWith(gone);
+    expect(host.children).toHaveLength(0);
+  });
+
   it("keeps the layer when the image of the page fails, and the word clicks go on under it", async () => {
     const onWordClick = vi.fn();
     await open({ pageOverlay: (_page, element) => element.append(document.createElement("i")), onWordClick });
