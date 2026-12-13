@@ -103,7 +103,7 @@ function credentials(form: URLSearchParams, header: string | null) {
   if (secret !== null) return null;
   const basic = /^Basic +([A-Za-z0-9+/]+={0,2})$/i.exec(header);
   if (!basic) return null;
-  // Generated IDs and secrets are base64url (RFC 6749 §2.3.1).
+  // RFC 6749 §2.3.1: decode the two form-encoded fields separately. Our base64url credentials need no escaping.
   const decoded = Buffer.from(basic[1]!, "base64").toString("utf8");
   const colon = decoded.indexOf(":");
   if (colon <= 0) return null;

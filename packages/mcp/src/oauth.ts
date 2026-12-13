@@ -49,15 +49,37 @@ function metadata({ issuer, resource, authorizationEndpoint, registrationEndpoin
   };
 }
 
-// A single protected resource per store (MCP Authorization, Resource Parameter Implementation).
-function checkRequest(params: URLSearchParams, resource: string) {
-  if (new Set(params.keys()).size !== params.size) return { error: "invalid_request" } as const;
+// OAuth 2.1 draft 13 §§3.1–3.2: ignore extensions, reject duplicate OAuth fields
+// and treat a single empty value as absent. Only the request snapshot is changed.
+const requestFields = [
+  "client_id",
+  "client_secret",
+  "resource",
+  "scope",
+  "redirect_uri",
+  "response_type",
+  "state",
+  "code_challenge",
+  "code_challenge_method",
+  "grant_type",
+  "code",
+  "code_verifier",
+  "refresh_token",
+];
+
+function prepareRequest(params: URLSearchParams, resource: string) {
+  for (const name of requestFields) {
+    const values = params.getAll(name);
+    if (values.length > 1) return { error: "invalid_request" } as const;
+    if (values[0] === "") params.delete(name);
+  }
+  // One protected resource per store (MCP Authorization, Resource Parameter Implementation).
   if (params.get("resource") !== resource) return { error: "invalid_target" } as const;
   return null;
 }
 
 async function inspect(tx: OAuthTransaction, params: URLSearchParams, config: McpOAuthOptions) {
-  const error = checkRequest(params, config.resource);
+  const error = prepareRequest(params, config.resource);
   if (error) return error;
   const client = await tx.client(params.get("client_id") ?? "");
   // OAuth 2.1 draft 13 §4.1.1 makes the parameter optional for exactly one registered URI.
@@ -123,7 +145,7 @@ export function createMcpOAuth(options: McpOAuthOptions) {
     },
     token: async (params: URLSearchParams, authorization: string | null = null) => {
       const form = new URLSearchParams(params);
-      const error = checkRequest(form, config.resource);
+      const error = prepareRequest(form, config.resource);
       if (error) return error;
       return transaction((tx) => redeem(tx, form, authorization, config.scopes));
     },
