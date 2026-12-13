@@ -7,6 +7,13 @@ const HASH = /^[0-9a-f]{64}$/;
 const ORDNER = /^[0-9a-f]{2}$/;
 /** Name der temporären Datei aus `speichern`: Hash, sechs Zufallsbytes als Hex, `.tmp` */
 const REST = /^[0-9a-f]{64}\.[0-9a-f]{12}\.tmp$/;
+/** Dateien: Besitzer schreibt, die Gruppe liest (etwa ein Backup), andere nichts */
+const DATEI_RECHTE = 0o640;
+/**
+ * Ordner, die `speichern` anlegt: für dieselben offen wie die Dateien, schreiben darf nur der Besitzer. Wer in einen
+ * Ordner schreiben darf, löscht oder ersetzt die Dateien darin, gleich welche Rechte sie haben.
+ */
+const ORDNER_RECHTE = 0o750;
 
 export function sha256Of(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -108,9 +115,10 @@ export function dateispeicher({ verzeichnis, bezeichnung = "Datei" }: Dateispeic
     );
     if (!intact) {
       const dir = dirname(target);
-      await mkdir(dir, { recursive: true });
+      // Die Rechte gelten für jeden Ordner, der hier entsteht, auch die Wurzel; ein vorhandener behält seine
+      await mkdir(dir, { recursive: true, mode: ORDNER_RECHTE });
       const tmp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
-      const file = await open(tmp, "w", 0o640);
+      const file = await open(tmp, "w", DATEI_RECHTE);
       try {
         await file.writeFile(bytes);
         await file.sync();
