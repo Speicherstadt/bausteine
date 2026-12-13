@@ -138,7 +138,7 @@ const viewer = createPdfViewer(element, {
   print: false, // no print button; default true
   describeError: (error) => ({ message: "…", retry: false, download: true }), // when info fails; optional
   onError: (error) => log(error), // errors of text, search and print; optional
-  onWordClick: (word, page) => {}, // optional
+  onWordClick: (word, page) => {}, // optional, not called for the click that ends a text selection
 });
 
 viewer.goToPage(3);
