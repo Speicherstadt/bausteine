@@ -75,12 +75,12 @@ async function inspect(tx: OAuthTransaction, params: URLSearchParams, config: Mc
 async function decide(tx: OAuthTransaction, params: URLSearchParams, config: McpOAuthOptions, consent: Consent | null) {
   const checked = await inspect(tx, params, config);
   if (checked.error) return checked;
-  const url = new URL(checked.redirectUri);
+  const response = new URLSearchParams();
   // RFC 9207 §2: both success and denial identify the issuer.
-  url.searchParams.set("iss", config.issuer);
+  response.set("iss", config.issuer);
   const state = params.get("state");
-  if (state !== null) url.searchParams.set("state", state);
-  if (consent === null) url.searchParams.set("error", "access_denied");
+  if (state !== null) response.set("state", state);
+  if (consent === null) response.set("error", "access_denied");
   else {
     if (!consent.subject || !consent.scopes.length || !consent.scopes.every((s) => checked.scopes.includes(s))) return { error: "invalid_scope" } as const;
     const code = random();
@@ -94,8 +94,11 @@ async function decide(tx: OAuthTransaction, params: URLSearchParams, config: Mcp
       challenge: checked.challenge,
       codeExpiresAt: Date.now() + 60_000,
     });
-    url.searchParams.set("code", code);
+    response.set("code", code);
   }
+  // OAuth 2.1 draft 13 §2.3: retain the original query without re-encoding it.
+  const url = new URL(checked.redirectUri);
+  url.search += `${url.search ? "&" : ""}${response}`;
   return { redirect: url.href };
 }
 
