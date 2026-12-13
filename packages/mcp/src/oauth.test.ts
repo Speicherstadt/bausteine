@@ -390,3 +390,17 @@ it("retains the registered callback query string when appending OAuth responses"
     expect(redirect.slice(0, uri.length + 1)).toBe(`${uri}&`);
   }
 });
+
+it("stores the one-hour access and thirty-day inactivity deadlines from the latest rotation", async () => {
+  vi.useFakeTimers().setSystemTime(new Date("2026-01-01T10:00:00Z"));
+  const { oauth, register, approve, form, refresh, read } = example();
+  const client = await register();
+  const code = await approve(client);
+  const first = ok(await oauth.token(form(client, code)));
+  vi.setSystemTime(new Date("2026-01-02T10:00:00Z"));
+  ok(await refresh(client, first.refresh_token!));
+  expect(read().grants.get(hash(code))?.tokens).toMatchObject({
+    accessExpiresAt: Date.parse("2026-01-02T11:00:00Z"),
+    expiresAt: Date.parse("2026-02-01T10:00:00Z"),
+  });
+});
