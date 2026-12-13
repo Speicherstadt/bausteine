@@ -78,7 +78,9 @@ const oauth = createMcpOAuth({
 ```
 
 The app serves `resourceMetadata` and `serverMetadata` at the [MCP discovery URLs](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
-It handles HTTP, request size and rate limits, and keeps secrets out of logs and caches.
+It handles HTTP, request size and rate limits, and keeps secrets out of logs. Set
+[`Cache-Control: no-store`](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-3.2.3)
+on all sensitive responses, including registration responses with a client secret.
 `await` each operation to get its result or `{ error }`. Show a failed authorization check locally.
 Never redirect to unchecked input.
 
@@ -92,9 +94,9 @@ Never redirect to unchecked input.
    Call `oauth.authorize(query, { subject, scopes })` with the approved subset or pass `null` for denial.
    Use the returned `redirect`. Codes last 60 seconds and require PKCE S256.
 3. For exchange and rotation call `oauth.token(form, request.headers.get("authorization"))` with the URL-encoded
-   form as `URLSearchParams`. Both query and form require the configured `resource`. Send tokens with
-   `Cache-Control: no-store`. Before each MCP call the app looks up the current access token by SHA-256 hex,
-   checks expiry (one hour), resource, revocation and current permissions, then supplies `authInfo`.
+   form as `URLSearchParams`. Both query and form require the configured `resource`. Before each MCP call the app
+   looks up the current access token by SHA-256 hex, checks expiry (one hour), resource, revocation and current
+   permissions, then supplies `authInfo`.
 
 ### Storage contract
 
