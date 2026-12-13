@@ -20,6 +20,9 @@ const SOLL = "v1.fz8YmPnw34HRh9MWhC1RX6BhvT7ulCFW5e_3reQ";
 const key = testKey();
 const other = testKey(9);
 
+/** The code points of a text, readable in the output of a failed test */
+const codePoints = (text: string) => Array.from(text, (c) => `U+${c.codePointAt(0)?.toString(16).toUpperCase()}`).join(" ");
+
 describe("Text", () => {
   it("reads a value written by Steuerzentrale, bit for bit", () => {
     const parsed = parseKey(KEY_BASE64);
@@ -45,6 +48,36 @@ describe("Text", () => {
     expect(encryptText(key, "users.totp:7", "geheim")).not.toBe(value);
     expect(decryptText([key], "users.totp:7", value)).toEqual({ ok: true, value: "geheim" });
     expect(decryptText([key], "p", encryptText(key, "p", ""))).toEqual({ ok: true, value: "" });
+  });
+
+  it("a text cut inside a surrogate pair is refused: it would come back as another text", () => {
+    // slice() through an emoji, or JSON with "\ud83d", leaves an unpaired surrogate; as UTF-8 it becomes U+FFFD
+    for (const plain of ["🔑".slice(0, 1), "🔑".slice(1), `token-${JSON.parse('"\\ud83d"')}`]) {
+      expect(() => encryptText(key, "p", plain)).toThrow("unpaired surrogate");
+    }
+    // The message says what is wrong, not what the secret is
+    const message = (() => {
+      try {
+        return encryptText(key, "p", "token-4711\uD83D");
+      } catch (error) {
+        return String(error);
+      }
+    })();
+    expect(message).toContain("encryptText");
+    expect(message).not.toContain("4711");
+  });
+
+  it("a plain text that is no text is refused, as untyped code may pass it", () => {
+    // The cipher takes bytes where it expects text, and decryptText reads them as UTF-8: 0xFF would come back as U+FFFD
+    expect(() => encryptText(key, "p", new Uint8Array([0xff, 0x41]) as unknown as string)).toThrow("plain text");
+  });
+
+  it("every other text comes back as it went in", () => {
+    // Pairs, U+FFFD itself, NUL, a byte order mark and noncharacters are text like any other
+    for (const plain of ["", "🔑", "\uD83D\uDD11", "a\uFFFD", "\u0000", "\uFEFFx", "\uFFFE\uFFFF", PLAIN_UTF8]) {
+      const opened = decryptText([key], "p", encryptText(key, "p", plain));
+      expect(opened.ok && codePoints(opened.value)).toBe(codePoints(plain));
+    }
   });
 
   it("rotation: reads values of the old key, names the key of each value", () => {
