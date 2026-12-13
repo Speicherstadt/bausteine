@@ -237,6 +237,25 @@ describe("zoom and rotation", () => {
     expect(viewer?.state().page).toBe(2);
   });
 
+  it("puts a page higher than the area at its top when fitting it, as a long receipt at the smallest zoom", async () => {
+    const receipt = { width: 80, height: 2000 };
+    await open({ source: source({ info: vi.fn(async () => ({ pages: 3, sizes: [receipt, receipt, receipt] })) }) });
+    const area = q(".pdf-viewer-area");
+    if (!area) throw new Error("no area");
+    Object.defineProperty(area, "clientWidth", { value: 800 });
+    Object.defineProperty(area, "clientHeight", { value: 700 });
+    host.querySelectorAll<HTMLElement>(".pdf-viewer-page").forEach((page, index) => {
+      Object.defineProperty(page, "offsetTop", { value: 6000 * index });
+      // 800 wide, the receipt stands 20000 high at zoom 1; even at the smallest zoom far higher than 700
+      Object.defineProperty(page, "offsetHeight", { value: 5000 });
+    });
+    viewer?.goToPage(2);
+    button("Fit page")?.click();
+    // Its head in view, not 2150 px of it scrolled away above the area
+    expect(area.scrollTop).toBe(6000);
+    expect(viewer?.state().page).toBe(2);
+  });
+
   it("zooms with Ctrl and plus in the area", async () => {
     await open();
     press(q(".pdf-viewer-area"), "+", { ctrlKey: true });
