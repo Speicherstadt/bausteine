@@ -20,7 +20,7 @@ const key = parsed.key;
 
 `keyFromBytes` takes the 32 bytes themselves, as a `Uint8Array`. A key object put together any other way is refused where it is used, unless it holds 32 bytes and an id of 8 hex digits: HKDF would derive keys from bytes of any length, even from none.
 
-Functions that decrypt take a key ring: `keys[0]` is the current key, the others are old keys still in use. Rotation is then: put the new key first, re-encrypt every value whose `keyIdOfText`/`keyIdOfBytes` is not the current id, drop the old key. The package has no helper for that loop; where the values live is the app's business.
+Functions that decrypt take a key ring: `keys[0]` is the current key, the others are old keys still in use. Rotation is then: put the new key first, re-encrypt every value whose `keyIdOfText`/`keyIdOfBytes` is not the current id, drop the old key. The package has no helper for that loop; where the values live is the app's business. A [key file](#key-file) holds the ring as its lines.
 
 ## Text
 
@@ -109,10 +109,14 @@ The check value is a text value (format above) of a fixed content. A wrong key t
 ```ts
 import { loadKeyFile } from "@speicherstadt/secrets/key-file";
 
-const key = await loadKeyFile("/data/secret.key");
+const keys = await loadKeyFile("/data/secret.key"); // keys[0] is the current key
 ```
 
-For apps that run without configuration. The file holds the key as base64 on one line. A missing file is created, with its folders, holding a random key, with mode `0600`; an existing file is never overwritten, a file that others can read is tightened to `0600`, and a file that holds no key is an error. On a read-only file system, such as a mounted secret, the file stays as it is and its permissions are up to the operator. Folders the package creates get mode `0700`; a folder that is already there keeps its permissions, and keeping others from writing to it is up to the operator, because whoever can write to the folder can replace the key file. On Windows the folder's permissions decide.
+For apps that run without configuration. The file holds one key per line as base64 and nothing else: the first line is the current key, the lines below are old keys that still decrypt. Empty lines are skipped; a line that is not a key, or a key that stands twice, is an error for the whole file. A missing file is created, with its folders, holding one random key, with mode `0600`; an existing file is never overwritten, and a file that others can read is tightened to `0600`.
+
+To rotate, the operator puts a new key (`openssl rand -base64 32`) on a line above the others and restarts the app; once every value is re-encrypted, the old line is deleted.
+
+On a read-only file system, such as a mounted secret, the file stays as it is and its permissions are up to the operator. Folders the package creates get mode `0700`; a folder that is already there keeps its permissions, and keeping others from writing to it is up to the operator, because whoever can write to the folder can replace the key file. On Windows the folder's permissions decide.
 
 ## What it does not do
 
