@@ -1,0 +1,128 @@
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parseKey } from "./key.ts";
+import { loadKeyFile } from "./key-file.ts";
+import { KEY_BASE64 } from "./test-helpers.ts";
+import { decryptText, encryptText, keyIdOfText } from "./text.ts";
+
+/** The id of KEY_BASE64 */
+const OLD_ID = "630dcd29";
+const NEW_BASE64 = Buffer.alloc(32, 0xfb).toString("base64");
+const NEW_ID = "456a0498";
+/** Two keys that share the id 6ac3909c: the first two of sha256("speicherstadt/secrets test key <n>") that do */
+const TWINS = ["kzPdnDZqO8JhFhFhRxPynYYktOdfRDyj43ylO5pTnlw=", "a1Ar5+HjB29x6lHUYWMZSlTV3s7IpoFv7bws+PMw7DI="] as const;
+
+let file: string;
+
+beforeEach(async () => {
+  file = join(await mkdtemp(join(tmpdir(), "secrets-")), "secret.key");
+});
+afterEach(async () => {
+  await rm(join(file, ".."), { recursive: true, force: true });
+});
+
+const idsOf = async () => (await loadKeyFile(file)).map((key) => key.id);
+
+/** What loadKeyFile says about a file it refuses */
+const refusal = (content: string) =>
+  writeFile(file, content, { mode: 0o600 })
+    .then(() => loadKeyFile(file))
+    .then(
+      () => "no error",
+      (error: Error) => error.message.replace(file, "<file>"),
+    );
+
+describe("Key file with several keys", () => {
+  it("rotation: the first line is the current key, the lines below still open what they wrote", async () => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    const before = await loadKeyFile(file);
+    const stored = encryptText(before[0], "p", "x");
+    // The operator puts the new key above the old one
+    await writeFile(file, `${NEW_BASE64}\n${KEY_BASE64}\n`);
+    const during = await loadKeyFile(file);
+    expect(during.map((key) => key.id)).toEqual([NEW_ID, OLD_ID]);
+    expect(decryptText(during, "p", stored)).toEqual({ ok: true, value: "x" });
+    const renewed = encryptText(during[0], "p", "x");
+    expect([keyIdOfText(stored), keyIdOfText(renewed)]).toEqual([OLD_ID, NEW_ID]);
+    // After everything is encrypted again, the old line goes
+    await writeFile(file, `${NEW_BASE64}\n`);
+    const after = await loadKeyFile(file);
+    expect(decryptText(after, "p", renewed)).toEqual({ ok: true, value: "x" });
+  });
+
+  it("a file that holds the new key only does not open what the old key wrote", async () => {
+    const old = parseKey(KEY_BASE64);
+    if (!old.ok) throw new Error("key");
+    await writeFile(file, `${NEW_BASE64}\n`, { mode: 0o600 });
+    expect(decryptText(await loadKeyFile(file), "p", encryptText(old.key, "p", "x"))).toEqual({ ok: false, reason: "unknown_key" });
+  });
+
+  it("a file with one line stays as it is", async () => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    const changed = (await stat(file)).mtimeMs;
+    expect(await idsOf()).toEqual([OLD_ID]);
+    expect(await readFile(file, "utf8")).toBe(`${KEY_BASE64}\n`);
+    expect((await stat(file)).mtimeMs).toBe(changed);
+  });
+
+  it("empty lines and blanks around a key are skipped, with line ends of Windows too", async () => {
+    await writeFile(file, `\n  ${NEW_BASE64}\t \r\n\r\n \n${KEY_BASE64}`, { mode: 0o600 });
+    expect(await idsOf()).toEqual([NEW_ID, OLD_ID]);
+    // base64url on one line, standard base64 on the next
+    await writeFile(file, `${Buffer.alloc(32, 0xfb).toString("base64url")}\r\n${KEY_BASE64}\r\n`);
+    expect(await idsOf()).toEqual([NEW_ID, OLD_ID]);
+  });
+
+  it("Angriff: a damaged line is not dropped without a word, which would leave an old key missing", async () => {
+    const damaged = [
+      "not a key",
+      Buffer.alloc(16).toString("base64"),
+      // A key with a mistyped end, two keys on one line, and what other formats put between keys
+      `${KEY_BASE64.slice(0, -2)}9=`,
+      `${KEY_BASE64} ${KEY_BASE64}`,
+      `${KEY_BASE64},`,
+      "# old key",
+      "-----BEGIN KEY-----",
+      `old=${KEY_BASE64}`,
+    ];
+    for (const line of damaged) {
+      const content = `${NEW_BASE64}\n${line}\n`;
+      const message = await refusal(content);
+      expect(message).toBe("<file>: line 2 is not a key (expected 32 bytes as base64); the file is left untouched");
+      expect(await readFile(file, "utf8")).toBe(content);
+    }
+    // The number is the one an editor shows, empty lines counted; a line may be a key with a typo and is never quoted
+    expect(await refusal(`${NEW_BASE64}\n\n\r\n${KEY_BASE64.slice(0, -2)}9=\n`)).toBe(
+      "<file>: line 4 is not a key (expected 32 bytes as base64); the file is left untouched",
+    );
+    expect(await refusal(`not-a-key\n${KEY_BASE64}\n`)).toBe("<file>: line 1 is not a key (expected 32 bytes as base64); the file is left untouched");
+    // One line end the package does not know joins two lines into one that is no key
+    expect(await refusal(`${NEW_BASE64}\r${KEY_BASE64}\n`)).toContain("line 1 is not a key");
+  });
+
+  it("a key that stands twice is refused: most likely a rotation that put the old key on top again", async () => {
+    expect(await refusal(`${KEY_BASE64}\n${NEW_BASE64}\n\n${KEY_BASE64}\n`)).toBe("<file>: line 4 repeats the key of line 1; the file is left untouched");
+    // The same key in its other spelling
+    expect(await refusal(`${NEW_BASE64}\n${Buffer.alloc(32, 0xfb).toString("base64url")}\n`)).toBe(
+      "<file>: line 2 repeats the key of line 1; the file is left untouched",
+    );
+  });
+
+  it("two keys that share an id are both kept and both tried, as in any other ring", async () => {
+    await writeFile(file, `${TWINS[0]}\n${TWINS[1]}\n`, { mode: 0o600 });
+    const keys = await loadKeyFile(file);
+    expect(keys.map((key) => key.id)).toEqual(["6ac3909c", "6ac3909c"]);
+    for (const key of keys) expect(decryptText(keys, "p", encryptText(key, "p", "x"))).toEqual({ ok: true, value: "x" });
+  });
+
+  it("a file of blank lines gets the same moment as an empty one, for the start that is writing the key", async () => {
+    await writeFile(file, "\n\n", { mode: 0o600 });
+    const started = idsOf().catch((error: Error) => error.message);
+    await sleep(50);
+    await writeFile(file, `${KEY_BASE64}\n`);
+    expect(await started).toEqual([OLD_ID]);
+  });
+});

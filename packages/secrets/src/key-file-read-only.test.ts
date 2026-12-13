@@ -60,7 +60,7 @@ describe("Key file that cannot be closed", () => {
     const file = join(dir, "secret.key");
     await openKeyFile(file);
     chmodFailsWith = "EROFS";
-    expect((await loadKeyFile(file)).id).toBe("630dcd29");
+    expect((await loadKeyFile(file)).map((key) => key.id)).toEqual(["630dcd29"]);
     expect(await modeOf(file)).toBe("444");
   });
 
@@ -100,7 +100,7 @@ describe("Key file that cannot be closed", () => {
         () => false,
       );
       skip(!reachable, "the other user cannot reach the temporary folder");
-      expect((await asUser(uid, () => loadKeyFile(file))).id).toBe("630dcd29");
+      expect((await asUser(uid, () => loadKeyFile(file))).map((key) => key.id)).toEqual(["630dcd29"]);
       // Still open: on a mount that could be written, root would have closed it and the other user would have failed
       expect(await modeOf(file)).toBe("444");
     } finally {

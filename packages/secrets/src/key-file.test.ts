@@ -19,25 +19,28 @@ afterEach(async () => {
 describe("Key file", () => {
   it("creates the file once, with its folder, and returns the same key afterwards", async () => {
     const file = join(dir, "data", "secret.key");
-    const first = await loadKeyFile(file);
+    const [first, ...others] = await loadKeyFile(file);
+    expect(others).toEqual([]);
     expect(first.bytes).toHaveLength(32);
-    expect((await readFile(file, "utf8")).trim()).toBe(Buffer.from(first.bytes).toString("base64"));
-    expect((await loadKeyFile(file)).id).toBe(first.id);
-    const elsewhere = await loadKeyFile(join(dir, "other.key"));
+    // One line, in standard base64
+    expect(await readFile(file, "utf8")).toBe(`${Buffer.from(first.bytes).toString("base64")}\n`);
+    expect((await loadKeyFile(file)).map((key) => key.id)).toEqual([first.id]);
+    const [elsewhere] = await loadKeyFile(join(dir, "other.key"));
     expect(elsewhere.id).not.toBe(first.id);
   });
 
   it("reads a key somebody put there, with or without a trailing newline", async () => {
     await writeFile(join(dir, "a.key"), `${KEY_BASE64}\n`, { mode: 0o600 });
     await writeFile(join(dir, "b.key"), KEY_BASE64, { mode: 0o600 });
-    expect((await loadKeyFile(join(dir, "a.key"))).id).toBe("630dcd29");
-    expect((await loadKeyFile(join(dir, "b.key"))).id).toBe("630dcd29");
+    expect((await loadKeyFile(join(dir, "a.key"))).map((key) => key.id)).toEqual(["630dcd29"]);
+    expect((await loadKeyFile(join(dir, "b.key"))).map((key) => key.id)).toEqual(["630dcd29"]);
   });
 
   it("two starts at once end up with one key", async () => {
     const file = join(dir, "secret.key");
-    const keys = await Promise.all(Array.from({ length: 8 }, () => loadKeyFile(file)));
-    expect(new Set(keys.map((key) => key.id)).size).toBe(1);
+    const rings = await Promise.all(Array.from({ length: 8 }, () => loadKeyFile(file)));
+    expect(rings.map((ring) => ring.length)).toEqual(Array.from({ length: 8 }, () => 1));
+    expect(new Set(rings.map(([key]) => key.id)).size).toBe(1);
   });
 
   it("a start that meets the file before the other start has written the key into it waits for the key", async () => {
@@ -45,7 +48,7 @@ describe("Key file", () => {
     // Creating the file and writing into it are two steps: this is the other start between them
     const other = await open(file, "wx", 0o600);
     const started = loadKeyFile(file).then(
-      (key) => key.id,
+      (keys) => keys.map((key) => key.id).join(),
       (error: Error) => error.message,
     );
     await sleep(50);
@@ -75,7 +78,8 @@ describe("Key file", () => {
 
   it("Angriff: a damaged or foreign file is refused and left as it is, not replaced by a new key", async () => {
     const file = join(dir, "secret.key");
-    for (const content of ["", "not a key", Buffer.alloc(16).toString("base64"), `${KEY_BASE64}${KEY_BASE64}`]) {
+    // Nothing but blank lines is an empty file
+    for (const content of ["", "\n \r\n\t\n", "not a key", Buffer.alloc(16).toString("base64"), `${KEY_BASE64}${KEY_BASE64}`]) {
       await writeFile(file, content, { mode: 0o600 });
       await expect(loadKeyFile(file)).rejects.toThrow(/not a key/);
       expect(await readFile(file, "utf8")).toBe(content);

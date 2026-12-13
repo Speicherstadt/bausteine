@@ -52,10 +52,10 @@ describe("Key file, the folders it creates", () => {
     // Where su or a folder above keeps the other user out, the attack cannot be tried and the test would show nothing
     skip(asNobody(`test -d '${dir}'`).status !== 0, "the user nobody cannot reach the temporary folder");
     const file = join(dir, "data", "secret.key");
-    const first = await loadWithoutUmask(file);
+    const [first] = await loadWithoutUmask(file);
     // The other user removes the key file and leaves one with a key they know
     asNobody(`rm -f '${file}' && printf '%s\\n' '${KEY_BASE64}' > '${file}'`);
-    const second = await loadKeyFile(file);
+    const [second] = await loadKeyFile(file);
     expect(second.id).toBe(first.id);
   });
 
