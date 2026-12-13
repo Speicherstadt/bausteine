@@ -11,7 +11,8 @@
     "directory": "packages/mcp"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./oauth": "./src/oauth.ts"
   },
   "files": [
     "src",

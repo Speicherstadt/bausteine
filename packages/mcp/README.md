@@ -55,3 +55,54 @@ second argument, by default `console.error`. `toolResult(value)` is the conversi
 A finished result (an image, `inputRequired(...)` for an input request) goes through `runTool` only when marked with
 `finished(...)`. Unmarked, an object is data: a mail or document from outside that happens to look like a result
 cannot turn into a request to the user.
+
+## Optional OAuth for connectors
+
+Apps with their own authentication can keep using the endpoint above. For an app that issues its own codes and
+tokens, import the server-side helpers separately.
+
+```ts
+import { createMcpOAuth, type OAuthStore } from "@speicherstadt/mcp/oauth";
+
+const transaction: OAuthStore = (work) => db.serializable((tx) => work(oauthTables(tx)));
+const oauth = createMcpOAuth({
+  issuer: "https://app.example",
+  resource: "https://app.example/mcp",
+  authorizationEndpoint: "https://app.example/consent",
+  registrationEndpoint: "https://app.example/register",
+  tokenEndpoint: "https://app.example/token",
+  redirectUris: ["https://client.example/callback"],
+  scopes: ["read"],
+  transaction,
+});
+```
+
+The app serves `resourceMetadata` and `serverMetadata` at the [MCP discovery URLs](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+It handles HTTP, request size and rate limits, and keeps secrets out of logs and caches. Each operation returns
+its result or `{ error }`. Show a failed authorization check locally. Never redirect to unchecked input.
+
+1. Pass the parsed registration JSON to `oauth.register(body)`. Dynamic registration supports existing clients.
+   [RFC 7591 §2](https://www.rfc-editor.org/rfc/rfc7591.html#section-2) defaults to Basic authentication and the
+   code grant. Public clients specify `token_endpoint_auth_method: "none"`. To receive refresh tokens, include
+   both `authorization_code` and `refresh_token` in `grant_types`. HTTPS callbacks must match exactly. HTTP loopback
+   accepts a port change only on `127.0.0.1` and `[::1]`.
+2. Call `oauth.inspect(query)` with the original `URLSearchParams`. Show the untrusted client name as plain text,
+   the callback and requested scopes. Authenticate the person and bind consent to that exact request on the server.
+   Call `oauth.authorize(query, { subject, scopes })` with the approved subset or pass `null` for denial.
+   Use the returned `redirect`. Codes last 60 seconds and require PKCE S256.
+3. For exchange and rotation call `oauth.token(form, request.headers.get("authorization"))` with the URL-encoded
+   form as `URLSearchParams`. Both query and form require the configured `resource`. Send tokens with
+   `Cache-Control: no-store`. Before each MCP call the app looks up the current access token by SHA-256 hex,
+   checks expiry (one hour), resource, revocation and current permissions, then supplies `authInfo`.
+
+### Storage contract
+
+Implement [`OAuthTransaction`](src/oauth/store.ts) for one issuer and resource. See the [serial test store](src/testing/oauth-store.ts)
+and [complete flow](src/oauth.test.ts). Serialize conflicting operations across workers, including the count, eviction
+and insertion of clients. At `maxUnusedClients` (default 50) the oldest client without a connection makes room.
+
+Keep the code digest and **every** refresh digest linked to the grant until it ends (30 days of inactivity with
+rotation). A spent code or refresh token revokes only that grant. **Commit even on an OAuth error** so revocation
+and its audit entry survive. Roll back on a thrown storage error. There is no grace period, even for simultaneous
+requests. A retry after a lost response looks just like a copied token, so the person must authorize again
+([RFC 6749 §4.1.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2), [RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)).
