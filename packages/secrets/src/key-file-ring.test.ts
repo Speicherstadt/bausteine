@@ -91,14 +91,16 @@ describe("Key file with several keys", () => {
     for (const line of damaged) {
       const content = `${NEW_BASE64}\n${line}\n`;
       const message = await refusal(content);
-      expect(message).toBe("<file>: line 2 is not a key (expected 32 bytes as base64); the file is left untouched");
+      expect(message).toBe("<file>: line 2 is not a key (expected 32 bytes as base64 or base64url); the file is left untouched");
       expect(await readFile(file, "utf8")).toBe(content);
     }
     // The number is the one an editor shows, empty lines counted; a line may be a key with a typo and is never quoted
     expect(await refusal(`${NEW_BASE64}\n\n\r\n${KEY_BASE64.slice(0, -2)}9=\n`)).toBe(
-      "<file>: line 4 is not a key (expected 32 bytes as base64); the file is left untouched",
+      "<file>: line 4 is not a key (expected 32 bytes as base64 or base64url); the file is left untouched",
     );
-    expect(await refusal(`not-a-key\n${KEY_BASE64}\n`)).toBe("<file>: line 1 is not a key (expected 32 bytes as base64); the file is left untouched");
+    expect(await refusal(`not-a-key\n${KEY_BASE64}\n`)).toBe(
+      "<file>: line 1 is not a key (expected 32 bytes as base64 or base64url); the file is left untouched",
+    );
     // One line end the package does not know joins two lines into one that is no key
     expect(await refusal(`${NEW_BASE64}\r${KEY_BASE64}\n`)).toContain("line 1 is not a key");
   });

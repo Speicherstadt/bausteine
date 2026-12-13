@@ -42,7 +42,7 @@ const keysOf = (file: string, content: string): KeyRing => {
     if (text === "") continue;
     const parsed = parseKey(text);
     // The messages name the line, never what it says: it may be a key with a typo
-    if (!parsed.ok) throw new Error(`${file}: line ${index + 1} is not a key (expected 32 bytes as base64); the file is left untouched`);
+    if (!parsed.ok) throw new Error(`${file}: line ${index + 1} is not a key (expected 32 bytes as base64 or base64url); the file is left untouched`);
     // A key that stands twice is a slip of the operator, most likely the old key put on top again instead of a new one
     const bytes = Buffer.from(parsed.key.bytes).toString("base64");
     const first = lineOf.get(bytes);
@@ -51,7 +51,7 @@ const keysOf = (file: string, content: string): KeyRing => {
     keys.push(parsed.key);
   }
   const [current, ...old] = keys;
-  if (!current) throw new Error(`${file}: not a key (expected 32 bytes as base64); the file is left untouched`);
+  if (!current) throw new Error(`${file}: not a key (expected 32 bytes as base64 or base64url); the file is left untouched`);
   return [current, ...old];
 };
 
@@ -78,8 +78,8 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
 
 /**
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
- * 0700; an existing file is read, tightened to mode 0600 if others could read it (left as it is on a read-only file
- * system), and refused if a line of it is not a key.
+ * 0700; an existing file is read, tightened to mode 0600 if its group or others have any right to it (left as it is on
+ * a read-only file system), and refused if a line of it is not a key or it holds no key.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);

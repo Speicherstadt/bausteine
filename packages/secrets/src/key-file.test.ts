@@ -81,7 +81,7 @@ describe("Key file", () => {
     // Nothing but blank lines is an empty file
     for (const content of ["", "\n \r\n\t\n", "not a key", Buffer.alloc(16).toString("base64"), `${KEY_BASE64}${KEY_BASE64}`]) {
       await writeFile(file, content, { mode: 0o600 });
-      await expect(loadKeyFile(file)).rejects.toThrow(/not a key/);
+      await expect(loadKeyFile(file)).rejects.toThrow("not a key (expected 32 bytes as base64 or base64url); the file is left untouched");
       expect(await readFile(file, "utf8")).toBe(content);
     }
   });
