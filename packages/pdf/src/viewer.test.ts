@@ -217,7 +217,7 @@ describe("zoom and rotation", () => {
     expect(viewer?.state().zoom).toBe(4);
   });
 
-  it("fits the whole page and goes to its top", async () => {
+  it("fits the whole page and puts it in the middle of the area, also without padding", async () => {
     await open();
     const area = q(".pdf-viewer-area");
     if (!area) throw new Error("no area");
@@ -226,12 +226,14 @@ describe("zoom and rotation", () => {
     Object.defineProperty(area, "clientHeight", { value: 700 });
     host.querySelectorAll<HTMLElement>(".pdf-viewer-page").forEach((page, index) => {
       Object.defineProperty(page, "offsetTop", { value: 1000 * index });
+      // As high as the zoomed page will stand: the area's height less 20 px, so 10 px stay above and below
+      Object.defineProperty(page, "offsetHeight", { value: 680 });
     });
     viewer?.goToPage(2);
     button("Fit page")?.click();
     // 800 wide, an upright page of 600 × 800 stands 1067 high; 700 of it fit
     expect(viewer?.state().zoom).toBeCloseTo(700 / ((800 * 800) / 600), 5);
-    expect(area.scrollTop).toBe(1000 - 8);
+    expect(area.scrollTop).toBe(1000 - 10);
     expect(viewer?.state().page).toBe(2);
   });
 

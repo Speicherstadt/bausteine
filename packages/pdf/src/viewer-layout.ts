@@ -132,6 +132,17 @@ export function goToPage(v: ViewerState, page: number): void {
   refresh(v);
 }
 
+/** Scrolls a page into the middle of the area; one higher than the area to its top */
+export function centerPage(v: ViewerState, page: number): void {
+  const target = v.pages[clampPage(page, v.pages.length) - 1];
+  if (!target) return;
+  target.load();
+  const room = Math.max(0, (v.area.clientHeight - target.element.offsetHeight) / 2);
+  v.area.scrollTop = Math.max(0, target.element.offsetTop - room);
+  v.page = target.number;
+  refresh(v);
+}
+
 /** Every page as a box of its size at once, so paging and the scroll bar are right; images and text load when near */
 function buildPages(v: ViewerState, info: PdfInfo) {
   v.observer?.disconnect();

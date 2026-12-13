@@ -12,7 +12,7 @@ import type { PageText, PdfInfo, SearchHit, SearchResult, Word } from "./types.t
 import { fitPageZoom, nextZoom, type Rotation } from "./view.ts";
 import { DEFAULT_LABELS } from "./viewer-labels.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
-import { A4, goToPage, innerSize, load, measure, rotate, setZoom, updatePage, type ViewerState } from "./viewer-layout.ts";
+import { A4, centerPage, goToPage, innerSize, load, measure, rotate, setZoom, updatePage, type ViewerState } from "./viewer-layout.ts";
 import { paintMarks, print, runSearch, show, showMatch } from "./viewer-marks.ts";
 import { createToolbar } from "./viewer-toolbar.ts";
 
@@ -89,8 +89,8 @@ function toolbarFor(v: ViewerState) {
     fitPage: () => {
       const page = v.page;
       setZoom(v, fitPageZoom(innerSize(v), v.pages[page - 1]?.size ?? A4, v.rotation));
-      // The whole page in view: from its top
-      goToPage(v, page);
+      // The whole page in view, in the middle: a jump with room above would push its foot out of an area without padding
+      centerPage(v, page);
     },
     rotate: () => rotate(v),
     search: options.source.search ? (query) => void runSearch(v, query) : null,
