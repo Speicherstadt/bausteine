@@ -97,9 +97,11 @@ its result or `{ error }`. Show a failed authorization check locally. Never redi
 
 ### Storage contract
 
-Implement [`OAuthTransaction`](src/oauth/store.ts) for one issuer and resource. See the [serial test store](src/testing/oauth-store.ts)
-and [complete flow](src/oauth.test.ts). Serialize conflicting operations across workers, including the count, eviction
-and insertion of clients. At `maxUnusedClients` (default 50) the oldest client without a connection makes room.
+Implement [`OAuthTransaction`](src/oauth/store.ts) for one issuer and resource. See the
+[serial test store](https://github.com/Speicherstadt/bausteine/blob/main/packages/mcp/src/testing/oauth-store.ts)
+and [complete flow](https://github.com/Speicherstadt/bausteine/blob/main/packages/mcp/src/oauth.test.ts).
+Serialize conflicting operations across workers, including the count, eviction and insertion of clients.
+At `maxUnusedClients` (default 50) the oldest client without a connection makes room.
 
 Keep the code digest and **every** refresh digest linked to the grant until it ends (30 days of inactivity with
 rotation). Reusing a refresh token or repeating an otherwise valid code exchange revokes only that grant.
