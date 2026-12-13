@@ -7,7 +7,7 @@ import { isWellFormedText } from "./utf8.ts";
 /*
  * Encrypted bytes for files and objects. Layout, all lengths in bytes:
  *
- *   magic "SSEC" (4) | format version 0x01 (1) | key id (4) | salt (32) | nonce (12) | tag (16) | ciphertext
+ *   magic "SPSC" (4) | format version 0x01 (1) | key id (4) | salt (32) | nonce (12) | tag (16) | ciphertext
  *
  * Every value has its own key: HKDF-SHA256 (RFC 5869) over the master key with the random salt and the label below.
  * AES-256-GCM then runs once per key, so the limit of 2^32 encryptions per key that NIST SP 800-38D (section 8.3)
@@ -17,7 +17,7 @@ import { isWellFormedText } from "./utf8.ts";
  * header or a value read under another purpose (for example another object name) fails to decrypt.
  */
 
-const MAGIC = Buffer.from("SSEC", "ascii");
+const MAGIC = Buffer.from("SPSC", "ascii");
 const FORMAT = 1;
 const ID_LENGTH = 4;
 const SALT_LENGTH = 32;
