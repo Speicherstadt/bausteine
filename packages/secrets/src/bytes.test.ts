@@ -20,7 +20,7 @@ describe("Bytes", () => {
 
   it("the layout is the one the README describes: opened with HMAC and AES-GCM only", () => {
     const sealed = Buffer.from(encryptBytes(key, "ab/abcdef", PLAIN));
-    expect(sealed.subarray(0, 4).toString("ascii")).toBe("SSEC");
+    expect(sealed.subarray(0, 4).toString("ascii")).toBe("SPSC");
     expect(sealed[4]).toBe(1);
     expect(sealed.subarray(5, 9).toString("hex")).toBe("630dcd29");
     const salt = sealed.subarray(9, 41);
@@ -137,7 +137,7 @@ describe("Bytes", () => {
       // A value sealed with it by hand, in the layout of the README, does not open either
       const salt = Buffer.alloc(32, 1);
       const nonce = Buffer.alloc(12, 2);
-      const prefix = Buffer.concat([Buffer.from("SSEC"), Buffer.from([1]), Buffer.from(broken.id, "hex"), salt]);
+      const prefix = Buffer.concat([Buffer.from("SPSC"), Buffer.from([1]), Buffer.from(broken.id, "hex"), salt]);
       const cipher = createCipheriv("aes-256-gcm", hkdfByHand(bytes, salt, Buffer.from("speicherstadt/secrets/v1/bytes"), 32), nonce);
       cipher.setAAD(Buffer.concat([prefix, Buffer.from("p")]));
       const ciphertext = Buffer.concat([cipher.update(PLAIN), cipher.final()]);
@@ -183,7 +183,7 @@ describe("Bytes", () => {
     const version2 = Buffer.from(sealed);
     version2[4] = 2;
     const magic = Buffer.from(sealed);
-    magic.write("SSEX", 0, "ascii");
+    magic.write("SPSX", 0, "ascii");
     for (const foreign of [version2, magic, Buffer.concat([PLAIN, Buffer.alloc(100)]), Buffer.alloc(200)]) {
       expect(decryptBytes([key], "p", foreign)).toEqual({ ok: false, reason: "not_a_secret" });
       expect(keyIdOfBytes(foreign)).toBeUndefined();
