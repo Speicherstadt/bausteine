@@ -78,8 +78,9 @@ const oauth = createMcpOAuth({
 ```
 
 The app serves `resourceMetadata` and `serverMetadata` at the [MCP discovery URLs](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
-It handles HTTP, request size and rate limits, and keeps secrets out of logs and caches. Each operation returns
-its result or `{ error }`. Show a failed authorization check locally. Never redirect to unchecked input.
+It handles HTTP, request size and rate limits, and keeps secrets out of logs and caches.
+`await` each operation to get its result or `{ error }`. Show a failed authorization check locally.
+Never redirect to unchecked input.
 
 1. Pass the parsed registration JSON to `oauth.register(body)`. Dynamic registration supports existing clients.
    [RFC 7591 §2](https://www.rfc-editor.org/rfc/rfc7591.html#section-2) defaults to Basic authentication and the
