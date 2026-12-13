@@ -147,12 +147,12 @@ function buildPages(v: ViewerState, info: PdfInfo) {
   if (Observer) {
     v.observer = new Observer(
       (entries) => {
-        for (const entry of entries) if (entry.isIntersecting) v.pages[Number((entry.target as HTMLElement).dataset.page) - 1]?.load();
+        for (const entry of entries) v.pages[Number((entry.target as HTMLElement).dataset.page) - 1]?.setNear(entry.isIntersecting);
       },
       { root: v.area, rootMargin: NEAR },
     );
     for (const p of v.pages) v.observer.observe(p.element);
-  } else for (const p of v.pages) p.load();
+  } else for (const p of v.pages) p.setNear(true);
   v.page = 1;
   measure(v);
   v.paint();
@@ -165,11 +165,11 @@ function buildPages(v: ViewerState, info: PdfInfo) {
 /** Instead of the pages: the reason, and a new attempt or the download */
 function showError(v: ViewerState, error: unknown) {
   const { doc, labels, options } = v;
-  const { message, retry } = options.describeError?.(error) ?? { message: labels.documentError, retry: true };
+  const { message, retry, download = true } = options.describeError?.(error) ?? { message: labels.documentError, retry: true };
   const card = create(doc, "div", "pdf-viewer-error");
   card.setAttribute("role", "alert");
   card.append(create(doc, "p", "", message));
-  const href = options.download ? safeUrl(options.download.url, doc.baseURI) : null;
+  const href = options.download && download ? safeUrl(options.download.url, doc.baseURI) : null;
   if (retry) {
     const again = create(doc, "button", "pdf-viewer-button pdf-viewer-retry", labels.retry);
     again.type = "button";

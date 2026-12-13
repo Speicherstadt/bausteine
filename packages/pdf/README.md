@@ -136,7 +136,7 @@ const viewer = createPdfViewer(element, {
   labels: { pageCount: (n) => `von ${n}`, zoomIn: "Vergrößern" /* … */ }, // missing words are English
   download: { url: `/documents/${id}/file`, filename: "invoice.pdf" }, // optional
   print: false, // no print button; default true
-  describeError: (error) => ({ message: "…", retry: true }), // when info fails; optional
+  describeError: (error) => ({ message: "…", retry: false, download: true }), // when info fails; optional
   onError: (error) => log(error), // errors of text, search and print; optional
   onWordClick: (word, page) => {}, // optional
 });
@@ -157,8 +157,10 @@ instead of the whole page.
 Every page stands as a box of its size from the start, so the scroll bar and paging are right at once; image and text
 of a page load when it comes within 400 pixels of the visible area. The viewer shows at most `maxPages` pages
 (default 5,000): `info` counts every page of the file, and an empty page costs a PDF from outside a few bytes. The
-image is chosen from `imageWidths` by `srcset` for the width it stands at. A page whose image fails shows a message with a new attempt; when `info` fails, the
-viewer shows the reason from `describeError` and a new attempt, or the download where a new attempt cannot help.
+image is chosen from `imageWidths` by `srcset` for the width it stands at; after a zoom only the pages near the visible
+area load a new width, the others when they come near. A page whose image fails shows a message with a new attempt.
+When `info` fails, the viewer shows the reason from `describeError` and a new attempt, or the download where a new
+attempt cannot help; `download: false` leaves it out, for a file that is gone.
 Errors of text, search and print go to `onError`.
 
 Print takes the page images at the smallest of `imageWidths` from 1600 pixels on (about 190 dpi on A4), or the largest,

@@ -47,8 +47,11 @@ export interface PdfViewerOptions {
   print?: boolean;
   /** A click on a word of the text layer */
   onWordClick?: (word: Word, page: number) => void;
-  /** When `source.info` fails: the reason and whether a new attempt can help; default the general message and yes */
-  describeError?: (error: unknown) => { message: string; retry: boolean };
+  /**
+   * When `source.info` fails: the reason and whether a new attempt can help; default the general message and yes.
+   * Without a new attempt the card offers the download, unless `download` is false (the file itself is gone)
+   */
+  describeError?: (error: unknown) => { message: string; retry: boolean; download?: boolean };
   /** Errors of text, search and print, for the app's log; the view goes on */
   onError?: (error: unknown) => void;
 }

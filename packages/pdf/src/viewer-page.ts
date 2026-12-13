@@ -36,6 +36,12 @@ export interface ViewerPage {
   setWidth: (width: number | null) => void;
   setRotation: (rotation: Rotation) => void;
   load: () => void;
+  /**
+   * Whether the page is near the visible area. Only then does its image follow zoom and width: otherwise a zoom step
+   * would load every page of a long document anew, and the visible ones would wait behind them. A page that comes near
+   * loads, and takes the width that holds by then.
+   */
+  setNear: (near: boolean) => void;
   setHighlights: (highlights: Highlight[]) => void;
   wordAt: (target: unknown) => Word | null;
   /** Scrolls the first box into the middle of the view; false when none lies on the page */
@@ -70,6 +76,7 @@ export function createPage(options: PageOptions): ViewerPage {
   let img: HTMLImageElement | null = null;
   let text: TextLayer | null = null;
   let loaded = false;
+  let near = false;
   let broken = false;
 
   const layout = () => {
@@ -83,7 +90,7 @@ export function createPage(options: PageOptions): ViewerPage {
       ["width", isSideways(turn) ? `${upright * 100}%` : "100%"],
       ["transform", `translate(-50%, -50%) rotate(${turn}deg)`],
     ]);
-    if (img) img.sizes = width === null ? FALLBACK_SIZES : `${Math.ceil(imageDisplayWidth(width, size, turn))}px`;
+    if (img && near) img.sizes = width === null ? FALLBACK_SIZES : `${Math.ceil(imageDisplayWidth(width, size, turn))}px`;
   };
 
   const fail = () => {
@@ -121,6 +128,13 @@ export function createPage(options: PageOptions): ViewerPage {
       .catch(options.onError);
   };
 
+  function load() {
+    if (loaded) return;
+    loaded = true;
+    showImage();
+    loadText();
+  }
+
   sheet.append(highlights.element);
   layout();
   return {
@@ -135,11 +149,12 @@ export function createPage(options: PageOptions): ViewerPage {
       rotation = next;
       layout();
     },
-    load: () => {
-      if (loaded) return;
-      loaded = true;
-      showImage();
-      loadText();
+    load,
+    setNear: (next) => {
+      near = next;
+      if (!near) return;
+      load();
+      layout();
     },
     setHighlights: highlights.set,
     wordAt: (target) => text?.wordAt(target) ?? null,

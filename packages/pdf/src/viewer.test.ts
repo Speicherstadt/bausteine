@@ -441,3 +441,65 @@ describe("print", () => {
     loading.mockRestore();
   });
 });
+
+describe("pages near the view", () => {
+  /** An observer the test drives: which pages come near and which go away */
+  function fakeObserver() {
+    const observers: { callback: IntersectionObserverCallback }[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      vi.fn(function (this: object, callback: IntersectionObserverCallback) {
+        observers.push({ callback });
+        return Object.assign(this, { observe: () => {}, disconnect: () => {}, unobserve: () => {} });
+      }),
+    );
+    return (near: Record<number, boolean>) => {
+      const entries = Object.entries(near).map(([page, isIntersecting]) => ({
+        target: host.querySelector(`[data-page='${page}']`),
+        isIntersecting,
+      }));
+      observers.at(-1)?.callback(entries as unknown as IntersectionObserverEntry[], {} as IntersectionObserver);
+    };
+  }
+  const sizes = (page: number) => q<HTMLImageElement>(`[data-page='${page}'] .pdf-viewer-image`)?.sizes;
+  const measured = () => {
+    const area = q(".pdf-viewer-area");
+    if (area) Object.defineProperty(area, "clientWidth", { value: 800 });
+  };
+
+  it("load only when they come near", async () => {
+    const near = fakeObserver();
+    await open();
+    expect(host.querySelectorAll(".pdf-viewer-image")).toHaveLength(0);
+    near({ 1: true });
+    expect(host.querySelectorAll(".pdf-viewer-image")).toHaveLength(1);
+  });
+
+  it("follow a zoom only near the view, a far page when it comes near", async () => {
+    const near = fakeObserver();
+    await open();
+    measured();
+    near({ 1: true, 3: true });
+    near({ 3: false });
+    viewer?.setZoom(2);
+    expect(sizes(1)).toBe("1600px");
+    // Page 3 has its image already, but far away it keeps its width: no new request for it
+    expect(sizes(3)).not.toBe("1600px");
+    near({ 3: true });
+    // Page 3 is landscape (800 × 600) and upright: as wide as the area at zoom 2
+    expect(sizes(3)).toBe("1600px");
+  });
+});
+
+describe("a card without the download", () => {
+  it("offers no download when the app says the file itself is gone", async () => {
+    await open({
+      source: source({ info: async () => Promise.reject(new Error("409")) }),
+      describeError: () => ({ message: "The file is missing.", retry: false, download: false }),
+      download: { url: "/files/7" },
+    });
+    expect(q(".pdf-viewer-error")?.textContent).toContain("The file is missing.");
+    expect(q(".pdf-viewer-error a")).toBeNull();
+    expect(q(".pdf-viewer-error button")).toBeNull();
+  });
+});
