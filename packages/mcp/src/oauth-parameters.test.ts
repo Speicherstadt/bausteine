@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { createMcpOAuth } from "./oauth.ts";
+import { memoryStore } from "./testing/oauth-store.ts";
 import { example, issuer, ok, redirect, resource } from "./testing/oauth-example.ts";
 
 // OAuth 2.1 draft 13 §§3.1–3.2: an empty value is absent, unrecognized parameters are ignored.
@@ -45,4 +47,31 @@ it("Angriff: an empty value hides a duplicate recognized field", async () => {
   const exchange = form(client, await approve(client));
   exchange.append("code_verifier", "");
   expect(await oauth.token(exchange)).toEqual({ error: "invalid_request" });
+});
+
+it.each([
+  { issuer: "http://app.example" },
+  { issuer: "https://app.example?tenant=1" },
+  { resource: "http://app.example/mcp" },
+  { tokenEndpoint: "http://app.example/token" },
+  { authorizationEndpoint: "http://app.example/consent" },
+  { registrationEndpoint: "http://app.example/register" },
+  { redirectUris: ["http://client.example/callback"] },
+  { redirectUris: [`${redirect}?state=fixed`] },
+  { scopes: [] },
+  { scopes: ["read write"] },
+  { maxUnusedClients: 0 },
+  { maxUnusedClients: 1.5 },
+])("Angriff: invalid OAuth configuration %j", (override) => {
+  const config = {
+    issuer,
+    resource,
+    authorizationEndpoint: `${issuer}/consent`,
+    registrationEndpoint: `${issuer}/register`,
+    tokenEndpoint: `${issuer}/token`,
+    redirectUris: [redirect],
+    scopes: ["read"],
+    transaction: memoryStore().transaction,
+  };
+  expect(() => createMcpOAuth({ ...config, ...override })).toThrow(TypeError);
 });
