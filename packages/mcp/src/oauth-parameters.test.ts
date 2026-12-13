@@ -109,3 +109,37 @@ it("reports the registered client's grants, callback and scope, including opt-in
   const renewable = ok(await oauth.register({ ...client, grant_types: ["authorization_code", "refresh_token"] }));
   expect(renewable.grant_types).toEqual(expect.arrayContaining(["authorization_code", "refresh_token"]));
 });
+
+// OAuth 2.1 draft 13 §§3.2.4 and 4.1.2.1 distinguish missing parameters from unsupported values and invalid grants.
+it("distinguishes missing and unsupported response and grant types", async () => {
+  const { oauth, register, query, form, approve } = example();
+  const client = await register();
+  const auth = query(client);
+  const exchange = form(client, await approve(client));
+  auth.set("response_type", "token");
+  exchange.set("grant_type", "password");
+  expect(await oauth.inspect(auth)).toEqual({ error: "unsupported_response_type" });
+  expect(await oauth.token(exchange)).toEqual({ error: "unsupported_grant_type" });
+  auth.delete("response_type");
+  exchange.set("grant_type", "");
+  expect.soft(await oauth.inspect(auth)).toEqual({ error: "invalid_request" });
+  expect(await oauth.token(exchange)).toEqual({ error: "invalid_request" });
+});
+
+it.each(["code", "code_verifier"])("reports a missing %s as an incomplete exchange", async (field) => {
+  const { oauth, register, form, approve } = example();
+  const client = await register();
+  const code = await approve(client);
+  const exchange = form(client, code);
+  exchange.delete(field);
+  expect(await oauth.token(exchange)).toEqual({ error: "invalid_request" });
+  // Missing PKCE proof still consumes an unused code, like any other failed proof.
+  if (field === "code_verifier") expect(await oauth.token(form(client, code))).toEqual({ error: "invalid_grant" });
+});
+
+it("distinguishes a missing refresh token from an invalid one", async () => {
+  const { register, refresh } = example();
+  const client = await register();
+  expect(await refresh(client, "unknown")).toEqual({ error: "invalid_grant" });
+  expect(await refresh(client, "")).toEqual({ error: "invalid_request" });
+});
