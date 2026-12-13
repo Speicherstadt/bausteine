@@ -25,14 +25,20 @@ Functions that decrypt take a key ring: `keys[0]` is the current key, the others
 ## Text
 
 ```ts
+import { purposeOf } from "@speicherstadt/secrets/purpose";
 import { decryptText, encryptText } from "@speicherstadt/secrets/text";
 
-const stored = encryptText(key, "accounts\ntoken\n42", token); // "v1.630dcd29.r2bi…"
-const opened = decryptText([key, oldKey], "accounts\ntoken\n42", stored);
+const purpose = purposeOf("accounts", "token", 42); // '["accounts","token",42]'
+const stored = encryptText(key, purpose, token); // "v1.630dcd29.r2bi…"
+const opened = decryptText([key, oldKey], purpose, stored);
 if (!opened.ok) throw new Error(`token: ${opened.reason}`);
 ```
 
-The purpose names the place of the value, for example table, column and row. It is authenticated together with the key id: a value copied to another row, or one whose key id was rewritten, does not decrypt. An empty purpose is refused when encrypting, and so is one with an unpaired surrogate (as UTF-8 it would be the bytes of another purpose); the same holds for bytes and subkeys.
+The purpose names the place of the value, for example table, column and row. It is authenticated together with the key id: a value copied to another row, or one whose key id was rewritten, does not decrypt.
+
+`purposeOf` is the recommended way to write it: the parts, each a non-empty text or a safe integer, as a JSON array. One fixed purpose for every row does not bind a value to its row, and parts joined with a separator are ambiguous (`a:b` + `c` is `a` + `b:c`). Any other well-formed text still works as a purpose, so values written earlier keep theirs.
+
+An empty purpose is refused when encrypting, and so is one with an unpaired surrogate (as UTF-8 it would be the bytes of another purpose); the same holds for bytes and subkeys.
 
 `encryptText` also refuses a plain text with an unpaired surrogate, as `"🔑".slice(0, 1)` leaves one: as UTF-8 it would be stored as U+FFFD and come back as another text.
 
