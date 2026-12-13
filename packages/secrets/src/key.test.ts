@@ -46,8 +46,46 @@ describe("Key", () => {
     expect(Buffer.from(withBlank, "base64").equals(Buffer.from(KEY_BASE64, "base64"))).toBe(true);
     expect(parseKey(withBlank).ok).toBe(false);
     expect(parseKey(`${KEY_BASE64}\n`).ok).toBe(false);
-    // base64url ("_" for "/") and missing padding are not what `openssl rand -base64 32` prints
-    expect(parseKey(Buffer.alloc(32, 0xff).toString("base64url")).ok).toBe(false);
     expect(parseKey(Buffer.alloc(32, 0xff).toString("base64")).ok).toBe(true);
+  });
+
+  it("reads one key in four spellings: standard base64 or base64url, with or without padding", () => {
+    // These bytes need "+" and "/" in standard base64, "-" and "_" in base64url
+    const bytes = Uint8Array.from({ length: 32 }, (_, i) => (i % 2 === 0 ? 0xfb : 0xff));
+    const standard = Buffer.from(bytes).toString("base64");
+    // Without padding, as schreibzeug @ 3cc9ad1 writes its key file (apps/server/src/auth/secret.ts)
+    const url = Buffer.from(bytes).toString("base64url");
+    expect([standard, url]).toEqual(["+//7//v/+//7//v/+//7//v/+//7//v/+//7//v/+/8=", "-__7__v_-__7__v_-__7__v_-__7__v_-__7__v_-_8"]);
+    for (const spelling of [standard, standard.replace("=", ""), url, `${url}=`]) {
+      const parsed = parseKey(spelling);
+      expect(parsed.ok && Buffer.from(parsed.key.bytes).equals(bytes)).toBe(true);
+      expect(parsed.ok && parsed.key.id).toBe(keyId(bytes));
+    }
+  });
+
+  it("Angriff: the two alphabets mixed in one key are neither spelling", () => {
+    const standard = Buffer.alloc(32, 0xfb).toString("base64");
+    const url = Buffer.alloc(32, 0xfb).toString("base64url");
+    // Node decodes every one of these to the same 32 bytes
+    for (const mixed of [standard.replace("+", "-"), standard.replace("/", "_"), url.replace("-", "+"), url.replace("_", "/")]) {
+      expect(Buffer.from(mixed, "base64").equals(Buffer.alloc(32, 0xfb))).toBe(true);
+      expect(parseKey(mixed).ok).toBe(false);
+    }
+  });
+
+  it("Angriff: a mistyped end of the key does not pass as the same key", () => {
+    // The last character holds 4 bits of the key and 2 spare ones, which the decoder ignores: "9", "+" and "/" in
+    // place of the "8" give the same 32 bytes, as does a padding that is too long
+    const unpadded = KEY_BASE64.replace("=", "");
+    const respelled = [`${unpadded.slice(0, -1)}9=`, `${unpadded.slice(0, -1)}9`, `${unpadded.slice(0, -1)}-`, `${KEY_BASE64}=`, `${unpadded}==`];
+    for (const spelling of respelled) {
+      expect(Buffer.from(spelling, "base64").equals(Buffer.from(KEY_BASE64, "base64"))).toBe(true);
+      expect(parseKey(spelling).ok).toBe(false);
+    }
+    // Padding inside the key, a key of 31 or 33 bytes in base64url, and what is no text
+    expect(parseKey(`${unpadded.slice(0, 20)}=${unpadded.slice(20)}`).ok).toBe(false);
+    expect(parseKey(Buffer.alloc(31).toString("base64url")).ok).toBe(false);
+    expect(parseKey(Buffer.alloc(33).toString("base64url")).ok).toBe(false);
+    expect(parseKey([KEY_BASE64] as unknown as string).ok).toBe(false);
   });
 });
