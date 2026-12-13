@@ -55,6 +55,25 @@ const asUser = async <T>(uid: number | undefined, run: () => Promise<T>): Promis
   }
 };
 
+/**
+ * Why this process may not switch to the user and back, or undefined if it may. Being root is not enough: root without
+ * CAP_SETUID and CAP_SETGID is refused (EPERM), and so is root in a user namespace that maps no other user (EINVAL).
+ */
+const switchRefusal = (uid: number): string | undefined => {
+  if (typeof process.seteuid !== "function" || typeof process.setegid !== "function") return "this runtime cannot switch users";
+  try {
+    process.setegid(uid);
+    process.seteuid(uid);
+    return process.geteuid?.() === uid ? undefined : "the switch did not take";
+  } catch (error) {
+    return `the switch was refused (${(error as NodeJS.ErrnoException).code})`;
+  } finally {
+    // Back to root, which needs no right; if even that fails, the tests after this one must not run as someone else
+    process.seteuid(0);
+    process.setegid(0);
+  }
+};
+
 describe("Key file that cannot be closed", () => {
   it.skipIf(!posix)("a key file on a read-only file system is read as it is", async () => {
     const file = join(dir, "secret.key");
@@ -80,7 +99,8 @@ describe("Key file that cannot be closed", () => {
     ["root", undefined],
     ["a user who does not own the file", OTHER_USER],
   ] as const)("reads the key from a read-only mount as %s", async ([_who, uid], { skip }) => {
-    skip(uid !== undefined && typeof process.seteuid !== "function", "this runtime cannot switch to another user");
+    const refusal = uid === undefined ? undefined : switchRefusal(uid);
+    skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
     // Others must be able to pass through to the mount
     await chmod(dir, 0o755);
     const mount = join(dir, "mount");
