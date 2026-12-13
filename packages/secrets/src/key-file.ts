@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -36,22 +36,20 @@ const textOf = async (file: string): Promise<string | undefined> => {
 
 /** The keys of the lines. One line that is no key refuses the whole file: skipped, it would be an old key gone missing. */
 const keysOf = (file: string, content: string): KeyRing => {
-  const keys: Key[] = [];
-  const lineOf = new Map<string, number>();
+  const found: { key: Key; line: number }[] = [];
   for (const [index, line] of content.split("\n").entries()) {
     const text = line.trim();
     if (text === "") continue;
     const parsed = parseKey(text);
     // The messages name the line, never what it says: it may be a key with a typo
     if (!parsed.ok) throw new Error(`${file}: line ${index + 1} is not a key (expected 32 bytes as base64 or base64url); the file is left untouched`);
-    // A key that stands twice is a slip of the operator, most likely the old key put on top again instead of a new one
-    const bytes = Buffer.from(parsed.key.bytes).toString("base64");
-    const first = lineOf.get(bytes);
-    if (first !== undefined) throw new Error(`${file}: line ${index + 1} repeats the key of line ${first}; the file is left untouched`);
-    lineOf.set(bytes, index + 1);
-    keys.push(parsed.key);
+    // A key that stands twice is a slip of the operator, most likely the old key put on top again instead of a new one.
+    // Compared in place: a copy to look the key up by would lie in the pool of Node's small Buffers (key.ts).
+    const first = found.find((earlier) => timingSafeEqual(earlier.key.bytes, parsed.key.bytes));
+    if (first) throw new Error(`${file}: line ${index + 1} repeats the key of line ${first.line}; the file is left untouched`);
+    found.push({ key: parsed.key, line: index + 1 });
   }
-  const [current, ...old] = keys;
+  const [current, ...old] = found.map((one) => one.key);
   if (!current) throw new Error(`${file}: not a key (expected 32 bytes as base64 or base64url); the file is left untouched`);
   return [current, ...old];
 };
@@ -97,8 +95,10 @@ export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   // The mode goes to every folder that is made here; one that is already there keeps its own
   await mkdir(dirname(file), { recursive: true, mode: FOLDER_OWNER_ONLY });
   try {
+    // As bytes of their own: of a text, writeFile makes a Buffer from the pool of Node's small Buffers (key.ts)
+    const line = new TextEncoder().encode(`${randomBytes(32).toString("base64")}\n`);
     // "wx" fails if the file appeared meanwhile, so two starts at once cannot end up with two keys
-    await writeFile(file, `${randomBytes(32).toString("base64")}\n`, { mode: OWNER_ONLY, flag: "wx" });
+    await writeFile(file, line, { mode: OWNER_ONLY, flag: "wx" });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }

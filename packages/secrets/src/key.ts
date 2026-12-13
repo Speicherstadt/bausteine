@@ -48,11 +48,14 @@ export const parseKey = (base64: string): KeyResult => {
   if (typeof base64 !== "string") return { ok: false };
   const encoding = STANDARD.test(base64) ? "base64" : URL_SAFE.test(base64) ? "base64url" : undefined;
   if (encoding === undefined) return { ok: false };
-  const bytes = Buffer.from(base64, encoding);
+  // Into memory of its own: Buffer.from would cut the bytes out of the pool that Node's small Buffers share, where they
+  // stay behind every `.buffer` of such a Buffer. The patterns above leave 43 characters, which are 32 bytes.
+  const bytes = Buffer.alloc(KEY_LENGTH);
+  bytes.write(base64, encoding);
   // Only the spelling the encoder writes is the key (text.ts does the same for a stored value)
   const unpadded = (text: string) => text.replace("=", "");
   if (unpadded(bytes.toString(encoding)) !== unpadded(base64)) return { ok: false };
-  return keyFromBytes(new Uint8Array(bytes));
+  return keyFromBytes(bytes);
 };
 
 /** The keys whose id is `id`. Ids are 32 bits, so two keys of one ring can share one; then both are tried. */
