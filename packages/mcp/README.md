@@ -102,7 +102,8 @@ and [complete flow](src/oauth.test.ts). Serialize conflicting operations across 
 and insertion of clients. At `maxUnusedClients` (default 50) the oldest client without a connection makes room.
 
 Keep the code digest and **every** refresh digest linked to the grant until it ends (30 days of inactivity with
-rotation). A spent code or refresh token revokes only that grant. **Commit even on an OAuth error** so revocation
+rotation). Reusing a refresh token or repeating an otherwise valid code exchange revokes only that grant.
+An invalid PKCE proof on a spent code cannot revoke the connection ([OAuth 2.1 draft 13 §7.5.3](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-7.5.3)). **Commit even on an OAuth error** so revocation
 and its audit entry survive. Roll back on a thrown storage error. There is no grace period, even for simultaneous
 requests. A retry after a lost response looks just like a copied token, so the person must authorize again
 ([RFC 6749 §4.1.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2), [RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)).

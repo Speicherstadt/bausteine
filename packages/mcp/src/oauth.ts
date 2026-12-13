@@ -75,6 +75,7 @@ async function decide(tx: OAuthTransaction, params: URLSearchParams, config: Mcp
   const checked = await inspect(tx, params, config);
   if (checked.error) return checked;
   const url = new URL(checked.redirectUri);
+  // RFC 9207 §2: both success and denial identify the issuer.
   url.searchParams.set("iss", config.issuer);
   const state = params.get("state");
   if (state !== null) url.searchParams.set("state", state);

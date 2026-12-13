@@ -33,20 +33,20 @@ async function exchange(tx: OAuthTransaction, client: OAuthClient, form: URLSear
   if (!code) return invalid;
   const grant = await tx.grant(digest(code));
   if (!grant || grant.clientId !== client.id || grant.resource !== form.get("resource")) return invalid;
-  // RFC 6749 §4.1.2: even an expired code can identify a still-live grant.
-  if (grant.tokens) {
-    await tx.revoke(grant.codeHash, "code_reuse");
-    return invalid;
-  }
+  // RFC 7636 §4.6 and OAuth 2.1 draft 13 §10.2: an optional redirect_uri must still match.
   const verifier = form.get("code_verifier") ?? "";
   const uri = form.get("redirect_uri");
+  const bound =
+    (uri === null || uri === grant.redirectUri) &&
+    /^[a-zA-Z0-9._~-]{43,128}$/.test(verifier) &&
+    createHash("sha256").update(verifier).digest("base64url") === grant.challenge;
+  // OAuth 2.1 draft 13 §7.5.3: the code alone must not let a third party revoke a connection.
+  if (grant.tokens) {
+    if (bound) await tx.revoke(grant.codeHash, "code_reuse");
+    return invalid;
+  }
   const now = Date.now();
-  if (
-    grant.codeExpiresAt <= now ||
-    (uri !== null && uri !== grant.redirectUri) ||
-    !/^[a-zA-Z0-9._~-]{43,128}$/.test(verifier) ||
-    createHash("sha256").update(verifier).digest("base64url") !== grant.challenge
-  ) {
+  if (!bound || grant.codeExpiresAt <= now) {
     await tx.revoke(grant.codeHash, "invalid_exchange");
     return invalid;
   }
