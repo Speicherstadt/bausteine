@@ -76,6 +76,12 @@ describe("Key file with several keys", () => {
     expect(await idsOf()).toEqual([NEW_ID, "6ac3909c", OLD_ID]);
   });
 
+  it("a byte order mark in front of the first key is skipped like the blanks around a key", async () => {
+    // Editors on Windows write U+FEFF at the start of a file; trim() counts it as a blank
+    await writeFile(file, `\uFEFF${NEW_BASE64}\r\n${KEY_BASE64}\r\n`, { mode: 0o600 });
+    expect(await idsOf()).toEqual([NEW_ID, OLD_ID]);
+  });
+
   it("Angriff: a damaged line is not dropped without a word, which would leave an old key missing", async () => {
     const damaged = [
       "not a key",
