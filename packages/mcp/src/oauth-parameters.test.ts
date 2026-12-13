@@ -85,3 +85,27 @@ it("Angriff: the client_id in the form contradicts Basic authentication", async 
   exchange.set("client_id", client_id);
   expect(await oauth.token(exchange, basic)).toHaveProperty("access_token");
 });
+
+// RFC 8414 §2 and RFC 7591 §3.2.1: discovery lists server capabilities, registration returns the client's metadata.
+it("advertises all supported token authentication methods and grants", () => {
+  const { oauth } = example({ scopes: ["files:read"] });
+  expect(oauth.resourceMetadata.scopes_supported).toEqual(["files:read"]);
+  expect(oauth.serverMetadata).toMatchObject({
+    issuer,
+    scopes_supported: ["files:read"],
+    response_types_supported: ["code"],
+    grant_types_supported: expect.arrayContaining(["authorization_code", "refresh_token"]),
+    token_endpoint_auth_methods_supported: expect.arrayContaining(["none", "client_secret_basic", "client_secret_post"]),
+    authorization_response_iss_parameter_supported: true,
+  });
+});
+
+it("reports the registered client's grants, callback and scope, including opt-in refresh", async () => {
+  const { oauth } = example();
+  const client = { redirect_uris: [redirect], token_endpoint_auth_method: "none", scope: "write" };
+  const initial = ok(await oauth.register(client));
+  expect(initial).toMatchObject({ ...client, grant_types: ["authorization_code"], response_types: ["code"] });
+  expect(initial).not.toHaveProperty("client_secret");
+  const renewable = ok(await oauth.register({ ...client, grant_types: ["authorization_code", "refresh_token"] }));
+  expect(renewable.grant_types).toEqual(expect.arrayContaining(["authorization_code", "refresh_token"]));
+});
