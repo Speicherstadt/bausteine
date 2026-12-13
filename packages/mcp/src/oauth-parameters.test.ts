@@ -143,3 +143,14 @@ it("distinguishes a missing refresh token from an invalid one", async () => {
   expect(await refresh(client, "unknown")).toEqual({ error: "invalid_grant" });
   expect(await refresh(client, "")).toEqual({ error: "invalid_request" });
 });
+
+it.each(["unknown", "spent"])("reports a missing PKCE verifier when the code is %s and preserves active tokens", async (kind) => {
+  const { oauth, register, form, approve, active } = example();
+  const client = await register();
+  const code = await approve(client);
+  const tokens = ok(await oauth.token(form(client, code)));
+  const exchange = form(client, kind === "spent" ? code : "unknown");
+  exchange.delete("code_verifier");
+  expect(await oauth.token(exchange)).toEqual({ error: "invalid_request" });
+  expect(active(tokens.access_token)).toBe(true);
+});
