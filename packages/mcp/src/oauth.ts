@@ -98,8 +98,10 @@ async function decide(tx: OAuthTransaction, params: URLSearchParams, config: Mcp
   }
   // OAuth 2.1 draft 13 §2.3: retain the original query without re-encoding it.
   const url = new URL(checked.redirectUri);
-  url.search += `${url.search ? "&" : ""}${response}`;
-  return { redirect: url.href };
+  // RFC 3986 Appendix A allows apostrophes in a query. URL escapes them even in valid URIs.
+  const query = checked.redirectUri.match(/^[^?]*(\?(?:[\w.~!$&'()*+,;=:@/?-]|%[a-fA-F0-9]{2})+)$/)?.[1] ?? url.search;
+  url.search = "";
+  return { redirect: `${url.href}${query}${query ? "&" : "?"}${response}` };
 }
 
 /** The app authenticates the person and binds their consent to the inspected request. */
