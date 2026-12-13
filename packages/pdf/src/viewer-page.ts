@@ -64,6 +64,18 @@ function image(options: PageOptions, width: number | null, onFail: () => void): 
   return img;
 }
 
+/** Scrolls a stand-in at the first box into the middle; turned with the sheet, the browser works out where it stands */
+function reveal(doc: Pick<Document, "createElement">, layer: HTMLElement, size: PageSize, boxes: Box[]): boolean {
+  const styles = boxes.map((box) => boxStyle(box, size)).find((found) => found !== null);
+  if (!styles) return false;
+  const spot = create(doc, "div", "pdf-viewer-spot");
+  setStyles(spot, styles);
+  layer.append(spot);
+  spot.scrollIntoView({ block: "center", inline: "nearest" });
+  spot.remove();
+  return true;
+}
+
 export function createPage(options: PageOptions): ViewerPage {
   const { doc, number, size, labels } = options;
   const element = create(doc, "div", "pdf-viewer-page");
@@ -158,16 +170,6 @@ export function createPage(options: PageOptions): ViewerPage {
     },
     setHighlights: highlights.set,
     wordAt: (target) => text?.wordAt(target) ?? null,
-    reveal: (boxes) => {
-      const styles = boxes.map((box) => boxStyle(box, size)).find((found) => found !== null);
-      if (!styles) return false;
-      // A stand-in at the place, turned with the sheet: the browser works out where it stands
-      const spot = create(doc, "div", "pdf-viewer-spot");
-      setStyles(spot, styles);
-      highlights.element.append(spot);
-      spot.scrollIntoView({ block: "center", inline: "nearest" });
-      spot.remove();
-      return true;
-    },
+    reveal: (boxes) => reveal(doc, highlights.element, size, boxes),
   };
 }
