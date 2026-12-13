@@ -68,7 +68,17 @@ import { deriveKey } from "@speicherstadt/secrets/derive";
 const nameKey = deriveKey(key, "object-names"); // 32 bytes, e.g. for HMAC-SHA256 over object names
 ```
 
-HKDF-SHA256 with an empty salt and `speicherstadt/secrets/v1/subkey\n<purpose>` as `info`. The same key and purpose always give the same subkey, 16 to 64 bytes long. A subkey changes when the master key is rotated: what was named or signed with it has to be redone.
+A third argument sets the length, 16 to 64 bytes: `deriveKey(key, "cache", 16)`. The same key, purpose and length always give the same subkey. Another length gives an unrelated subkey, not the start of the longer one. A subkey changes when the master key is rotated: what was named or signed with it has to be redone.
+
+HKDF-SHA256 (RFC 5869) with an empty salt. `info` is three parts without separators:
+
+| Bytes | Content |
+|---|---|
+| 32 | `speicherstadt/secrets/v1/subkey` and a line feed (`0x0a`) |
+| 2 | Length of the subkey in bytes, big-endian: `0x00 0x20` for 32 |
+| rest | Purpose in UTF-8 |
+
+HKDF itself leaves the length out of the calculation, so it is bound here, as TLS 1.3 does (RFC 8446, section 7.1). For the key `0x00` to `0x1f` and the purpose `object-names`, the 32 bytes are `e503b46842f07a4386ea262cba7bbbf6a877d6290b8472a44e72b914b77932f7`.
 
 ## Check value at start
 
