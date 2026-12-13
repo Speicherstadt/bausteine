@@ -7,7 +7,13 @@ import { type Key, parseKey } from "./key.ts";
 /*
  * A key kept in a file, for apps that run without configuration: made once on the first start, readable by the owner
  * only (mode 0600), and never overwritten. A copy of the database alone then reveals no secret.
+ *
+ * The file holds one key per line and nothing else: the first line is the current key, the lines below are old keys
+ * that still open what they wrote. The operator rotates by putting a new key on top.
  */
+
+/** `keys[0]` is the current key, as in every ring; a key file always holds at least one */
+type KeyRing = readonly [Key, ...Key[]];
 
 const OWNER_ONLY = 0o600;
 /** For the folders made here: whoever may write to the folder can delete or replace the key file, whatever its mode */
@@ -27,17 +33,38 @@ const textOf = async (file: string): Promise<string | undefined> => {
   }
 };
 
-const read = async (file: string): Promise<Key | undefined> => {
+/** The keys of the lines. One line that is no key refuses the whole file: skipped, it would be an old key gone missing. */
+const keysOf = (file: string, content: string): KeyRing => {
+  const keys: Key[] = [];
+  const lineOf = new Map<string, number>();
+  for (const [index, line] of content.split("\n").entries()) {
+    const text = line.trim();
+    if (text === "") continue;
+    const parsed = parseKey(text);
+    // The messages name the line, never what it says: it may be a key with a typo
+    if (!parsed.ok) throw new Error(`${file}: line ${index + 1} is not a key (expected 32 bytes as base64); the file is left untouched`);
+    // A key that stands twice is a slip of the operator, most likely the old key put on top again instead of a new one
+    const bytes = Buffer.from(parsed.key.bytes).toString("base64");
+    const first = lineOf.get(bytes);
+    if (first !== undefined) throw new Error(`${file}: line ${index + 1} repeats the key of line ${first}; the file is left untouched`);
+    lineOf.set(bytes, index + 1);
+    keys.push(parsed.key);
+  }
+  const [current, ...old] = keys;
+  if (!current) throw new Error(`${file}: not a key (expected 32 bytes as base64); the file is left untouched`);
+  return [current, ...old];
+};
+
+const read = async (file: string): Promise<KeyRing | undefined> => {
   let content = await textOf(file);
   // Creating the file and writing the key into it are two steps (loadKeyFile): an empty file is most likely another
   // start between them and gets a moment to finish. One that stays empty is refused like any other damaged file.
-  for (let waited = 0; content === "" && waited < WRITE_WAIT_MS; waited += WRITE_POLL_MS) {
+  for (let waited = 0; content?.trim() === "" && waited < WRITE_WAIT_MS; waited += WRITE_POLL_MS) {
     await sleep(WRITE_POLL_MS);
     content = await textOf(file);
   }
   if (content === undefined) return undefined;
-  const parsed = parseKey(content.trim());
-  if (!parsed.ok) throw new Error(`${file}: not a key (expected 32 bytes as base64); the file is left untouched`);
+  const keys = keysOf(file, content);
   // Windows has no such modes; there the folder's permissions decide
   if (process.platform !== "win32" && ((await stat(file)).mode & 0o077) !== 0) {
     // Only a read-only file system (EROFS), as with a mounted secret, is accepted: nothing can be changed there, and the
@@ -46,15 +73,15 @@ const read = async (file: string): Promise<Key | undefined> => {
       if (error.code !== "EROFS") throw error;
     });
   }
-  return parsed.key;
+  return keys;
 };
 
 /**
- * The key in `file`. A missing file is created with a random key, missing folders with mode 0700; an existing file is
- * read, tightened to mode 0600 if others could read it (left as it is on a read-only file system), and refused if it
- * does not hold a key.
+ * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
+ * 0700; an existing file is read, tightened to mode 0600 if others could read it (left as it is on a read-only file
+ * system), and refused if a line of it is not a key.
  */
-export const loadKeyFile = async (file: string): Promise<Key> => {
+export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);
   if (existing) return existing;
   // The mode goes to every folder that is made here; one that is already there keeps its own
@@ -65,7 +92,7 @@ export const loadKeyFile = async (file: string): Promise<Key> => {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
-  const key = await read(file);
-  if (!key) throw new Error(`${file}: the key file disappeared while it was being created`);
-  return key;
+  const keys = await read(file);
+  if (!keys) throw new Error(`${file}: the key file disappeared while it was being created`);
+  return keys;
 };
