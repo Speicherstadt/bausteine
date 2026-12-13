@@ -358,3 +358,13 @@ it("Angriff: an ambiguous callback defaults to the first of several registered U
   params.delete("redirect_uri");
   expect(await oauth.inspect(params)).toEqual({ error: "invalid_request" });
 });
+
+it("retains the registered callback query string when appending OAuth responses", async () => {
+  const { oauth, register, query } = example();
+  const uri = "http://127.0.0.1:8080/cb?workspace=John%20Doe&session=~abc";
+  const params = query(await register(uri), uri);
+  for (const decision of [null, { subject: "owner", scopes: ["read"] }]) {
+    const { redirect } = ok(await oauth.authorize(params, decision));
+    expect(redirect.slice(0, uri.length + 1)).toBe(`${uri}&`);
+  }
+});
