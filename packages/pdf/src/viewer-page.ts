@@ -1,6 +1,6 @@
 /*
  * One page of the viewer: a box in the proportions of the page as it stands turned, and in it the sheet that turns,
- * with the image, the text layer and the marks. Image and text load once the viewer calls `load`, when the page comes
+ * with the image, the text layer and the marks. Image and text load once the viewer calls `load` or `setNear`, when the page comes
  * near the visible area.
  */
 import { create, setStyles } from "./dom.ts";
