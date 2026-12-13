@@ -75,3 +75,13 @@ it.each([
   };
   expect(() => createMcpOAuth({ ...config, ...override })).toThrow(TypeError);
 });
+
+it("Angriff: the client_id in the form contradicts Basic authentication", async () => {
+  const { oauth, approve, form, register } = example();
+  const { client_id, client_secret } = ok(await oauth.register({ redirect_uris: [redirect] }));
+  const basic = `Basic ${Buffer.from(`${client_id}:${client_secret}`).toString("base64")}`;
+  const exchange = form(await register(), await approve(client_id));
+  expect(await oauth.token(exchange, basic)).toEqual({ error: "invalid_client" });
+  exchange.set("client_id", client_id);
+  expect(await oauth.token(exchange, basic)).toHaveProperty("access_token");
+});
