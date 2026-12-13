@@ -16,7 +16,7 @@ if (!parsed.ok) throw new Error("MY_KEY: expected 32 bytes as base64");
 const key = parsed.key;
 ```
 
-`parseKey` accepts standard base64 of exactly 32 bytes, with or without padding, and nothing else, not even surrounding whitespace; Node's decoder would silently skip foreign characters.
+`parseKey` accepts exactly 32 bytes as standard base64 or base64url, with or without padding, and nothing else: no surrounding whitespace, no mix of the two alphabets, no other spelling of the same bytes. Node's decoder would silently skip foreign characters and ignore the spare bits of the last one.
 
 `keyFromBytes` takes the 32 bytes themselves, as a `Uint8Array`. A key object put together any other way is refused where it is used, unless it holds 32 bytes and an id of 8 hex digits: HKDF would derive keys from bytes of any length, even from none.
 
