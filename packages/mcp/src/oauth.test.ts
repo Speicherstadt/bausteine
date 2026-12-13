@@ -319,14 +319,21 @@ it("Angriff: an ambiguous callback defaults to the first of several registered U
   expect(await oauth.inspect(params)).toEqual({ error: "invalid_request" });
 });
 
-it("retains the registered callback query string when appending OAuth responses", async () => {
+it.each(["John%20Doe", "John%20O'Connor"])("retains the registered callback query string for %s when appending OAuth responses", async (workspace) => {
   const { oauth, register, query } = example();
-  const uri = "http://127.0.0.1:8080/cb?workspace=John%20Doe&session=~abc";
+  const uri = `http://127.0.0.1:8080/cb?workspace=${workspace}&session=~abc`;
   const params = query(await register(uri), uri);
   for (const decision of [null, { subject: "owner", scopes: ["read"] }]) {
     const { redirect } = ok(await oauth.authorize(params, decision));
     expect(redirect.slice(0, uri.length + 1)).toBe(`${uri}&`);
   }
+});
+
+it("keeps characters outside the URI grammar encoded in callback queries", async () => {
+  const { oauth, register, query } = example();
+  const uri = "http://127.0.0.1:8080/cb?workspace=Müller\x00x";
+  const result = ok(await oauth.authorize(query(await register(uri), uri), null));
+  expect(result.redirect).toContain("?workspace=M%C3%BCller%00x&");
 });
 
 it("stores the one-hour access and thirty-day inactivity deadlines from the latest rotation", async () => {
