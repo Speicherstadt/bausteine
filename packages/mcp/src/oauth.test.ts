@@ -338,3 +338,23 @@ it.each(["code_verifier", "redirect_uri"])("Angriff: an invalid %s on a used cod
   expect(active(tokens.access_token)).toBe(true);
   expect(await refresh(client, tokens.refresh_token!)).toHaveProperty("access_token");
 });
+
+it("defaults to the only registered redirect URI and accepts an OAuth 2.1 exchange without it", async () => {
+  const { oauth, register, query, form } = example();
+  const client = await register();
+  const params = query(client);
+  params.delete("redirect_uri");
+  expect(await oauth.inspect(params)).toMatchObject({ redirectUri: redirect });
+  const result = ok(await oauth.authorize(params, { subject: "owner", scopes: ["read"] }));
+  const exchange = form(client, new URL(result.redirect).searchParams.get("code")!);
+  exchange.delete("redirect_uri");
+  expect(await oauth.token(exchange)).toHaveProperty("access_token");
+});
+
+it("Angriff: an ambiguous callback defaults to the first of several registered URIs", async () => {
+  const { oauth, query } = example();
+  const client = ok(await oauth.register({ redirect_uris: [redirect, "http://127.0.0.1/callback"] }));
+  const params = query(client.client_id);
+  params.delete("redirect_uri");
+  expect(await oauth.inspect(params)).toEqual({ error: "invalid_request" });
+});
