@@ -29,7 +29,7 @@ export function show(v: ViewerState, mark: SearchHit): void {
   const target = v.pages[mark.page - 1];
   if (!target) return;
   target.load();
-  if (!target.reveal(mark.boxes)) goToPage(v, mark.page);
+  if (!target.reveal(mark.boxes, v.area)) goToPage(v, mark.page);
 }
 
 export function showMatch(v: ViewerState, index: number): void {

@@ -357,14 +357,30 @@ describe("search", () => {
     expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 2");
   });
 
-  it("scrolls the place of a mark into the middle, turned with its page", async () => {
+  it("scrolls the place of a mark into the middle of the area, turned with its page, and only the area", async () => {
+    const intoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
     const spots: { page: string | undefined; top: string; left: string }[] = [];
-    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
-      spots.push({ page: this.closest<HTMLElement>(".pdf-viewer-page")?.dataset.page, top: this.style.top, left: this.style.left });
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("pdf-viewer-area")) return rect(0, 100, 500, 400);
+      if (this.classList.contains("pdf-viewer-spot")) {
+        spots.push({ page: this.closest<HTMLElement>(".pdf-viewer-page")?.dataset.page, top: this.style.top, left: this.style.left });
+        // Below the area and past its right edge
+        return rect(520, 900, 30, 10);
+      }
+      return rect(0, 0, 0, 0);
     });
     await open();
+    const area = q(".pdf-viewer-area");
+    if (!area) throw new Error("no area");
     viewer?.show({ page: 2, boxes: [{ x: 300, y: 400, width: 60, height: 12 }] });
     expect(spots).toEqual([{ page: "2", top: "50%", left: "50%" }]);
+    // The middle of the spot (905) to the middle of the area (300), and its right edge (550) into it (500)
+    expect(area.scrollTop).toBe(605);
+    expect(area.scrollLeft).toBe(50);
+    // scrollIntoView would also scroll the page around the viewer, and with it the form someone types in
+    expect(intoView).not.toHaveBeenCalled();
     // The stand-in goes again; a mark without a box on the page goes to the page instead
     expect(q(".pdf-viewer-spot")).toBeNull();
     viewer?.show({ page: 3, boxes: [] });

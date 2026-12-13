@@ -46,8 +46,8 @@ export interface ViewerPage {
   wordAt: (target: unknown) => Word | null;
   /** For the app's own things on the page (`pageOverlay`): over text and marks, in the sheet, letting clicks through */
   overlay: HTMLElement;
-  /** Scrolls the first box into the middle of the view; false when none lies on the page */
-  reveal: (boxes: Box[]) => boolean;
+  /** Scrolls the first box into the middle of `area`, and only `area`; false when none lies on the page */
+  reveal: (boxes: Box[], area: HTMLElement) => boolean;
 }
 
 /** Until the area is measured: the image as wide as the window */
@@ -67,14 +67,19 @@ function image(options: PageOptions, width: number | null, onFail: () => void): 
 }
 
 /** Scrolls a stand-in at the first box into the middle; turned with the sheet, the browser works out where it stands */
-function reveal(doc: Pick<Document, "createElement">, layer: HTMLElement, size: PageSize, boxes: Box[]): boolean {
+function reveal(doc: Pick<Document, "createElement">, layer: HTMLElement, size: PageSize, boxes: Box[], area: HTMLElement): boolean {
   const styles = boxes.map((box) => boxStyle(box, size)).find((found) => found !== null);
   if (!styles) return false;
   const spot = create(doc, "div", "pdf-viewer-spot");
   setStyles(spot, styles);
   layer.append(spot);
-  spot.scrollIntoView({ block: "center", inline: "nearest" });
+  // Not scrollIntoView: it scrolls every box around the viewer too, the page with a form someone types in included
+  const at = spot.getBoundingClientRect();
+  const view = area.getBoundingClientRect();
   spot.remove();
+  area.scrollTop += at.top + at.height / 2 - (view.top + view.height / 2);
+  if (at.left < view.left || at.width > view.width) area.scrollLeft += at.left - view.left;
+  else if (at.right > view.right) area.scrollLeft += at.right - view.right;
   return true;
 }
 
@@ -187,6 +192,6 @@ export function createPage(options: PageOptions): ViewerPage {
     setHighlights: highlights.set,
     wordAt: (target) => text?.wordAt(target) ?? null,
     overlay,
-    reveal: (boxes) => reveal(doc, highlights.element, size, boxes),
+    reveal: (boxes, area) => reveal(doc, highlights.element, size, boxes, area),
   };
 }
