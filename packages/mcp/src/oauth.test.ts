@@ -327,3 +327,14 @@ it("issues only the requested grant type and approved subset of scopes", async (
   expect(result.scope).toBe("read");
   expect(result).not.toHaveProperty("refresh_token");
 });
+
+it.each(["code_verifier", "redirect_uri"])("Angriff: an invalid %s on a used code revokes a legitimate connection", async (field) => {
+  const { oauth, register, approve, form, refresh, active } = example();
+  const client = await register();
+  const params = form(client, await approve(client));
+  const tokens = ok(await oauth.token(params));
+  params.set(field, field === "code_verifier" ? "z".repeat(43) : `${redirect}/other`);
+  expect(await oauth.token(params)).toEqual({ error: "invalid_grant" });
+  expect(active(tokens.access_token)).toBe(true);
+  expect(await refresh(client, tokens.refresh_token!)).toHaveProperty("access_token");
+});
