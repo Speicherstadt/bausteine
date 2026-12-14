@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageText, PdfInfo, SearchResult } from "./types.ts";
 import { createPdfViewer, type PdfViewer, type PdfViewerOptions, type PdfViewerSource } from "./viewer.ts";
@@ -714,6 +715,36 @@ describe("the search behind a button in a narrow toolbar", () => {
     expect(form()?.hasAttribute("data-open")).toBe(false);
     expect(document.activeElement).toBe(toggle());
   });
+
+  /** With the stylesheet of the viewer, which shows either the button or the field */
+  async function withStyles(test: () => Promise<void>) {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(`${import.meta.dirname}/viewer.css`, "utf8");
+    document.head.append(style);
+    try {
+      await test();
+    } finally {
+      style.remove();
+    }
+  }
+
+  it("closes with Escape also under the styles of the viewer, where the open search hides the button", () =>
+    withStyles(async () => {
+      await open({ narrow: true });
+      toggle()?.click();
+      press(field(), "Escape");
+      expect(form()?.hasAttribute("data-open")).toBe(false);
+      expect(document.activeElement).toBe(toggle());
+    }));
+
+  it("keeps the focus in the field on Escape in a wide toolbar, where the button never shows", () =>
+    withStyles(async () => {
+      await open();
+      field()?.focus();
+      press(field(), "Escape");
+      expect(getComputedStyle(field() as HTMLElement).display).not.toBe("none");
+      expect(document.activeElement).toBe(field());
+    }));
 
   it("keeps the field open while a search stands, and opens it for a search the app starts", async () => {
     await open({ narrow: true });
