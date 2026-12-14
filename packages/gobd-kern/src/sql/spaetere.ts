@@ -90,22 +90,39 @@ LANGUAGE sql IMMUTABLE ${SUCHPFAD} AS $$
 $$`;
 }
 
-// Gegenprobe an der zuletzt versiegelten Zeile der Art: Führt das Dokument von builder jedes neue Feld unter seinem Namen?
+/*
+ * Gegenprobe: Führt das Dokument von builder jedes neue Feld unter seinem Namen? Geprüft an der zuletzt versiegelten Zeile
+ * der Art, eine Spalte einer Kindtabelle an der zuletzt versiegelten Zeile mit Kindzeilen dort: An einer Zeile ohne
+ * Kindzeilen stünde jeder Name richtig, und die Prüfung fände einen anders genannten Wert später nie. Gibt es keine
+ * solche Zeile, gibt es auch keine Kindzeile eines älteren Formats, an der sich die Spalte füllen ließe.
+ */
 function probe(p: string, s: string): string {
   return `CREATE FUNCTION ${s}.${p}_seal_new_fields_probe(kind text, builder text, neu jsonb) RETURNS void
 LANGUAGE plpgsql STABLE ${SUCHPFAD} AS $$
 DECLARE
+  letzte jsonb;
   doc jsonb;
   e jsonb;
 BEGIN
   IF jsonb_array_length(neu) = 0 THEN
     RETURN;
   END IF;
-  SELECT ${s}.${p}_seal_build(builder, s.row_id) INTO doc FROM ${s}.seals s WHERE s.table_name = kind ORDER BY s.id DESC LIMIT 1;
-  IF doc IS NULL THEN
+  SELECT ${s}.${p}_seal_build(builder, s.row_id) INTO letzte FROM ${s}.seals s WHERE s.table_name = kind ORDER BY s.id DESC LIMIT 1;
+  IF letzte IS NULL THEN
     RETURN;
   END IF;
   FOR e IN SELECT x FROM jsonb_array_elements(neu) AS x LOOP
+    doc := letzte;
+    IF e ? 'teil' THEN
+      SELECT b.doc INTO doc FROM ${s}.seals s
+       CROSS JOIN LATERAL (SELECT ${s}.${p}_seal_build(builder, s.row_id) AS doc) b
+       WHERE s.table_name = kind AND jsonb_typeof(b.doc -> (e ->> 'teil')) IN ('array', 'object')
+         AND b.doc -> (e ->> 'teil') NOT IN ('[]'::jsonb, '{}'::jsonb)
+       ORDER BY s.id DESC LIMIT 1;
+      IF NOT FOUND THEN
+        doc := letzte;
+      END IF;
+    END IF;
     IF ${s}.${p}_seal_new_values(doc, e) IS NULL THEN
       RAISE EXCEPTION 'Das Dokument von % führt % nicht unter seinem Namen; die Zuordnung ist unklar', builder,
         coalesce((e ->> 'tabelle') || '.' || (e ->> 'feld'), e ->> 'tabelle') USING ERRCODE = 'check_violation';
@@ -145,10 +162,11 @@ $$`;
  * Befunde an Siegeln des Formats nr: je späterem Format mit new_fields dessen Dokument der Zeile, darin jedes spätere Feld.
  * Fehlt ein Feld im Dokument oder an einer Kindzeile (etwa weggelassen, weil es NULL ist), gilt es dort als leer; eine
  * Kindtabelle ist leer als leere Liste, leeres Objekt, NULL oder ohne Schlüssel. Fehlt die Dokumentfunktion des
- * späteren Formats, meldet das dessen eigener Durchlauf der Prüfung.
+ * späteren Formats, meldet das dessen eigener Durchlauf der Prüfung. Mit seal_id nur dieses Siegel, für die Prüfung je
+ * Zeile (<präfix>_integrity_rows), wenn eine Dokumentfunktion an einer Zeile scheitert.
  */
 function spaetereBefunde(p: string, s: string): string {
-  return `CREATE FUNCTION ${s}.${p}_seal_later_problems(kind text, nr integer, max_rows integer)
+  return `CREATE FUNCTION ${s}.${p}_seal_later_problems(kind text, nr integer, max_rows integer, seal_id bigint DEFAULT NULL)
 RETURNS TABLE (art text, tabelle text, zeile text, seq bigint, befund text)
 LANGUAGE sql STABLE ${SUCHPFAD} AS $$
   SELECT DISTINCT 'siegel'::text, kind, s.row_id::text, NULL::bigint, b.befund
@@ -174,7 +192,7 @@ LANGUAGE sql STABLE ${SUCHPFAD} AS $$
          WHERE nullif(x.x -> (e.e ->> 'feld'), 'null'::jsonb) IS NOT NULL
            AND x.x -> (e.e ->> 'feld') IS DISTINCT FROM e.e -> 'standard')
    ) b
-   WHERE s.table_name = kind AND s.format = nr AND z.doc IS NOT NULL
+   WHERE s.table_name = kind AND s.format = nr AND (seal_id IS NULL OR s.id = seal_id) AND z.doc IS NOT NULL
    ORDER BY 3, 5
    LIMIT max_rows
 $$`;

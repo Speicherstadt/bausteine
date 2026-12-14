@@ -210,7 +210,13 @@ function siegelJeArt(p: string, s: string): string {
       max_rows);
     -- Was erst ein späteres Format liest, bleibt an den Zeilen dieses Formats leer (spaetere.ts)
     IF NOT k.newest THEN
-      RETURN QUERY SELECT * FROM ${s}.${p}_seal_later_problems(k.kind, k.nr, max_rows);
+      -- Scheitert die Dokumentfunktion des späteren Formats an einer Zeile, ist das deren Befund, nicht das Ende der Prüfung
+      RETURN QUERY SELECT * FROM ${s}.${p}_integrity_rows(
+        format('SELECT * FROM ${s}.${p}_seal_later_problems(%L, %s, $1, $2)', k.kind, k.nr),
+        format($q$SELECT s.id AS schluessel, 'siegel' AS art, %1$L AS tabelle, s.row_id::text AS zeile, NULL::bigint AS seq,
+                         'Prüfung späterer Felder scheitert' AS befund
+                    FROM ${s}.seals s WHERE s.table_name = %1$L AND s.format = %2$s ORDER BY s.id$q$, k.kind, k.nr),
+        max_rows);
       CONTINUE;
     END IF;
 ${neuestesFormat(s)}
