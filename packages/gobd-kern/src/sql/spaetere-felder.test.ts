@@ -95,6 +95,62 @@ describe.skipIf(!testUrl)("Spätere Felder und Sperre für Migrationen", () => {
     expect(await befunde("auftraege")).toEqual(["siegel: Zeile in auftrag_notizen eingefügt, die das Siegel nicht abdeckt"]);
   });
 
+  // README, „Neue Kindtabelle“: als Liste oder Objekt. Eine Zeile je Beleg steht als Objekt, an alten Zeilen leer ('{}')
+  it("nimmt eine neue Kindtabelle als Objekt auf und meldet erst eine nachgetragene Zeile", async () => {
+    await sql.unsafe(`
+      CREATE TABLE lieferscheine (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kunde text NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('lieferscheine', 'locked_at');
+      CREATE TABLE lieferadressen (lieferschein_id uuid PRIMARY KEY REFERENCES lieferscheine, ort text NOT NULL);
+    `);
+    const alt = await db.festgeschrieben("lieferscheine", "'Kunde A'");
+    await db.migrieren(`SELECT kern_migration_begin();
+      CREATE FUNCTION kern_doc_lieferschein_2(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC
+        SELECT jsonb_build_object('id', t.id, 'kunde', t.kunde, 'locked_at', t.locked_at, 'lieferadressen',
+          coalesce((SELECT jsonb_build_object('ort', a.ort) FROM lieferadressen a WHERE a.lieferschein_id = t.id), '{}'::jsonb))
+          FROM lieferscheine t WHERE t.id = $1; END;
+      SELECT kern_seal_format('lieferscheine', 'kern_doc_lieferschein_2', '{}');
+      SELECT kern_migration_check();`);
+    expect(await befunde("lieferscheine")).toEqual([]);
+
+    await db.vorbei((tx) => tx`insert into lieferadressen (lieferschein_id, ort) values (${alt}, 'Hamburg')`);
+    expect(await befunde("lieferscheine")).toEqual(["siegel: Zeile in lieferadressen eingefügt, die das Siegel nicht abdeckt"]);
+  });
+
+  // Lässt die Dokumentfunktion NULL weg (jsonb_strip_nulls), fehlt das Feld an Kindzeilen, an denen es leer ist; das gilt
+  // als leer und darf den Wert an einer anderen Kindzeile derselben Zeile nicht verdecken
+  it("Angriff: eine neue Spalte einer Kindtabelle an einer Kindzeile füllen, während sie an einer anderen fehlt", async () => {
+    await sql.unsafe(`
+      CREATE TABLE rechnungen_nf (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kunde text NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('rechnungen_nf', 'locked_at');
+      CREATE TABLE posten_nf (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), rechnung_id uuid NOT NULL REFERENCES rechnungen_nf, text text NOT NULL);
+      CREATE FUNCTION kern_doc_rechnung_nf_2(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC
+        SELECT jsonb_build_object('id', t.id, 'kunde', t.kunde, 'locked_at', t.locked_at, 'posten_nf',
+          (SELECT coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'text', n.text) ORDER BY n.id), '[]'::jsonb)
+             FROM posten_nf n WHERE n.rechnung_id = t.id))
+          FROM rechnungen_nf t WHERE t.id = $1; END;
+      SELECT kern_seal_format('rechnungen_nf', 'kern_doc_rechnung_nf_2', '{}');
+    `);
+    const [{ id: alt }] = await sql`insert into rechnungen_nf (kunde) values ('Kunde A') returning id`;
+    await sql`insert into posten_nf (rechnung_id, text) values (${alt}, 'eins'), (${alt}, 'zwei')`;
+    await db.mitAkteur("anna", (tx) => tx`update rechnungen_nf set locked_at = now() where id = ${alt}`);
+    await db.festgeschrieben("rechnungen_nf", "'Kunde B'");
+    await db.migrieren(`SELECT kern_migration_begin(); ALTER TABLE posten_nf ADD COLUMN rabatt integer;
+      CREATE FUNCTION kern_doc_rechnung_nf_3(rid uuid) RETURNS jsonb LANGUAGE sql STABLE BEGIN ATOMIC
+        SELECT jsonb_build_object('id', t.id, 'kunde', t.kunde, 'locked_at', t.locked_at, 'posten_nf',
+          (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', n.id, 'text', n.text, 'rabatt', n.rabatt)) ORDER BY n.id), '[]'::jsonb)
+             FROM posten_nf n WHERE n.rechnung_id = t.id))
+          FROM rechnungen_nf t WHERE t.id = $1; END;
+      SELECT kern_seal_format('rechnungen_nf', 'kern_doc_rechnung_nf_3', '{}');
+      SELECT kern_migration_check();`);
+    expect(await sql`select new_fields from seal_formats where table_name = 'rechnungen_nf' and format = 3`).toEqual([
+      { new_fields: [{ tabelle: "posten_nf", feld: "rabatt", teil: "posten_nf", standard: null }] },
+    ]);
+    expect(await befunde("rechnungen_nf")).toEqual([]);
+
+    await db.vorbei((tx) => tx`update posten_nf set rabatt = 50 where id = (select id from posten_nf where rechnung_id = ${alt} order by id limit 1)`);
+    expect(await befunde("rechnungen_nf")).toEqual(["siegel: Spalte posten_nf.rabatt geändert, die das Siegel nicht abdeckt"]);
+  });
+
   // Die Zuordnung prüft der Kern an einer Zeile, die es gibt: Ein Feld unter einem anderen Schlüssel fände er später nicht
   it("lehnt ein Format ab, dessen Dokument eine neue Spalte nicht unter ihrem Namen führt", async () => {
     await sql.unsafe(`
