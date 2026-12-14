@@ -14,6 +14,7 @@
  * nicht von Nutzdaten unterscheiden, die zufällig so aussehen.
  */
 
+import { spaetereFelder } from "./spaetere.ts";
 import { SUCHPFAD, TEXTFORM } from "./vorlage.ts";
 
 /** Ein JSON-Pfad nur aus Schlüsseln und [*], in der Textform von Postgres: $."anhaenge"[*]."datei" */
@@ -29,6 +30,7 @@ export function dokumentTabellen(p: string, s: string): string[] {
   format integer NOT NULL,
   builder text NOT NULL,
   content_paths jsonpath[] NOT NULL DEFAULT '{}',
+  new_fields jsonb NOT NULL DEFAULT '[]',
   PRIMARY KEY (table_name, format),
   CONSTRAINT seal_formats_builder_prefix CHECK (starts_with(builder, '${p}_'))
 )`,
@@ -76,7 +78,7 @@ $$`,
 
 /** Funktionen rund um Dokument und Siegel; die Umstellung legt dieselben über eine ältere Vorlage */
 export function siegelFunktionen(p: string, s: string): string[] {
-  return [...dokument(p, s), versiegeln(p, s), ...bestand(p, s), ...standard(p, s), ...format(p, s), ...anmeldung(p, s)];
+  return [...dokument(p, s), versiegeln(p, s), ...bestand(p, s), ...standard(p, s), ...spaetereFelder(p, s), ...format(p, s), ...anmeldung(p, s)];
 }
 
 function dokument(p: string, s: string): string[] {
@@ -287,7 +289,8 @@ function format(p: string, s: string): string[] {
     // Neues Format für eine Art, ab jetzt für jedes neue Siegel. Ohne builder der Standard mit den heutigen Spalten, etwa
     // nach einer neuen Spalte. Eine eigene Funktion trägt das Präfix, damit sie im Sollbestand der Sperren steht, und ist
     // mit BEGIN ATOMIC angelegt, damit sie an ihren Spalten hängt wie der Standard; contents nennt als JSON-Pfade, wo
-    // ihr Dokument auf Inhalte in seal_contents verweist.
+    // ihr Dokument auf Inhalte in seal_contents verweist. new_fields hält fest, was es gegenüber dem vorigen Format neu
+    // liest (spaetere.ts).
     `CREATE FUNCTION ${s}.${p}_seal_format(kind text, builder text DEFAULT NULL, contents text[] DEFAULT NULL) RETURNS integer
 LANGUAGE plpgsql ${SUCHPFAD} AS $$
 DECLARE
@@ -296,6 +299,7 @@ DECLARE
   fn text := builder;
   paths jsonpath[] := coalesce(contents, '{}')::jsonpath[];
   sig regprocedure;
+  neu jsonb;
 BEGIN
   IF rel IS NULL THEN
     RAISE EXCEPTION 'Die Art % ist nicht versiegelt', kind USING ERRCODE = 'check_violation';
@@ -319,7 +323,8 @@ BEGIN
       RAISE EXCEPTION 'Das Format davor nennt Verweise auf Inhalte: contents angeben, ohne Verweise als leere Liste' USING ERRCODE = 'check_violation';
     END IF;
   END IF;
-  INSERT INTO ${s}.seal_formats (table_name, format, builder, content_paths) VALUES (kind, nr, fn, paths);
+  neu := ${s}.${p}_seal_new_fields_for(kind, rel, nr, fn);
+  INSERT INTO ${s}.seal_formats (table_name, format, builder, content_paths, new_fields) VALUES (kind, nr, fn, paths, neu);
   RETURN nr;
 END;
 $$`,
