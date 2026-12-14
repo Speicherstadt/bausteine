@@ -7,9 +7,8 @@ import type { PageSize, PdfInfo, SearchHit } from "./types.ts";
 import { clampPage, clampZoom, currentPage, type Rotation, rotateClockwise, scrollAnchor, scrollToAnchor, scrollTopForPage } from "./view.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
 import { createPage, type ViewerPage } from "./viewer-page.ts";
-import type { Toolbar } from "./viewer-toolbar.ts";
 import { safeUrl } from "./viewer-toolbar.ts";
-import type { PdfViewerOptions } from "./viewer.ts";
+import type { PdfViewerOptions, PdfViewerState } from "./viewer.ts";
 
 export interface Search {
   query: string;
@@ -27,7 +26,8 @@ export interface ViewerState {
   onError: (error: unknown) => void;
   area: HTMLElement;
   stack: HTMLElement;
-  toolbar: Toolbar | null;
+  /** Toolbars and the app (`subscribe`), told of every change */
+  listeners: Set<(state: PdfViewerState) => void>;
   pages: ViewerPage[];
   zoom: number;
   rotation: Rotation;
@@ -54,15 +54,28 @@ const MAX_PAGES = 5000;
 /** Space above a page the view jumps to */
 const JUMP_MARGIN = 8;
 
-export function refresh(v: ViewerState): void {
+export function viewerState(v: ViewerState): PdfViewerState {
   const s = v.search;
-  v.toolbar?.update({
+  return {
     page: v.page,
     pages: v.pages.length,
     zoom: v.zoom,
+    rotation: v.rotation,
     printing: v.printing,
     search: s && { query: s.query, total: s.hits.length, current: s.current, more: s.more, busy: s.busy },
-  });
+  };
+}
+
+/** Tells the toolbars and the app; an error in the app's listener goes to onError */
+export function refresh(v: ViewerState): void {
+  const state = viewerState(v);
+  for (const listener of v.listeners) {
+    try {
+      listener(state);
+    } catch (error) {
+      v.onError(error);
+    }
+  }
 }
 
 /** The area without its padding, in CSS pixels */

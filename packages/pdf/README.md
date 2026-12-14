@@ -134,30 +134,50 @@ const viewer = createPdfViewer(element, {
     search: (query) => fetch(`/documents/${id}/search?q=${encodeURIComponent(query)}`).then((r) => r.json()), // optional
   },
   labels: { pageCount: (n) => `von ${n}`, zoomIn: "Vergrößern" /* … */ }, // missing words are English
-  download: { url: `/documents/${id}/file`, filename: "invoice.pdf" }, // optional; toolbar: false for the card only
-  print: false, // no print button; default true
+  download: { url: `/documents/${id}/file`, filename: "invoice.pdf" }, // for the card and "download"; optional
+  toolbar: ["pages", "zoom", "fit", "rotate", "search", "print", "download"], // the default; false for none; optional
   describeError: (error) => ({ message: "…", retry: false, download: true }), // when info fails; optional
   onError: (error) => log(error), // errors of text, search and print; optional
   onWordClick: (word, page) => {}, // optional, not called for the click that ends a text selection
   pageOverlay: (page, layer, size) => {}, // the app's own layer on each page, size in points; may return a cleanup; optional
-  narrow: true, // the toolbar for a narrow column, without the container query; optional
-  toolbarEnd: (group) => {}, // the app's own buttons at the end of the toolbar; may return a cleanup; optional
-  belowToolbar: (row) => {}, // a row of the app's own between toolbar and pages; may return a cleanup; optional
 });
 
 viewer.goToPage(3);
 viewer.search("total");
 viewer.setMarks([{ page: 1, boxes: [box] }]); // the app's own marks, for example where a value was found
-viewer.show({ page: 1, boxes: [box] }); // scrolls its first box into the middle, or to its page without one; also setZoom(1.5), rotate(), state() for page, pages, zoom and rotation
+viewer.show({ page: 1, boxes: [box] }); // scrolls its first box into the middle, or to its page without one
+// also setZoom(1.5), fitPage(), rotate(), nextMatch(1), print() and state() for page, pages, zoom, rotation, search, printing
+const stop = viewer.subscribe((state) => {}); // now and on every change
+const toolbar = viewer.createToolbar(["pages", "spacer", "zoom", ownButton]); // { element, destroy }, for the app to place
 viewer.destroy(); // when the element goes; in React in the cleanup of an effect
 ```
 
 Plain DOM without a framework, so React and Solid apps mount it alike. The element needs a height; the pages scroll
-inside it. The toolbar has the page as a field to type into (Enter jumps), previous and next page, zoom out, the zoom
-in percent (a click fits the width), zoom in, fit page, rotate, the search with the number of matches and previous and
-next match (Enter again goes on, Shift+Enter back), download and print. While there are no pages (loading, or the
-card with the reason instead of them) it shows only the download; for a single page it leaves out the paging. The zoom gestures (below) zoom the pages
-instead of the whole page.
+inside it. The zoom gestures (below) zoom the pages instead of the whole page.
+
+The toolbar is built from parts in the order the app lists them in `toolbar`:
+
+- `"pages"`: the page as a field to type into (Enter jumps), previous and next page; left out for a single page.
+- `"zoom"`: zoom out, the zoom in percent (a click fits the width), zoom in.
+- `"fit"`: fit page. `"rotate"`: rotate.
+- `"search"`: the field with the number of matches and previous and next match (Enter again goes on, Shift+Enter back);
+  only with `source.search`.
+- `"print"`, and `"download"`: only with `download`.
+- `"spacer"`: grows, so the parts after it stand at the right end.
+- An element of the app's own, such as opening the file in a tab of its own: it stands as it is, also while there are
+  no pages. In React, render it into an element of the app and pass that.
+
+While there are no pages (loading, or the card with the reason instead of them) the toolbar shows only the download and
+the app's own parts. Without `toolbar` it has all built-in ones; `toolbar: false` builds none. An app that wants the
+toolbar elsewhere, for example above a row of its own over the pages, gives `toolbar: false` and puts
+`viewer.createToolbar(items)` where it wants; that toolbar follows the viewer until its `destroy` or the viewer's.
+An app that builds controls of its own uses the methods and `subscribe`.
+
+The toolbar measures its own width and below 30rem lays itself out narrow, without a size container (Chromium leaves
+out fields in some) and without an option: the paging without arrows, its field reading like text („1 of 2“) until it is
+pointed at, no fit page (the pages scroll, the field jumps, a narrow column fills its width anyway), and the search as
+a button until it is opened; open it takes a row of its own, and Escape in the empty field closes it again. The order
+stays the app's; what does not fit wraps.
 
 Every page stands as a box of its size from the start, so the scroll bar and paging are right at once; image and text
 of a page load when it comes within 400 pixels of the visible area. The viewer shows at most `maxPages` pages
@@ -175,20 +195,6 @@ page; in React, `createPortal` into the layer. The layer lets clicks through to 
 need `pointer-events: auto`. The page cuts off what reaches over its edge, so labels belong inside it; `size`
 (the page in points, like the boxes) helps to place them. A function it returns is called when the viewer goes.
 
-The toolbar has a narrow layout for an area below 30rem (a container query): the search is a button next to the paging
-until it is opened, then it takes a row of its own, and Escape in the empty field closes it again; the zoom stands in
-the row below. The paging there has no arrows, and the field reads like text („1 of 2“) until it is pointed at: the pages scroll, the field jumps. Fit page is left out there too. An app that turns the size
-container off (`container-type: normal` on `.pdf-viewer`) gives `narrow: true` or the class `pdf-viewer-narrow` on
-`.pdf-viewer` instead. An app that offers the download elsewhere gives `download: { url, toolbar: false }`: the toolbar
-leaves it out, the card for a document that cannot be shown keeps it.
-
-Buttons of the app's own, such as opening the file in a tab of its own, go into the toolbar instead of a second bar
-above the viewer: `toolbarEnd` hands the app an empty group at the right end of the toolbar once (in React,
-`createPortal` into it). It stays while there are no pages; in the narrow layout it follows the zoom. A function it
-returns is called when the viewer goes.
-`belowToolbar` hands a row between the toolbar and the pages the same way, for a control that belongs to the
-document, such as where a clicked word goes.
-
 Print takes the page images at the smallest of `imageWidths` from 1600 pixels on (about 190 dpi on A4), or the largest,
 into a box at the end of the body, opens the print dialog and removes the box again; `viewer.css` hides everything else
 while printing. The download is a link with `download`; only `http:`, `https:` and `blob:` addresses get one.
@@ -197,8 +203,11 @@ Buttons that have nothing to do (previous on the first page) stay in the tab ord
 has a name and a tooltip with the same words, the scrolling area takes the focus, and the number of matches is
 announced. A button that goes away with its click (a new attempt) leaves the focus in the area.
 
-The colours come from variables on `.pdf-viewer` or above it. Without them the viewer takes the colours around
-(`currentColor`, `Canvas`, `Highlight`) and the marks and selection the values shown here; for example:
+The app styles the viewer through variables on `.pdf-viewer` (they reach the toolbar in it), or on a
+`.pdf-viewer-toolbar` it put elsewhere; the inner classes are no interface. Besides the colours there are
+`--pdf-viewer-gap`, `--pdf-viewer-toolbar-gap` (between the parts of the toolbar), `--pdf-viewer-radius` and
+`--pdf-viewer-button-size`. Without them the viewer takes the colours around (`currentColor`, `Canvas`, `Highlight`)
+and the marks and selection the values shown here; for example:
 
 ```css
 .pdf-viewer {

@@ -5,6 +5,9 @@
  *
  *   const viewer = createPdfViewer(element, { source, labels, download: { url, filename } });
  *   viewer.destroy(); // when the element goes
+ *
+ * The toolbar is built from parts in the app's order (`toolbar`), or stands where the app puts it (`toolbar: false`
+ * and `viewer.createToolbar`). The app styles it through the variables in viewer.css.
  */
 import { create } from "./dom.ts";
 import { attachZoomGestures } from "./gestures.ts";
@@ -12,11 +15,26 @@ import type { PageText, PdfInfo, SearchHit, SearchResult, Word, PageSize } from 
 import { fitPageZoom, nextZoom, type Rotation } from "./view.ts";
 import { DEFAULT_LABELS } from "./viewer-labels.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
-import { takeOverlays, A4, centerPage, goToPage, innerSize, load, measure, rotate, setZoom, updatePage, type ViewerState } from "./viewer-layout.ts";
+import {
+  takeOverlays,
+  A4,
+  centerPage,
+  goToPage,
+  innerSize,
+  load,
+  measure,
+  rotate,
+  setZoom,
+  updatePage,
+  viewerState,
+  type ViewerState,
+} from "./viewer-layout.ts";
 import { paintMarks, print, runSearch, show, showMatch } from "./viewer-marks.ts";
-import { createToolbar } from "./viewer-toolbar.ts";
+import { createToolbar, DEFAULT_TOOLBAR, type ToolbarItem } from "./viewer-toolbar.ts";
 
 export type { PdfViewerLabels } from "./viewer-labels.ts";
+export type { ToolbarItem } from "./viewer-toolbar.ts";
+export { DEFAULT_TOOLBAR } from "./viewer-toolbar.ts";
 export { DEFAULT_LABELS } from "./viewer-labels.ts";
 
 export interface PdfViewerSource {
@@ -37,17 +55,15 @@ export interface PdfViewerOptions {
   /** Words of the viewer in the app's language; missing ones are English */
   labels?: Partial<PdfViewerLabels>;
   /**
-   * The original file; without it there is no download. `toolbar: false` keeps it off the toolbar, for an app that
-   * offers the download elsewhere, and leaves it on the card when the document cannot be shown
+   * The original file: for the card when the document cannot be shown, and for `"download"` in the toolbar. Without it
+   * there is no download
    */
-  download?: { url: string; filename?: string; toolbar?: boolean };
+  download?: { url: string; filename?: string };
   /**
    * Pages the viewer shows at most, a box each; default 5,000. The page count of a PDF from outside is what its page
    * tree says, and 100,000 empty pages fit into a few MiB
    */
   maxPages?: number;
-  /** Print button, from the page images; default true */
-  print?: boolean;
   /** A click on a word of the text layer */
   onWordClick?: (word: Word, page: number) => void;
   /**
@@ -66,21 +82,10 @@ export interface PdfViewerOptions {
    */
   pageOverlay?: (page: number, element: HTMLElement, size: PageSize) => unknown;
   /**
-   * The toolbar laid out for a narrow column, as the container query below 30rem does; for apps that turn the size
-   * container off. The class `pdf-viewer-narrow` on the `.pdf-viewer` element does the same
+   * The parts of the toolbar above the pages, in this order: built-in ones by name and elements of the app's own;
+   * default `DEFAULT_TOOLBAR`. `false` builds none, for an app that puts it elsewhere with `viewer.createToolbar`
    */
-  narrow?: boolean;
-  /**
-   * A group of the app's own at the end of the toolbar, for buttons the viewer does not know, such as opening the file
-   * in a tab of its own: so the app needs no second bar above the viewer. Called once with the empty group; it stays
-   * while there are no pages, for buttons that help then too. If it returns a function, the viewer calls it when it goes
-   */
-  toolbarEnd?: (element: HTMLElement) => unknown;
-  /**
-   * A row of the app's own between the toolbar and the pages, for a control that belongs to the document, such as
-   * where a clicked word goes. Called once with the empty row, like `toolbarEnd`
-   */
-  belowToolbar?: (element: HTMLElement) => unknown;
+  toolbar?: readonly ToolbarItem[] | false;
 }
 
 export interface PdfViewerState {
@@ -88,6 +93,9 @@ export interface PdfViewerState {
   pages: number;
   zoom: number;
   rotation: Rotation;
+  /** The search that stands: its words, the matches and which is shown (from 0); null without one */
+  search: { query: string; total: number; current: number; more: boolean; busy: boolean } | null;
+  printing: boolean;
 }
 
 export interface PdfViewer {
@@ -101,53 +109,61 @@ export interface PdfViewer {
   setMarks: (marks: SearchHit[]) => void;
   /** Scrolls the first box of a mark into the middle, or to its page when it has none on the page; in points like the marks */
   show: (mark: SearchHit) => void;
+  /** Fits the whole current page into the area */
+  fitPage: () => void;
+  /** Shows the next (1) or the previous (-1) match of the search */
+  nextMatch: (by: -1 | 1) => void;
+  /** Prints the pages from their images */
+  print: () => Promise<void>;
   state: () => PdfViewerState;
+  /** Calls `listener` now and on every change; returns what stops it */
+  subscribe: (listener: (state: PdfViewerState) => void) => () => void;
+  /**
+   * A toolbar of these parts that follows the viewer, for the app to put where it wants; `destroy` stops it and takes
+   * it out. The viewer takes it out when it goes
+   */
+  createToolbar: (items?: readonly ToolbarItem[]) => { element: HTMLElement; destroy: () => void };
   /** Stops listening and takes the viewer out of the element */
   destroy: () => void;
 }
 
-function toolbarFor(v: ViewerState) {
-  const { options } = v;
-  return createToolbar(v.doc, v.labels, {
-    goToPage: (page) => goToPage(v, page),
-    step: (by) => goToPage(v, v.page + by),
-    zoomStep: (by) => setZoom(v, nextZoom(v.zoom, by)),
-    fitWidth: () => setZoom(v, 1),
-    fitPage: () => {
-      const page = v.page;
-      setZoom(v, fitPageZoom(innerSize(v), v.pages[page - 1]?.size ?? A4, v.rotation));
-      // The whole page in view, in the middle: a jump with room above would push its foot out of an area without padding
-      centerPage(v, page);
-    },
-    rotate: () => rotate(v),
-    search: options.source.search ? (query) => void runSearch(v, query) : null,
-    match: (by) => showMatch(v, (v.search?.current ?? 0) + by),
-    print: options.print === false ? null : () => void print(v),
-    download: options.download?.toolbar === false ? null : (options.download ?? null),
-  });
+function fitPage(v: ViewerState) {
+  const page = v.page;
+  setZoom(v, fitPageZoom(innerSize(v), v.pages[page - 1]?.size ?? A4, v.rotation));
+  // The whole page in view, in the middle: a jump with room above would push its foot out of an area without padding
+  centerPage(v, page);
 }
 
-/**
- * Hands an element of the app's own (`toolbarEnd`, `belowToolbar`) to its function once; returns what the app gave to
- * clean it up. Errors in either go to onError
- */
-function handSlot(v: ViewerState, fill: ((element: HTMLElement) => unknown) | undefined, element: HTMLElement): () => void {
-  if (!fill) return () => {};
-  try {
-    const done = fill(element);
-    if (typeof done === "function") {
-      return () => {
-        try {
-          done();
-        } catch (error) {
-          v.onError(error);
-        }
-      };
-    }
-  } catch (error) {
-    v.onError(error);
-  }
-  return () => {};
+/** A toolbar that follows the viewer until `destroy`; the viewer stops those still standing when it goes */
+function toolbarFor(v: ViewerState, items: readonly ToolbarItem[], standing: Set<() => void>) {
+  const { options } = v;
+  const toolbar = createToolbar(
+    v.doc,
+    v.labels,
+    {
+      goToPage: (page) => goToPage(v, page),
+      step: (by) => goToPage(v, v.page + by),
+      zoomStep: (by) => setZoom(v, nextZoom(v.zoom, by)),
+      fitWidth: () => setZoom(v, 1),
+      fitPage: () => fitPage(v),
+      rotate: () => rotate(v),
+      search: options.source.search ? (query) => void runSearch(v, query) : null,
+      match: (by) => showMatch(v, (v.search?.current ?? 0) + by),
+      print: () => void print(v),
+      download: options.download ?? null,
+    },
+    items,
+  );
+  toolbar.update(viewerState(v));
+  v.listeners.add(toolbar.update);
+  const destroy = () => {
+    v.listeners.delete(toolbar.update);
+    toolbar.stop();
+    toolbar.element.remove();
+    standing.delete(destroy);
+  };
+  standing.add(destroy);
+  return { element: toolbar.element, destroy };
 }
 
 /** Scroll, size, gestures and clicks on words; returns what stops them */
@@ -193,7 +209,7 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
   const doc = element.ownerDocument;
   const win = doc.defaultView;
   if (!win) throw new TypeError("the element must belong to a document with a window");
-  const root = create(doc, "div", options.narrow ? "pdf-viewer pdf-viewer-narrow" : "pdf-viewer");
+  const root = create(doc, "div", "pdf-viewer");
   const area = create(doc, "div", "pdf-viewer-area");
   // A scrolling area must be reachable with the keyboard (axe: scrollable-region-focusable); keys zoom in it
   area.tabIndex = 0;
@@ -208,7 +224,7 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
     onError: options.onError ?? (() => {}),
     area,
     stack,
-    toolbar: null,
+    listeners: new Set(),
     pages: [],
     zoom: 1,
     rotation: 0,
@@ -223,13 +239,10 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
     paint: () => paintMarks(v),
   };
   area.setAttribute("aria-label", v.labels.pages);
-  v.toolbar = toolbarFor(v);
-  const end = options.toolbarEnd ? create(doc, "div", "pdf-viewer-group pdf-viewer-app") : null;
-  if (end) v.toolbar.element.append(end);
-  const below = options.belowToolbar ? create(doc, "div", "pdf-viewer-below-toolbar") : null;
-  root.append(...[v.toolbar.element, below, area].filter((part) => part !== null));
+  const toolbars = new Set<() => void>();
+  if (options.toolbar !== false) root.append(toolbarFor(v, options.toolbar ?? DEFAULT_TOOLBAR, toolbars).element);
+  root.append(area);
   element.append(root);
-  const slots = [end && handSlot(v, options.toolbarEnd, end), below && handSlot(v, options.belowToolbar, below)];
   const stop = listen(v);
   void load(v);
   return {
@@ -242,7 +255,16 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
       paintMarks(v);
     },
     show: (mark) => show(v, mark),
-    state: () => ({ page: v.page, pages: v.pages.length, zoom: v.zoom, rotation: v.rotation }),
+    fitPage: () => fitPage(v),
+    nextMatch: (by) => showMatch(v, (v.search?.current ?? 0) + by),
+    print: () => print(v),
+    state: () => viewerState(v),
+    subscribe: (listener) => {
+      v.listeners.add(listener);
+      listener(viewerState(v));
+      return () => v.listeners.delete(listener);
+    },
+    createToolbar: (items = DEFAULT_TOOLBAR) => toolbarFor(v, items, toolbars),
     destroy: () => {
       if (v.destroyed) return;
       v.destroyed = true;
@@ -251,12 +273,10 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
       try {
         takeOverlays(v);
       } finally {
-        try {
-          for (const done of slots) done?.();
-        } finally {
-          stop();
-          root.remove();
-        }
+        for (const destroy of [...toolbars]) destroy();
+        v.listeners.clear();
+        stop();
+        root.remove();
       }
     },
   };

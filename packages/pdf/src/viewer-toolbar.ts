@@ -1,11 +1,19 @@
 /*
- * The toolbar of the viewer: paging with a field for the page number, zoom, fit page, rotate, search with its matches,
- * download and print. It shows the state it is given and reports clicks; the viewer decides.
+ * The toolbar of the viewer, from the parts the app lists in its order: paging with a field for the page number, zoom,
+ * fit page, rotate, search with its matches, print, download, a spacer and elements of the app's own. It shows the
+ * state it is given and reports clicks; the viewer decides. It measures its own width and lays itself out narrow below
+ * 30rem, without a size container (Chromium leaves out fields in some of them).
  */
 import { create } from "./dom.ts";
 import { type IconName, icon } from "./viewer-icons.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
 import { MAX_ZOOM, MIN_ZOOM } from "./view.ts";
+
+/** A built-in part of the toolbar, or an element of the app's own, which stays shown also without pages */
+export type ToolbarItem = "pages" | "zoom" | "fit" | "rotate" | "search" | "print" | "download" | "spacer" | HTMLElement;
+
+/** The toolbar when the app lists none: search and download only where the viewer has them */
+export const DEFAULT_TOOLBAR: readonly ToolbarItem[] = ["pages", "zoom", "fit", "rotate", "search", "print", "download"];
 
 export interface ToolbarState {
   page: number;
@@ -24,13 +32,15 @@ export interface ToolbarActions {
   rotate: () => void;
   search: ((query: string) => void) | null;
   match: (by: -1 | 1) => void;
-  print: (() => void) | null;
+  print: () => void;
   download: { url: string; filename?: string } | null;
 }
 
 export interface Toolbar {
   element: HTMLElement;
   update: (state: ToolbarState) => void;
+  /** Stops measuring its width */
+  stop: () => void;
 }
 
 type Doc = Pick<Document, "createElement" | "createElementNS">;
@@ -104,10 +114,6 @@ function zoomControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
   const value = button(doc, labels.fitWidth, null, actions.fitWidth);
   value.classList.add("pdf-viewer-zoom-value");
   const into = button(doc, labels.zoomIn, "plus", () => actions.zoomStep(1));
-  const fit = button(doc, labels.fitPage, "fitPage", actions.fitPage);
-  // The narrow toolbar leaves it out: a narrow column fills its width anyway, and the row stays one
-  fit.classList.add("pdf-viewer-fit");
-  const turn = button(doc, labels.rotate, "rotate", actions.rotate);
   const update = (state: ToolbarState) => {
     const shown = labels.zoomValue(Math.round(state.zoom * 100));
     value.textContent = shown;
@@ -117,7 +123,7 @@ function zoomControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
     disable(out, state.zoom <= MIN_ZOOM);
     disable(into, state.zoom >= MAX_ZOOM);
   };
-  return { element: group(doc, "pdf-viewer-zoom", out, value, into, fit, turn), update };
+  return { element: group(doc, "pdf-viewer-zoom", out, value, into), update };
 }
 
 /**
@@ -223,49 +229,81 @@ export function safeUrl(url: string, base: string): string | null {
   }
 }
 
-function fileControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions, base: string) {
-  const element = create(doc, "div", "pdf-viewer-group pdf-viewer-files");
-  const href = actions.download ? safeUrl(actions.download.url, base) : null;
-  if (actions.download && href) {
-    const link = create(doc, "a", "pdf-viewer-button");
-    link.href = href;
-    link.download = actions.download.filename ?? "";
-    link.setAttribute("aria-label", labels.download);
-    link.title = labels.download;
-    link.append(icon(doc, "download"));
-    element.append(link);
-  }
-  const print = actions.print ? button(doc, labels.print, "print", actions.print) : null;
-  if (print) element.append(print);
-  const update = (state: ToolbarState) => {
-    if (print) {
-      disable(print, state.printing);
-      print.hidden = state.pages === 0;
-    }
-  };
-  return { element, update };
+function downloadLink(doc: Doc, labels: PdfViewerLabels, download: { url: string; filename?: string }, base: string) {
+  const href = safeUrl(download.url, base);
+  if (!href) return null;
+  const link = create(doc, "a", "pdf-viewer-button pdf-viewer-download");
+  link.href = href;
+  link.download = download.filename ?? "";
+  link.setAttribute("aria-label", labels.download);
+  link.title = labels.download;
+  link.append(icon(doc, "download"));
+  return link;
 }
 
-export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerLabels, actions: ToolbarActions): Toolbar {
+/** What a part shows when: without pages only the download and the app's own; with one page no paging */
+type Part = { element: HTMLElement; update?: (state: ToolbarState) => void; shown?: (state: ToolbarState) => boolean };
+
+const withPages = (state: ToolbarState) => state.pages > 0;
+
+function part(doc: Doc & { baseURI: string }, labels: PdfViewerLabels, actions: ToolbarActions, item: ToolbarItem): Part | null {
+  if (typeof item !== "string") return { element: item };
+  switch (item) {
+    case "pages":
+      return { ...pageControls(doc, labels, actions), shown: (state) => state.pages > 1 };
+    case "zoom":
+      return { ...zoomControls(doc, labels, actions), shown: withPages };
+    case "fit": {
+      // The narrow toolbar leaves it out: a narrow column fills its width anyway
+      const fit = button(doc, labels.fitPage, "fitPage", actions.fitPage);
+      fit.classList.add("pdf-viewer-fit");
+      return { element: fit, shown: withPages };
+    }
+    case "rotate":
+      return { element: button(doc, labels.rotate, "rotate", actions.rotate), shown: withPages };
+    case "search":
+      return actions.search ? { ...searchControls(doc, labels, actions, actions.search), shown: withPages } : null;
+    case "print": {
+      const print = button(doc, labels.print, "print", actions.print);
+      return { element: print, update: (state) => disable(print, state.printing), shown: withPages };
+    }
+    case "download": {
+      const link = actions.download ? downloadLink(doc, labels, actions.download, doc.baseURI) : null;
+      return link ? { element: link } : null;
+    }
+    case "spacer":
+      return { element: create(doc, "div", "pdf-viewer-spacer") };
+  }
+}
+
+/** Below 30rem of its own width the toolbar is narrow (`data-narrow`); measured, as size containers fail in Chromium */
+function watchWidth(element: HTMLElement): () => void {
+  const win = element.ownerDocument.defaultView;
+  if (!win?.ResizeObserver) return () => {};
+  const rem = Number.parseFloat(win.getComputedStyle(element.ownerDocument.documentElement).fontSize) || 16;
+  const observer = new win.ResizeObserver((entries) => {
+    const width = entries[entries.length - 1]?.contentRect.width ?? 0;
+    // Not yet laid out (0): it stays as it was
+    if (width > 0) element.toggleAttribute("data-narrow", width < 30 * rem);
+  });
+  observer.observe(element);
+  return () => observer.disconnect();
+}
+
+export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerLabels, actions: ToolbarActions, items: readonly ToolbarItem[]): Toolbar {
   const element = create(doc, "div", "pdf-viewer-toolbar");
   element.setAttribute("role", "group");
   element.setAttribute("aria-label", labels.toolbar);
-  const paging = pageControls(doc, labels, actions);
-  const parts: { element: HTMLElement; update: (state: ToolbarState) => void }[] = [paging, zoomControls(doc, labels, actions)];
-  if (actions.search) parts.push(searchControls(doc, labels, actions, actions.search));
-  const files = fileControls(doc, labels, actions, doc.baseURI);
-  if (files.element.childElementCount > 0) parts.push(files);
-  const filesHaveDownload = files.element.querySelector("a") !== null;
-  element.append(...parts.map((part) => part.element));
+  const parts = items.map((item) => part(doc, labels, actions, item)).filter((p): p is Part => p !== null);
+  element.append(...parts.map((p) => p.element));
   return {
     element,
     update: (state) => {
-      // Without pages (loading, or the card instead of them) only the download has something to do; with one page, paging nothing
-      for (const part of parts) {
-        part.update(state);
-        if (part !== files || !filesHaveDownload) part.element.hidden = state.pages === 0;
+      for (const p of parts) {
+        p.update?.(state);
+        if (p.shown) p.element.hidden = !p.shown(state);
       }
-      if (state.pages === 1) paging.element.hidden = true;
     },
+    stop: watchWidth(element),
   };
 }
