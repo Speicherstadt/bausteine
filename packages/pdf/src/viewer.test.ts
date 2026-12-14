@@ -737,6 +737,25 @@ describe("the search behind a button in a narrow toolbar", () => {
       expect(document.activeElement).toBe(toggle());
     }));
 
+  it("ends a standing search on Escape in a field emptied by hand, so it stays closed when the page changes", async () => {
+    await open({ narrow: true });
+    await viewer?.search("total");
+    await settle();
+    field()?.focus();
+    // Deleted with Backspace: the field fires no search event, the search still stands
+    (field() as HTMLInputElement).value = "";
+    press(field(), "Escape");
+    await settle();
+    // A later state of the toolbar that leaves the focus where it is, as scrolling to another page
+    viewer?.goToPage(3);
+    await settle();
+    expect(form()?.hasAttribute("data-open")).toBe(false);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    // The open search hides the button: it would hold the focus out of sight
+    expect(document.activeElement).toBe(toggle());
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("");
+  });
+
   it("keeps the focus in the field on Escape in a wide toolbar, where the button never shows", () =>
     withStyles(async () => {
       await open();
