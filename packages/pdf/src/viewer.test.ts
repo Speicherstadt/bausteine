@@ -819,6 +819,58 @@ describe("a narrow toolbar keeps one row", () => {
     expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
   });
 
+  /** An observer whose toolbar width the test sets later, as a window that is resized */
+  function resizable() {
+    const reports: ((width: number) => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly report: (entries: { target: Element; contentRect: { width: number } }[]) => void) {}
+        observe(target: Element) {
+          if (target.classList.contains("pdf-viewer-toolbar")) reports.push((width) => this.report([{ target, contentRect: { width } }]));
+        }
+        disconnect() {}
+      },
+    );
+    return (width: number) => {
+      for (const report of reports) report(width);
+    };
+  }
+
+  it("does not count fit page, hidden in a narrow toolbar, after the toolbar was wide", async () => {
+    partsOf50();
+    const report = resizable();
+    await open({ toolbar: ["pages", "zoom", "fit", "rotate", "print"] });
+    report(600);
+    // Narrow: pages, zoom, rotate and print are 200 pixels and fit into 220
+    report(220);
+    expect(button("More")?.hidden).toBe(true);
+    expect(behindMore()).toEqual([]);
+  });
+
+  it("counts the gaps on both sides of a spacer, so the narrow row does not overflow", async () => {
+    partsOf50();
+    const report = resizable();
+    await open({ toolbar: ["pages", "spacer", "zoom", "rotate"] });
+    (q(".pdf-viewer-toolbar") as HTMLElement).style.columnGap = "10px";
+    // In the row: 50 + 10 + spacer + 10 + 50 + 10 + 50 = 180 pixels, more than 175
+    report(175);
+    expect(button("More")?.hidden).toBe(false);
+  });
+
+  it("closes „More“ with Escape while the focus is still on the button that opened it", async () => {
+    partsOf50();
+    toolbarWidth(150);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    const more = button("More");
+    more?.focus();
+    more?.click();
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(false);
+    press(more, "Escape");
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
+    expect(document.activeElement).toBe(more);
+  });
+
   it("leaves a part in its place when the state changes, so it keeps the focus", async () => {
     partsOf50();
     toolbarWidth(200);

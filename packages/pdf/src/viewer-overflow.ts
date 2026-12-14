@@ -62,23 +62,47 @@ export function createOverflow(toolbar: HTMLElement, labels: PdfViewerLabels, pa
     setOpen(false);
     more.focus();
   });
+  // Also while the focus is still on „More“ itself
+  toolbar.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || panel.hidden !== false) return;
+    const inside = panel.contains(doc.activeElement) || doc.activeElement === more;
+    setOpen(false);
+    if (inside) more.focus();
+  });
   const outside = (event: Event) => {
     if (!panel.hidden && !toolbar.contains(event.target as Node)) setOpen(false);
   };
   doc.addEventListener("pointerdown", outside);
 
-  /** The width a part takes in the row; one behind „More“ keeps what it measured in the row */
+  /**
+   * The width a part takes in the row: measured there, also 0 for one the narrow toolbar does not show (fit page); one
+   * behind „More“ keeps what it measured in the row
+   */
   const width = (element: HTMLElement) => {
     // The open search stands in a row of its own
-    if (element.hasAttribute("data-open")) return 0;
-    if (element.parentNode === toolbar && element.offsetWidth > 0) widths.set(element, element.offsetWidth);
-    return element.hidden ? 0 : (widths.get(element) ?? 0);
+    if (element.hasAttribute("data-open") || element.hidden) return 0;
+    if (element.parentNode !== toolbar) return widths.get(element) ?? 0;
+    widths.set(element, element.offsetWidth);
+    return element.offsetWidth;
   };
+  let wasNarrow: boolean | null = null;
 
   const fit = (room: number, narrow: boolean) => {
+    if (narrow !== wasNarrow) {
+      // Wide and narrow show other parts (fit page) at other widths: all back into the row to be measured anew
+      wasNarrow = narrow;
+      widths.clear();
+      arrange(
+        toolbar,
+        parts.map((part) => part.element),
+        more,
+      );
+    }
     const shown = parts.filter((part) => !part.grows && width(part.element) > 0);
+    // A spacer in the row has a gap on each side
+    const spacers = parts.filter((part) => part.grows && !part.element.hidden).length;
     const gap = Number.parseFloat(doc.defaultView?.getComputedStyle(toolbar).columnGap ?? "") || 0;
-    const need = (list: OverflowPart[]) => list.reduce((sum, part) => sum + width(part.element), 0) + gap * Math.max(list.length - 1, 0);
+    const need = (list: OverflowPart[]) => list.reduce((sum, part) => sum + width(part.element), 0) + gap * Math.max(list.length - 1 + spacers, 0);
     const kept = [...shown];
     const away = new Set<OverflowPart>();
     if (narrow && room > 0 && need(kept) > room) {
