@@ -638,6 +638,63 @@ describe("the app's layer on each page", () => {
   });
 });
 
+describe("the app's buttons at the end of the toolbar", () => {
+  it("hands a group at the end of the toolbar once and calls what it returns when the viewer goes", async () => {
+    let cleaned = 0;
+    const end = vi.fn((element: HTMLElement) => {
+      const open = document.createElement("a");
+      open.textContent = "Open";
+      element.append(open);
+      return () => {
+        cleaned += 1;
+      };
+    });
+    await open({ toolbarEnd: end });
+    expect(end).toHaveBeenCalledTimes(1);
+    const group = q(".pdf-viewer-toolbar > .pdf-viewer-app");
+    expect(group?.textContent).toBe("Open");
+    expect(group?.classList.contains("pdf-viewer-group")).toBe(true);
+    expect(group?.nextElementSibling).toBeNull();
+    viewer?.destroy();
+    expect(cleaned).toBe(1);
+  });
+
+  it("keeps the group while there are no pages, where the other groups are hidden", async () => {
+    await open({
+      source: source({ info: async () => Promise.reject(new Error("password")) }),
+      toolbarEnd: (element) => element.append(document.createElement("a")),
+    });
+    expect(q(".pdf-viewer-zoom")?.hidden).toBe(true);
+    expect(q(".pdf-viewer-app")?.hidden).toBe(false);
+  });
+
+  it("has no group without the option", async () => {
+    await open();
+    expect(q(".pdf-viewer-app")).toBeNull();
+  });
+
+  it("gives an error in the app's code to onError and goes all the same", async () => {
+    const onError = vi.fn();
+    await open({
+      onError,
+      toolbarEnd: () => {
+        throw new Error("fill");
+      },
+    });
+    expect(q(".pdf-viewer-page")).not.toBeNull();
+    viewer?.destroy();
+    const second = await open({
+      onError,
+      toolbarEnd: () => () => {
+        throw new Error("cleanup");
+      },
+    });
+    second.destroy();
+    expect(onError.mock.calls.map(([error]) => (error as Error).message)).toEqual(["fill", "cleanup"]);
+    expect(q(".pdf-viewer")).toBeNull();
+  });
+});
+
 describe("going", () => {
   it("goes all the same when the app's onError throws on an error of its own cleanup", async () => {
     await open({

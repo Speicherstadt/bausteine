@@ -114,6 +114,11 @@
   min-width: 0;
 }
 
+/* The app's own buttons (`toolbarEnd`) at the right end */
+.pdf-viewer-app {
+  margin-inline-start: auto;
+}
+
 /* In a wide toolbar the field stands, the button that opens it in a narrow one is not needed */
 .pdf-viewer-search-toggle {
   display: none;
@@ -137,6 +142,11 @@
   }
 
   .pdf-viewer-zoom {
+    order: 2;
+  }
+
+  /* After the zoom, so a short document keeps one row: zoom left, the app's buttons right */
+  .pdf-viewer-app {
     order: 2;
   }
 
@@ -171,6 +181,10 @@
 }
 
 .pdf-viewer-narrow .pdf-viewer-zoom {
+  order: 2;
+}
+
+.pdf-viewer-narrow .pdf-viewer-app {
   order: 2;
 }
 

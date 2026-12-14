@@ -70,6 +70,12 @@ export interface PdfViewerOptions {
    * container off. The class `pdf-viewer-narrow` on the `.pdf-viewer` element does the same
    */
   narrow?: boolean;
+  /**
+   * A group of the app's own at the end of the toolbar, for buttons the viewer does not know, such as opening the file
+   * in a tab of its own: so the app needs no second bar above the viewer. Called once with the empty group; it stays
+   * while there are no pages, for buttons that help then too. If it returns a function, the viewer calls it when it goes
+   */
+  toolbarEnd?: (element: HTMLElement) => unknown;
 }
 
 export interface PdfViewerState {
@@ -114,6 +120,29 @@ function toolbarFor(v: ViewerState) {
     print: options.print === false ? null : () => void print(v),
     download: options.download?.toolbar === false ? null : (options.download ?? null),
   });
+}
+
+/** The app's group at the end of the toolbar (`toolbarEnd`); returns what the app gave to clean it up */
+function handToolbarEnd(v: ViewerState, toolbar: HTMLElement): () => void {
+  const fill = v.options.toolbarEnd;
+  if (!fill) return () => {};
+  const group = create(v.doc, "div", "pdf-viewer-group pdf-viewer-app");
+  toolbar.append(group);
+  try {
+    const done = fill(group);
+    if (typeof done === "function") {
+      return () => {
+        try {
+          done();
+        } catch (error) {
+          v.onError(error);
+        }
+      };
+    }
+  } catch (error) {
+    v.onError(error);
+  }
+  return () => {};
 }
 
 /** Scroll, size, gestures and clicks on words; returns what stops them */
@@ -192,6 +221,7 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
   v.toolbar = toolbarFor(v);
   root.append(v.toolbar.element, area);
   element.append(root);
+  const endOfToolbar = handToolbarEnd(v, v.toolbar.element);
   const stop = listen(v);
   void load(v);
   return {
@@ -213,8 +243,12 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
       try {
         takeOverlays(v);
       } finally {
-        stop();
-        root.remove();
+        try {
+          endOfToolbar();
+        } finally {
+          stop();
+          root.remove();
+        }
       }
     },
   };

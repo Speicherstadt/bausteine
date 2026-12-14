@@ -141,6 +141,7 @@ const viewer = createPdfViewer(element, {
   onWordClick: (word, page) => {}, // optional, not called for the click that ends a text selection
   pageOverlay: (page, layer, size) => {}, // the app's own layer on each page, size in points; may return a cleanup; optional
   narrow: true, // the toolbar for a narrow column, without the container query; optional
+  toolbarEnd: (group) => {}, // the app's own buttons at the end of the toolbar; may return a cleanup; optional
 });
 
 viewer.goToPage(3);
@@ -179,6 +180,11 @@ the row below. An app that turns the size
 container off (`container-type: normal` on `.pdf-viewer`) gives `narrow: true` or the class `pdf-viewer-narrow` on
 `.pdf-viewer` instead. An app that offers the download elsewhere gives `download: { url, toolbar: false }`: the toolbar
 leaves it out, the card for a document that cannot be shown keeps it.
+
+Buttons of the app's own, such as opening the file in a tab of its own, go into the toolbar instead of a second bar
+above the viewer: `toolbarEnd` hands the app an empty group at the right end of the toolbar once (in React,
+`createPortal` into it). It stays while there are no pages; in the narrow layout it follows the zoom. A function it
+returns is called when the viewer goes.
 
 Print takes the page images at the smallest of `imageWidths` from 1600 pixels on (about 190 dpi on A4), or the largest,
 into a box at the end of the body, opens the print dialog and removes the box again; `viewer.css` hides everything else
