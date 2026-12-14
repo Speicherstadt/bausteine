@@ -18,6 +18,10 @@ export function migrationsSperre(p: string, s: string): string[] {
     `CREATE FUNCTION ${s}.${p}_migration_begin() RETURNS void
 LANGUAGE plpgsql ${SUCHPFAD} AS $$
 BEGIN
+  -- Wie in ${p}_migration_check(): Einträge aus früheren Migrationen derselben Transaktion stünden sonst als Befund am
+  -- Kopf in der Liste davor und gälten danach als verschwunden
+  SET CONSTRAINTS ${s}.audit_log_chain_head IMMEDIATE;
+  SET CONSTRAINTS ${s}.audit_log_chain_head DEFERRED;
   DROP TABLE IF EXISTS pg_temp.${p}_migration_befunde;
   CREATE TEMP TABLE ${p}_migration_befunde ON COMMIT DROP AS SELECT * FROM ${s}.${p}_integrity_problems(NULL);
 END;

@@ -33,8 +33,10 @@ export function umstellungSql(optionen: VorlageOptionen): string {
   return [
     ...nurInTransaktion(p),
     ...migrationsSperre(p, s),
-    // Die Befunde davor wie in <präfix>_migration_begin(), nur ohne festen Suchpfad: Die Prüfung bis 0.3 findet ihre Tabellen
-    // über den Suchpfad der Migration
+    // Die Befunde davor wie in <präfix>_migration_begin(), mit dem Kopf der Kette auf dem Stand der Transaktion, nur ohne
+    // festen Suchpfad: Die Prüfung bis 0.3 findet ihre Tabellen über den Suchpfad der Migration
+    `SET CONSTRAINTS ${s}.audit_log_chain_head IMMEDIATE`,
+    `SET CONSTRAINTS ${s}.audit_log_chain_head DEFERRED`,
     `CREATE TEMP TABLE ${p}_migration_befunde ON COMMIT DROP AS SELECT * FROM ${s}.${p}_integrity_problems(NULL)`,
     // seals behält columns für die alten Siegel; neue tragen stattdessen ihr Format
     `ALTER TABLE ${s}.seals ALTER COLUMN columns DROP NOT NULL`,

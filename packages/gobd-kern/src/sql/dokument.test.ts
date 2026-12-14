@@ -312,6 +312,20 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     await expect(sql`select kern_migration_check()`).rejects.toThrow(/kern_migration_check\(\) ohne kern_migration_begin\(\) in derselben Transaktion/);
   });
 
+  it("hält eine Migration nicht auf, vor der in derselben Transaktion schon Einträge ins Audit-Log gingen", async () => {
+    // Den Kopf der Kette schreibt ein Trigger erst beim Commit fort; liefen mehrere Migrationen in einer Transaktion
+    // (etwa bei einer neuen Installation), sähe die Sperre davor einen Befund am Kopf, der danach verschwunden ist
+    await sql.unsafe(`
+      CREATE TABLE notizen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), text text NOT NULL);
+      SELECT kern_seal_table('notizen');
+    `);
+    await db.migrieren(`SELECT set_config('kern.actor', 'system:migration', true);
+      INSERT INTO notizen (text) VALUES ('aus einer früheren Migration');
+      SELECT kern_migration_begin(); ALTER TABLE notizen ADD COLUMN quelle text; SELECT kern_seal_format('notizen'); SELECT kern_migration_check();`);
+    expect(await befundeZu("notizen")).toEqual([]);
+    expect(await befundeZu("audit_chain")).toEqual([]);
+  });
+
   it("baut den Standard auch für breite Tabellen und Tabellen in einem anderen Schema", async () => {
     const spalten = Array.from({ length: 60 }, (_, i) => `s${i} integer DEFAULT ${i}`).join(", ");
     await sql.unsafe(`

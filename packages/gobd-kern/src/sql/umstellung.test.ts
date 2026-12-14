@@ -229,6 +229,15 @@ describe.skipIf(!testUrl)("Umstellung eines Bestands auf Dokumente", () => {
   });
 
   // Die Tabelle der Sperre für Migrationen lebt bis zum Ende der Transaktion; ohne eine bliebe die Datenbank halb umgestellt
+  it("stellt auch in einer Transaktion um, in der vorher schon Einträge ins Audit-Log gingen", async () => {
+    // Wie bei einer neuen Installation, deren Migrationen alle in einer Transaktion laufen: Der Kopf der Kette steht bis
+    // zum Commit hinter dem Audit-Log, und der Befund daran darf die Sperre nicht auslösen
+    await bestand();
+    await beleg("RE-1", 100);
+    await umstellen("INSERT INTO protokoll (text) VALUES ('aus einer früheren Migration')");
+    expect(await db.befunde()).toEqual([]);
+  });
+
   it("bricht ab, bevor sie etwas ändert, wenn ihre Anweisungen einzeln ohne Transaktion laufen; in einer läuft sie danach durch", async () => {
     await bestand();
     const alt = await beleg("RE-1", 100);
