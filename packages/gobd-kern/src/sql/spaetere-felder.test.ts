@@ -144,7 +144,8 @@ describe.skipIf(!testUrl)("Spätere Felder und Sperre für Migrationen", () => {
           FROM rechnungen_nf t WHERE t.id = $1; END;
       SELECT kern_seal_format('rechnungen_nf', 'kern_doc_rechnung_nf_2', '{}');
     `);
-    const [{ id: alt }] = await sql`insert into rechnungen_nf (kunde) values ('Kunde A') returning id`;
+    const [rechnung] = await sql<{ id: string }[]>`insert into rechnungen_nf (kunde) values ('Kunde A') returning id`;
+    const alt = rechnung!.id;
     await sql`insert into posten_nf (rechnung_id, text) values (${alt}, 'eins'), (${alt}, 'zwei')`;
     await db.mitAkteur("anna", (tx) => tx`update rechnungen_nf set locked_at = now() where id = ${alt}`);
     await db.festgeschrieben("rechnungen_nf", "'Kunde B'");
