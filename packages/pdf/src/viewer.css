@@ -217,7 +217,7 @@
 .pdf-viewer-toolbar[data-narrow] .pdf-viewer-page-field {
   width: 2.5rem;
   min-width: 1.5rem;
-  padding: 0 0.25rem;
+  padding: 0 0.125rem;
   border-color: transparent;
   background: transparent;
   text-align: center;
@@ -237,7 +237,7 @@
 }
 
 .pdf-viewer-toolbar[data-narrow] .pdf-viewer-page-count {
-  padding-left: 0;
+  padding-left: 0.125rem;
 }
 
 .pdf-viewer-search > svg {
