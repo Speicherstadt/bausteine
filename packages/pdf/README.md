@@ -134,7 +134,7 @@ const viewer = createPdfViewer(element, {
     search: (query) => fetch(`/documents/${id}/search?q=${encodeURIComponent(query)}`).then((r) => r.json()), // optional
   },
   labels: { pageCount: (n) => `von ${n}`, zoomIn: "Vergrößern" /* … */ }, // missing words are English
-  download: { url: `/documents/${id}/file`, filename: "invoice.pdf" }, // optional
+  download: { url: `/documents/${id}/file`, filename: "invoice.pdf" }, // optional; toolbar: false for the card only
   print: false, // no print button; default true
   describeError: (error) => ({ message: "…", retry: false, download: true }), // when info fails; optional
   onError: (error) => log(error), // errors of text, search and print; optional
@@ -173,9 +173,11 @@ page; in React, `createPortal` into the layer. The layer lets clicks through to 
 need `pointer-events: auto`. The page cuts off what reaches over its edge, so labels belong inside it; `size`
 (the page in points, like the boxes) helps to place them. A function it returns is called when the viewer goes.
 
-The toolbar has a narrow layout for an area below 30rem (a container query; the search gets its own row). An app that
-turns the size container off (`container-type: normal` on `.pdf-viewer`) gives `narrow: true` or the class
-`pdf-viewer-narrow` on `.pdf-viewer` instead.
+The toolbar has a narrow layout for an area below 30rem (a container query): the search is a button next to the paging
+until it is opened, then it takes a row of its own; the zoom stands in the row below. An app that turns the size
+container off (`container-type: normal` on `.pdf-viewer`) gives `narrow: true` or the class `pdf-viewer-narrow` on
+`.pdf-viewer` instead. An app that offers the download elsewhere gives `download: { url, toolbar: false }`: the toolbar
+leaves it out, the card for a document that cannot be shown keeps it.
 
 Print takes the page images at the smallest of `imageWidths` from 1600 pixels on (about 190 dpi on A4), or the largest,
 into a box at the end of the body, opens the print dialog and removes the box again; `viewer.css` hides everything else

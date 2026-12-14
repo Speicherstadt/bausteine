@@ -678,3 +678,49 @@ describe("a document of one page", () => {
     expect(shown("Search in document")).toBe(true);
   });
 });
+
+describe("the download only on the card", () => {
+  it("leaves the download out of the toolbar with toolbar: false, and keeps it on the card", async () => {
+    await open({
+      source: source({ info: async () => Promise.reject(new Error("password")) }),
+      describeError: () => ({ message: "The PDF is locked.", retry: false }),
+      download: { url: "/files/7", toolbar: false },
+    });
+    expect(q(".pdf-viewer-toolbar a")).toBeNull();
+    expect(q<HTMLAnchorElement>(".pdf-viewer-error a")?.getAttribute("href")).toContain("/files/7");
+  });
+});
+
+describe("the search behind a button in a narrow toolbar", () => {
+  const toggle = () => q<HTMLButtonElement>(".pdf-viewer-search-toggle");
+  const form = () => q<HTMLFormElement>(".pdf-viewer-search");
+  const field = () => q<HTMLInputElement>(".pdf-viewer-search-field");
+
+  it("opens the field with the button and puts the focus there", async () => {
+    await open({ narrow: true });
+    expect(toggle()?.getAttribute("aria-label")).toBe("Search in document");
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    expect(form()?.hasAttribute("data-open")).toBe(false);
+    toggle()?.click();
+    expect(form()?.hasAttribute("data-open")).toBe(true);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("closes again with Escape in the empty field, and gives the focus back to the button", async () => {
+    await open({ narrow: true });
+    toggle()?.click();
+    press(field(), "Escape");
+    expect(form()?.hasAttribute("data-open")).toBe(false);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it("keeps the field open while a search stands, and opens it for a search the app starts", async () => {
+    await open({ narrow: true });
+    await viewer?.search("total");
+    expect(form()?.hasAttribute("data-open")).toBe(true);
+    press(field(), "Escape");
+    // Escape with words in the field leaves the clearing to the field itself
+    expect(form()?.hasAttribute("data-open")).toBe(true);
+  });
+});

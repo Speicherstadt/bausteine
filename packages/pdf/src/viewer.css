@@ -114,17 +114,44 @@
   min-width: 0;
 }
 
-/* Narrow: the groups closer together, so zoom and the file buttons share a row. After the rule above, so the search
-   really gets a row of its own */
+/* In a wide toolbar the field stands, the button that opens it in a narrow one is not needed */
+.pdf-viewer-search-toggle {
+  display: none;
+}
+
+/* Narrow: the groups closer together, so zoom and the file buttons share a row, and the search a button until it is
+   opened; open it takes a row of its own, so the field keeps room for its text. After the rules above, so these win */
 @container (max-width: 30rem) {
   .pdf-viewer-toolbar {
     column-gap: var(--pdf-viewer-gap);
   }
 
-  /* The search last, in a row of its own: the field keeps room for its text */
+  /* The search button and the file buttons next to the paging, the zoom in a row below, an open search last */
   .pdf-viewer-search {
+    flex: none;
     order: 1;
-    flex-basis: 100%;
+  }
+
+  .pdf-viewer-files {
+    order: 1;
+  }
+
+  .pdf-viewer-zoom {
+    order: 2;
+  }
+
+  .pdf-viewer-search[data-open] {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .pdf-viewer-search:not([data-open]) > :not(.pdf-viewer-search-toggle),
+  .pdf-viewer-search[data-open] > .pdf-viewer-search-toggle {
+    display: none;
+  }
+
+  .pdf-viewer-search:not([data-open]) > .pdf-viewer-search-toggle {
+    display: inline-flex;
   }
 }
 
@@ -133,9 +160,32 @@
   column-gap: var(--pdf-viewer-gap);
 }
 
+/* The search button and the file buttons next to the paging, the zoom in a row below, an open search last */
 .pdf-viewer-narrow .pdf-viewer-search {
+  flex: none;
   order: 1;
-  flex-basis: 100%;
+}
+
+.pdf-viewer-narrow .pdf-viewer-files {
+  order: 1;
+}
+
+.pdf-viewer-narrow .pdf-viewer-zoom {
+  order: 2;
+}
+
+.pdf-viewer-narrow .pdf-viewer-search[data-open] {
+  order: 3;
+  flex: 1 1 100%;
+}
+
+.pdf-viewer-narrow .pdf-viewer-search:not([data-open]) > :not(.pdf-viewer-search-toggle),
+.pdf-viewer-narrow .pdf-viewer-search[data-open] > .pdf-viewer-search-toggle {
+  display: none;
+}
+
+.pdf-viewer-narrow .pdf-viewer-search:not([data-open]) > .pdf-viewer-search-toggle {
+  display: inline-flex;
 }
 
 .pdf-viewer-search > svg {

@@ -36,8 +36,11 @@ export interface PdfViewerOptions {
   source: PdfViewerSource;
   /** Words of the viewer in the app's language; missing ones are English */
   labels?: Partial<PdfViewerLabels>;
-  /** The original file; without it there is no download button */
-  download?: { url: string; filename?: string };
+  /**
+   * The original file; without it there is no download. `toolbar: false` keeps it off the toolbar, for an app that
+   * offers the download elsewhere, and leaves it on the card when the document cannot be shown
+   */
+  download?: { url: string; filename?: string; toolbar?: boolean };
   /**
    * Pages the viewer shows at most, a box each; default 5,000. The page count of a PDF from outside is what its page
    * tree says, and 100,000 empty pages fit into a few MiB
@@ -109,7 +112,7 @@ function toolbarFor(v: ViewerState) {
     search: options.source.search ? (query) => void runSearch(v, query) : null,
     match: (by) => showMatch(v, (v.search?.current ?? 0) + by),
     print: options.print === false ? null : () => void print(v),
-    download: options.download ?? null,
+    download: options.download?.toolbar === false ? null : (options.download ?? null),
   });
 }
 

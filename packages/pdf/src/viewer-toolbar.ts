@@ -56,8 +56,8 @@ const disable = (element: HTMLElement, disabled: boolean) => {
   else element.removeAttribute("aria-disabled");
 };
 
-const group = (doc: Doc, ...children: HTMLElement[]) => {
-  const element = create(doc, "div", "pdf-viewer-group");
+const group = (doc: Doc, name: string, ...children: HTMLElement[]) => {
+  const element = create(doc, "div", `pdf-viewer-group ${name}`);
   element.append(...children);
   return element;
 };
@@ -93,7 +93,7 @@ function pageControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
     disable(previous, state.page <= 1);
     disable(next, state.page >= state.pages);
   };
-  return { element: group(doc, previous, field, count, next), update };
+  return { element: group(doc, "pdf-viewer-paging", previous, field, count, next), update };
 }
 
 function zoomControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions) {
@@ -112,7 +112,33 @@ function zoomControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
     disable(out, state.zoom <= MIN_ZOOM);
     disable(into, state.zoom >= MAX_ZOOM);
   };
-  return { element: group(doc, out, value, into, fit, turn), update };
+  return { element: group(doc, "pdf-viewer-zoom", out, value, into, fit, turn), update };
+}
+
+/**
+ * In a narrow toolbar the search stands as a button until it is wanted, so it takes no row of its own; viewer.css shows
+ * either the button or the field. Open it stays while words stand in the field
+ */
+function searchToggle(doc: Doc, labels: PdfViewerLabels, form: HTMLElement, field: HTMLInputElement) {
+  const toggle = button(doc, labels.search, "search", () => {
+    setOpen(true);
+    field.focus();
+  });
+  toggle.classList.add("pdf-viewer-search-toggle");
+  const setOpen = (open: boolean) => {
+    form.toggleAttribute("data-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  setOpen(false);
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || field.value !== "") return;
+    // Only where the button shows: in a wide toolbar the field stays and keeps the focus
+    const shown = field.ownerDocument.defaultView?.getComputedStyle(toggle).display !== "none";
+    if (!shown) return;
+    setOpen(false);
+    toggle.focus();
+  });
+  return { toggle, setOpen };
 }
 
 function searchControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions, search: (query: string) => void) {
@@ -156,10 +182,12 @@ function searchControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActio
       search("");
     }
   });
-  form.append(icon(doc, "search"), field, status, previous, next);
+  const { toggle, setOpen } = searchToggle(doc, labels, form, field);
+  form.append(toggle, icon(doc, "search"), field, status, previous, next);
   const update = (state: ToolbarState) => {
     const s = state.search;
     shown = s;
+    if (s?.query) setOpen(true);
     // A search the app started shows its words in the field, unless someone types there
     const query = s?.query ?? "";
     if (query !== sent && field.ownerDocument.activeElement !== field) {
@@ -185,7 +213,7 @@ export function safeUrl(url: string, base: string): string | null {
 }
 
 function fileControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions, base: string) {
-  const element = create(doc, "div", "pdf-viewer-group");
+  const element = create(doc, "div", "pdf-viewer-group pdf-viewer-files");
   const href = actions.download ? safeUrl(actions.download.url, base) : null;
   if (actions.download && href) {
     const link = create(doc, "a", "pdf-viewer-button");
