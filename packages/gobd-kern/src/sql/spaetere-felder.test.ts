@@ -95,6 +95,20 @@ describe.skipIf(!testUrl)("Spätere Felder und Sperre für Migrationen", () => {
     expect(await befunde("auftraege")).toEqual(["siegel: Zeile in auftrag_notizen eingefügt, die das Siegel nicht abdeckt"]);
   });
 
+  // Eine erzeugte Spalte folgt den Spalten, aus denen sie entsteht; Postgres rechnet sie an alten Zeilen aus
+  it("nimmt eine erzeugte Spalte nicht unter die später gelesenen Felder", async () => {
+    await sql.unsafe(`
+      CREATE TABLE zahlungen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL, locked_at timestamptz);
+      SELECT kern_seal_table('zahlungen', 'locked_at');
+    `);
+    await db.festgeschrieben("zahlungen", "1250");
+    await db.migrieren(`SELECT kern_migration_begin();
+      ALTER TABLE zahlungen ADD COLUMN betrag_euro numeric GENERATED ALWAYS AS (betrag_cent / 100.0) STORED;
+      SELECT kern_seal_format('zahlungen'); SELECT kern_migration_check();`);
+    expect(await sql`select new_fields from seal_formats where table_name = 'zahlungen' and format = 2`).toEqual([{ new_fields: [] }]);
+    expect(await befunde("zahlungen")).toEqual([]);
+  });
+
   // README, „Neue Kindtabelle“: als Liste oder Objekt. Eine Zeile je Beleg steht als Objekt, an alten Zeilen leer ('{}')
   it("nimmt eine neue Kindtabelle als Objekt auf und meldet erst eine nachgetragene Zeile", async () => {
     await sql.unsafe(`
