@@ -117,9 +117,10 @@ function zoomControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
 
 /**
  * In a narrow toolbar the search stands as a button until it is wanted, so it takes no row of its own; viewer.css shows
- * either the button or the field. Open it stays while words stand in the field
+ * either the button or the field. Open it stays while words stand in the field; Escape in the empty field ends a search
+ * that still stands (`clear`) and closes it
  */
-function searchToggle(doc: Doc, labels: PdfViewerLabels, form: HTMLElement, field: HTMLInputElement) {
+function searchToggle(doc: Doc, labels: PdfViewerLabels, form: HTMLElement, field: HTMLInputElement, clear: () => void) {
   const toggle = button(doc, labels.search, "search", () => {
     setOpen(true);
     field.focus();
@@ -132,6 +133,8 @@ function searchToggle(doc: Doc, labels: PdfViewerLabels, form: HTMLElement, fiel
   setOpen(false);
   field.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || field.value !== "") return;
+    // Emptied by hand the field fires no search event: the search would stand and open the field again
+    clear();
     setOpen(false);
     // The button shows only once the search is closed, and only in a narrow toolbar: in a wide one the field stays and keeps the focus
     const shown = field.ownerDocument.defaultView?.getComputedStyle(toggle).display !== "none";
@@ -181,7 +184,11 @@ function searchControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActio
       search("");
     }
   });
-  const { toggle, setOpen } = searchToggle(doc, labels, form, field);
+  const { toggle, setOpen } = searchToggle(doc, labels, form, field, () => {
+    if (sent === "" && !shown?.query) return;
+    sent = "";
+    search("");
+  });
   form.append(toggle, icon(doc, "search"), field, status, previous, next);
   const update = (state: ToolbarState) => {
     const s = state.search;
