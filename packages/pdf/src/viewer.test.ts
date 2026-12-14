@@ -689,6 +689,8 @@ describe("the download only on the card", () => {
     });
     expect(q(".pdf-viewer-toolbar a")).toBeNull();
     expect(q<HTMLAnchorElement>(".pdf-viewer-error a")?.getAttribute("href")).toContain("/files/7");
+    // Print alone has nothing to do without pages: no empty group in the toolbar
+    expect(q(".pdf-viewer-files")?.hidden).toBe(true);
   });
 });
 

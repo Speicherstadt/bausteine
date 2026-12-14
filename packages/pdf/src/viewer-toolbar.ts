@@ -250,6 +250,7 @@ export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerL
   if (actions.search) parts.push(searchControls(doc, labels, actions, actions.search));
   const files = fileControls(doc, labels, actions, doc.baseURI);
   if (files.element.childElementCount > 0) parts.push(files);
+  const filesHaveDownload = files.element.querySelector("a") !== null;
   element.append(...parts.map((part) => part.element));
   return {
     element,
@@ -257,7 +258,7 @@ export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerL
       // Without pages (loading, or the card instead of them) only the download has something to do; with one page, paging nothing
       for (const part of parts) {
         part.update(state);
-        if (part !== files) part.element.hidden = state.pages === 0;
+        if (part !== files || !filesHaveDownload) part.element.hidden = state.pages === 0;
       }
       if (state.pages === 1) paging.element.hidden = true;
     },

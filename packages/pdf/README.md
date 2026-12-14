@@ -174,7 +174,8 @@ need `pointer-events: auto`. The page cuts off what reaches over its edge, so la
 (the page in points, like the boxes) helps to place them. A function it returns is called when the viewer goes.
 
 The toolbar has a narrow layout for an area below 30rem (a container query): the search is a button next to the paging
-until it is opened, then it takes a row of its own; the zoom stands in the row below. An app that turns the size
+until it is opened, then it takes a row of its own, and Escape in the empty field closes it again; the zoom stands in
+the row below. An app that turns the size
 container off (`container-type: normal` on `.pdf-viewer`) gives `narrow: true` or the class `pdf-viewer-narrow` on
 `.pdf-viewer` instead. An app that offers the download elsewhere gives `download: { url, toolbar: false }`: the toolbar
 leaves it out, the card for a document that cannot be shown keeps it.
