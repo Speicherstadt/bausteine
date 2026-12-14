@@ -76,6 +76,11 @@ export interface PdfViewerOptions {
    * while there are no pages, for buttons that help then too. If it returns a function, the viewer calls it when it goes
    */
   toolbarEnd?: (element: HTMLElement) => unknown;
+  /**
+   * A row of the app's own between the toolbar and the pages, for a control that belongs to the document, such as
+   * where a clicked word goes. Called once with the empty row, like `toolbarEnd`
+   */
+  belowToolbar?: (element: HTMLElement) => unknown;
 }
 
 export interface PdfViewerState {
@@ -122,14 +127,14 @@ function toolbarFor(v: ViewerState) {
   });
 }
 
-/** The app's group at the end of the toolbar (`toolbarEnd`); returns what the app gave to clean it up */
-function handToolbarEnd(v: ViewerState, toolbar: HTMLElement): () => void {
-  const fill = v.options.toolbarEnd;
+/**
+ * Hands an element of the app's own (`toolbarEnd`, `belowToolbar`) to its function once; returns what the app gave to
+ * clean it up. Errors in either go to onError
+ */
+function handSlot(v: ViewerState, fill: ((element: HTMLElement) => unknown) | undefined, element: HTMLElement): () => void {
   if (!fill) return () => {};
-  const group = create(v.doc, "div", "pdf-viewer-group pdf-viewer-app");
-  toolbar.append(group);
   try {
-    const done = fill(group);
+    const done = fill(element);
     if (typeof done === "function") {
       return () => {
         try {
@@ -219,9 +224,12 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
   };
   area.setAttribute("aria-label", v.labels.pages);
   v.toolbar = toolbarFor(v);
-  root.append(v.toolbar.element, area);
+  const end = options.toolbarEnd ? create(doc, "div", "pdf-viewer-group pdf-viewer-app") : null;
+  if (end) v.toolbar.element.append(end);
+  const below = options.belowToolbar ? create(doc, "div", "pdf-viewer-below-toolbar") : null;
+  root.append(...[v.toolbar.element, below, area].filter((part) => part !== null));
   element.append(root);
-  const endOfToolbar = handToolbarEnd(v, v.toolbar.element);
+  const slots = [end && handSlot(v, options.toolbarEnd, end), below && handSlot(v, options.belowToolbar, below)];
   const stop = listen(v);
   void load(v);
   return {
@@ -244,7 +252,7 @@ export function createPdfViewer(element: HTMLElement, options: PdfViewerOptions)
         takeOverlays(v);
       } finally {
         try {
-          endOfToolbar();
+          for (const done of slots) done?.();
         } finally {
           stop();
           root.remove();

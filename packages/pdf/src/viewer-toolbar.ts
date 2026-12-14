@@ -105,6 +105,8 @@ function zoomControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
   value.classList.add("pdf-viewer-zoom-value");
   const into = button(doc, labels.zoomIn, "plus", () => actions.zoomStep(1));
   const fit = button(doc, labels.fitPage, "fitPage", actions.fitPage);
+  // The narrow toolbar leaves it out: a narrow column fills its width anyway, and the row stays one
+  fit.classList.add("pdf-viewer-fit");
   const turn = button(doc, labels.rotate, "rotate", actions.rotate);
   const update = (state: ToolbarState) => {
     const shown = labels.zoomValue(Math.round(state.zoom * 100));

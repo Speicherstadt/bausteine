@@ -168,6 +168,28 @@
   .pdf-viewer-step {
     display: none;
   }
+
+  .pdf-viewer-fit {
+    display: none;
+  }
+
+  /* The page field reads like text, „1 of 2“; it shows its frame where it is pointed at or typed into */
+  .pdf-viewer-page-field {
+    width: 2.5rem;
+    padding: 0 0.25rem;
+    border-color: transparent;
+    background: transparent;
+    text-align: right;
+  }
+
+  .pdf-viewer-page-field:hover,
+  .pdf-viewer-page-field:focus {
+    border-color: var(--pdf-viewer-border);
+  }
+
+  .pdf-viewer-page-count {
+    padding-left: 0.25rem;
+  }
 }
 
 /* The same where the app asks for it (`narrow`), for a column without a size container */
@@ -209,6 +231,28 @@
 
 .pdf-viewer-narrow .pdf-viewer-step {
   display: none;
+}
+
+.pdf-viewer-narrow .pdf-viewer-fit {
+  display: none;
+}
+
+/* The page field reads like text, „1 of 2“; it shows its frame where it is pointed at or typed into */
+.pdf-viewer-narrow .pdf-viewer-page-field {
+  width: 2.5rem;
+  padding: 0 0.25rem;
+  border-color: transparent;
+  background: transparent;
+  text-align: right;
+}
+
+.pdf-viewer-narrow .pdf-viewer-page-field:hover,
+.pdf-viewer-narrow .pdf-viewer-page-field:focus {
+  border-color: var(--pdf-viewer-border);
+}
+
+.pdf-viewer-narrow .pdf-viewer-page-count {
+  padding-left: 0.25rem;
 }
 
 .pdf-viewer-search > svg {

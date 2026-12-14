@@ -671,6 +671,25 @@ describe("the app's buttons at the end of the toolbar", () => {
   it("has no group without the option", async () => {
     await open();
     expect(q(".pdf-viewer-app")).toBeNull();
+    expect(q(".pdf-viewer-below-toolbar")).toBeNull();
+  });
+
+  it("hands a row between the toolbar and the pages once and cleans it up when the viewer goes", async () => {
+    let cleaned = 0;
+    const below = vi.fn((element: HTMLElement) => {
+      element.textContent = "Take the word into";
+      return () => {
+        cleaned += 1;
+      };
+    });
+    await open({ belowToolbar: below });
+    expect(below).toHaveBeenCalledTimes(1);
+    const row = q(".pdf-viewer > .pdf-viewer-below-toolbar");
+    expect(row?.textContent).toBe("Take the word into");
+    expect(row?.previousElementSibling?.classList.contains("pdf-viewer-toolbar")).toBe(true);
+    expect(row?.nextElementSibling?.classList.contains("pdf-viewer-area")).toBe(true);
+    viewer?.destroy();
+    expect(cleaned).toBe(1);
   });
 
   it("gives an error in the app's code to onError and goes all the same", async () => {
@@ -695,7 +714,7 @@ describe("the app's buttons at the end of the toolbar", () => {
   });
 });
 
-describe("the paging in a narrow toolbar", () => {
+describe("the paging and fit page in a narrow toolbar", () => {
   async function withStyles(test: () => Promise<void>) {
     const style = document.createElement("style");
     style.textContent = readFileSync(`${import.meta.dirname}/viewer.css`, "utf8");
@@ -715,6 +734,9 @@ describe("the paging in a narrow toolbar", () => {
       expect(shown("Next page")).toBe(false);
       expect(getComputedStyle(q(".pdf-viewer-page-field") as HTMLElement).display).not.toBe("none");
       expect(q(".pdf-viewer-page-count")?.textContent).toBe("of 3");
+      // A narrow column fills its width anyway; the row stays one
+      expect(shown("Fit page")).toBe(false);
+      expect(shown("Rotate")).toBe(true);
     }));
 
   it("keeps the arrows in a wide toolbar", () =>
@@ -722,6 +744,7 @@ describe("the paging in a narrow toolbar", () => {
       await open();
       expect(shown("Previous page")).toBe(true);
       expect(shown("Next page")).toBe(true);
+      expect(shown("Fit page")).toBe(true);
     }));
 });
 

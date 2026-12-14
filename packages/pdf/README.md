@@ -142,6 +142,7 @@ const viewer = createPdfViewer(element, {
   pageOverlay: (page, layer, size) => {}, // the app's own layer on each page, size in points; may return a cleanup; optional
   narrow: true, // the toolbar for a narrow column, without the container query; optional
   toolbarEnd: (group) => {}, // the app's own buttons at the end of the toolbar; may return a cleanup; optional
+  belowToolbar: (row) => {}, // a row of the app's own between toolbar and pages; may return a cleanup; optional
 });
 
 viewer.goToPage(3);
@@ -176,7 +177,7 @@ need `pointer-events: auto`. The page cuts off what reaches over its edge, so la
 
 The toolbar has a narrow layout for an area below 30rem (a container query): the search is a button next to the paging
 until it is opened, then it takes a row of its own, and Escape in the empty field closes it again; the zoom stands in
-the row below. The paging there has no arrows, only the field with the page count: the pages scroll, the field jumps. An app that turns the size
+the row below. The paging there has no arrows, and the field reads like text („1 of 2“) until it is pointed at: the pages scroll, the field jumps. Fit page is left out there too. An app that turns the size
 container off (`container-type: normal` on `.pdf-viewer`) gives `narrow: true` or the class `pdf-viewer-narrow` on
 `.pdf-viewer` instead. An app that offers the download elsewhere gives `download: { url, toolbar: false }`: the toolbar
 leaves it out, the card for a document that cannot be shown keeps it.
@@ -185,6 +186,8 @@ Buttons of the app's own, such as opening the file in a tab of its own, go into 
 above the viewer: `toolbarEnd` hands the app an empty group at the right end of the toolbar once (in React,
 `createPortal` into it). It stays while there are no pages; in the narrow layout it follows the zoom. A function it
 returns is called when the viewer goes.
+`belowToolbar` hands a row between the toolbar and the pages the same way, for a control that belongs to the
+document, such as where a clicked word goes.
 
 Print takes the page images at the smallest of `imageWidths` from 1600 pixels on (about 190 dpi on A4), or the largest,
 into a box at the end of the body, opens the print dialog and removes the box again; `viewer.css` hides everything else
