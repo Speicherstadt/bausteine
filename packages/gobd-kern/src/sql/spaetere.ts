@@ -73,7 +73,7 @@ $$`;
 
 /*
  * Die Werte eines späteren Felds im Dokument doc: aus der Zeile selbst oder aus jeder Kindzeile unter teil. Liefert NULL,
- * wenn das Dokument das Feld nicht unter seinem Namen führt; dann ist die Zuordnung unklar.
+ * wenn das Dokument das Feld nicht unter seinem Namen führt; dann ist die Zuordnung unklar (Probe beim Anlegen des Formats).
  */
 function zuordnung(p: string, s: string): string {
   return `CREATE FUNCTION ${s}.${p}_seal_new_values(doc jsonb, e jsonb) RETURNS jsonb
@@ -143,7 +143,8 @@ $$`;
 
 /*
  * Befunde an Siegeln des Formats nr: je späterem Format mit new_fields dessen Dokument der Zeile, darin jedes spätere Feld.
- * Fehlt ein Feld im Dokument (etwa weggelassen, weil es NULL ist), gilt es als leer. Fehlt die Dokumentfunktion des
+ * Fehlt ein Feld im Dokument oder an einer Kindzeile (etwa weggelassen, weil es NULL ist), gilt es dort als leer; eine
+ * Kindtabelle ist leer als leere Liste, leeres Objekt, NULL oder ohne Schlüssel. Fehlt die Dokumentfunktion des
  * späteren Formats, meldet das dessen eigener Durchlauf der Prüfung.
  */
 function spaetereBefunde(p: string, s: string): string {
@@ -156,15 +157,22 @@ LANGUAGE sql STABLE ${SUCHPFAD} AS $$
    CROSS JOIN LATERAL (SELECT CASE WHEN to_regprocedure(format('${s}.%I(uuid)', l.builder)) IS NOT NULL
                                    THEN ${s}.${p}_seal_build(l.builder, s.row_id) END AS doc) z
    CROSS JOIN LATERAL jsonb_array_elements(l.new_fields) AS e(e)
-   CROSS JOIN LATERAL (SELECT ${s}.${p}_seal_new_values(z.doc, e.e) AS werte) w
    CROSS JOIN LATERAL (
      SELECT format('Zeile in %s eingefügt, die das Siegel nicht abdeckt', e.e ->> 'tabelle') AS befund
-      WHERE e.e ? 'leer' AND w.werte IS DISTINCT FROM '[]'::jsonb AND w.werte IS DISTINCT FROM 'null'::jsonb
+      WHERE e.e ? 'leer' AND CASE jsonb_typeof(z.doc -> (e.e ->> 'tabelle'))
+              WHEN 'array' THEN jsonb_array_length(z.doc -> (e.e ->> 'tabelle')) > 0
+              WHEN 'object' THEN z.doc -> (e.e ->> 'tabelle') <> '{}'::jsonb
+              ELSE false END
      UNION ALL
      SELECT format('Spalte %s.%s geändert, die das Siegel nicht abdeckt', e.e ->> 'tabelle', e.e ->> 'feld')
       WHERE e.e ? 'feld' AND EXISTS (
-        SELECT 1 FROM jsonb_array_elements(w.werte) AS x(x)
-         WHERE x.x IS DISTINCT FROM 'null'::jsonb AND x.x IS DISTINCT FROM e.e -> 'standard')
+        SELECT 1
+          FROM jsonb_array_elements(CASE WHEN NOT e.e ? 'teil' THEN jsonb_build_array(z.doc)
+                                         WHEN jsonb_typeof(z.doc -> (e.e ->> 'teil')) = 'array' THEN z.doc -> (e.e ->> 'teil')
+                                         WHEN jsonb_typeof(z.doc -> (e.e ->> 'teil')) = 'object' THEN jsonb_build_array(z.doc -> (e.e ->> 'teil'))
+                                         ELSE '[]'::jsonb END) AS x(x)
+         WHERE nullif(x.x -> (e.e ->> 'feld'), 'null'::jsonb) IS NOT NULL
+           AND x.x -> (e.e ->> 'feld') IS DISTINCT FROM e.e -> 'standard')
    ) b
    WHERE s.table_name = kind AND s.format = nr AND z.doc IS NOT NULL
    ORDER BY 3, 5
