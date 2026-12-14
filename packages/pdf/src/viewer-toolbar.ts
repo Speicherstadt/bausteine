@@ -93,6 +93,9 @@ function pageControls(doc: Doc, labels: PdfViewerLabels, actions: ToolbarActions
     disable(previous, state.page <= 1);
     disable(next, state.page >= state.pages);
   };
+  // Arrows of their own class: the narrow toolbar leaves them out, there the pages scroll and the field jumps
+  previous.classList.add("pdf-viewer-step");
+  next.classList.add("pdf-viewer-step");
   return { element: group(doc, "pdf-viewer-paging", previous, field, count, next), update };
 }
 

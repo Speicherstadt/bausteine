@@ -163,6 +163,11 @@
   .pdf-viewer-search:not([data-open]) > .pdf-viewer-search-toggle {
     display: inline-flex;
   }
+
+  /* The paging without its arrows, as „1 of 2“: in a narrow column the pages scroll, the field jumps */
+  .pdf-viewer-step {
+    display: none;
+  }
 }
 
 /* The same where the app asks for it (`narrow`), for a column without a size container */
@@ -200,6 +205,10 @@
 
 .pdf-viewer-narrow .pdf-viewer-search:not([data-open]) > .pdf-viewer-search-toggle {
   display: inline-flex;
+}
+
+.pdf-viewer-narrow .pdf-viewer-step {
+  display: none;
 }
 
 .pdf-viewer-search > svg {

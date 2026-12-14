@@ -695,6 +695,36 @@ describe("the app's buttons at the end of the toolbar", () => {
   });
 });
 
+describe("the paging in a narrow toolbar", () => {
+  async function withStyles(test: () => Promise<void>) {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(`${import.meta.dirname}/viewer.css`, "utf8");
+    document.head.append(style);
+    try {
+      await test();
+    } finally {
+      style.remove();
+    }
+  }
+  const shown = (label: string) => getComputedStyle(button(label) as HTMLElement).display !== "none";
+
+  it("leaves out the arrows and keeps the field with the page count", () =>
+    withStyles(async () => {
+      await open({ narrow: true });
+      expect(shown("Previous page")).toBe(false);
+      expect(shown("Next page")).toBe(false);
+      expect(getComputedStyle(q(".pdf-viewer-page-field") as HTMLElement).display).not.toBe("none");
+      expect(q(".pdf-viewer-page-count")?.textContent).toBe("of 3");
+    }));
+
+  it("keeps the arrows in a wide toolbar", () =>
+    withStyles(async () => {
+      await open();
+      expect(shown("Previous page")).toBe(true);
+      expect(shown("Next page")).toBe(true);
+    }));
+});
+
 describe("going", () => {
   it("goes all the same when the app's onError throws on an error of its own cleanup", async () => {
     await open({
