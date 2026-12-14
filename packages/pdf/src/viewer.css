@@ -20,6 +20,9 @@
   --pdf-viewer-button-size: 2.5rem;
   /* Between the parts of the toolbar */
   --pdf-viewer-toolbar-gap: var(--pdf-viewer-gap);
+  --pdf-viewer-icon-size: 1.25rem;
+  /* Quieter text, as „of 3“ */
+  --pdf-viewer-muted: color-mix(in srgb, currentColor 65%, transparent);
 }
 
 .pdf-viewer {
@@ -37,6 +40,7 @@
 }
 
 .pdf-viewer-toolbar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -61,7 +65,8 @@
   box-sizing: border-box;
   min-width: var(--pdf-viewer-button-size);
   height: var(--pdf-viewer-button-size);
-  padding: 0 0.5rem;
+  /* An icon button is as wide as it is high */
+  padding: 0;
   border: 1px solid transparent;
   border-radius: var(--pdf-viewer-radius);
   background: transparent;
@@ -88,8 +93,14 @@
   outline-offset: 2px;
 }
 
+.pdf-viewer-button > svg {
+  width: var(--pdf-viewer-icon-size);
+  height: var(--pdf-viewer-icon-size);
+}
+
 .pdf-viewer-zoom-value {
-  min-width: 4rem;
+  min-width: 3.5rem;
+  padding: 0 0.25rem;
 }
 
 .pdf-viewer-page-field,
@@ -112,6 +123,7 @@
 
 .pdf-viewer-page-count {
   padding: 0 0.375rem;
+  color: var(--pdf-viewer-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -126,6 +138,34 @@
   flex: 1 1 0;
 }
 
+/* „More“ only in a narrow toolbar, when parts do not fit into its row; they open below it, at its end */
+.pdf-viewer-more {
+  margin-inline-start: auto;
+}
+
+.pdf-viewer-more-panel {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  inset-inline-end: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pdf-viewer-toolbar-gap);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.25rem;
+  border: 1px solid var(--pdf-viewer-border);
+  border-radius: var(--pdf-viewer-radius);
+  background: var(--pdf-viewer-surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+}
+
+.pdf-viewer-more-panel[hidden],
+.pdf-viewer-more[hidden] {
+  display: none;
+}
+
 /* In a wide toolbar the field stands, the button that opens it in a narrow one is not needed */
 .pdf-viewer-search-toggle {
   display: none;
@@ -135,7 +175,22 @@
    arrows and fit page (the pages scroll, a narrow column fills its width anyway), the search a button until it is
    opened; open it takes a row of its own. The order stays the app's; what does not fit wraps */
 .pdf-viewer-toolbar[data-narrow] {
+  flex-wrap: nowrap;
   column-gap: calc(var(--pdf-viewer-toolbar-gap) / 2);
+}
+
+/* The parts keep their size; what does not fit goes behind „More“ */
+.pdf-viewer-toolbar[data-narrow] > * {
+  flex-shrink: 0;
+}
+
+.pdf-viewer-toolbar[data-narrow] > .pdf-viewer-spacer {
+  flex-shrink: 1;
+}
+
+/* Open, the search takes a row of its own below the others */
+.pdf-viewer-toolbar[data-narrow]:has(> .pdf-viewer-search[data-open]) {
+  flex-wrap: wrap;
 }
 
 .pdf-viewer-toolbar[data-narrow] .pdf-viewer-search {
@@ -144,6 +199,7 @@
 
 .pdf-viewer-toolbar[data-narrow] .pdf-viewer-search[data-open] {
   flex: 1 1 100%;
+  order: 1;
 }
 
 .pdf-viewer-toolbar[data-narrow] .pdf-viewer-search:not([data-open]) > :not(.pdf-viewer-search-toggle),
@@ -160,10 +216,19 @@
 /* The page field reads like text; it shows its frame where it is pointed at or typed into */
 .pdf-viewer-toolbar[data-narrow] .pdf-viewer-page-field {
   width: 2.5rem;
+  min-width: 1.5rem;
   padding: 0 0.25rem;
   border-color: transparent;
   background: transparent;
-  text-align: right;
+  text-align: center;
+}
+
+/* As wide as its number, where the browser can */
+@supports (field-sizing: content) {
+  .pdf-viewer-toolbar[data-narrow] .pdf-viewer-page-field {
+    width: auto;
+    field-sizing: content;
+  }
 }
 
 .pdf-viewer-toolbar[data-narrow] .pdf-viewer-page-field:hover,
@@ -172,7 +237,7 @@
 }
 
 .pdf-viewer-toolbar[data-narrow] .pdf-viewer-page-count {
-  padding-left: 0.25rem;
+  padding-left: 0;
 }
 
 .pdf-viewer-search > svg {
@@ -201,6 +266,8 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  /* Scrolling at the end of the pages does not move the page around the viewer */
+  overscroll-behavior: contain;
   padding: var(--pdf-viewer-gap);
   border-radius: var(--pdf-viewer-radius);
   background: var(--pdf-viewer-backdrop);

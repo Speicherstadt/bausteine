@@ -5,6 +5,8 @@
 export interface PdfViewerLabels {
   /** Name of the toolbar */
   toolbar: string;
+  /** The button of a narrow toolbar with the parts that do not fit into its row */
+  more: string;
   /** Name of the scrolling area with the pages */
   pages: string;
   previousPage: string;
@@ -42,6 +44,7 @@ export interface PdfViewerLabels {
 
 export const DEFAULT_LABELS: PdfViewerLabels = {
   toolbar: "Document view",
+  more: "More",
   pages: "Pages",
   previousPage: "Previous page",
   nextPage: "Next page",

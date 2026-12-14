@@ -174,10 +174,12 @@ toolbar elsewhere, for example above a row of its own over the pages, gives `too
 An app that builds controls of its own uses the methods and `subscribe`.
 
 The toolbar measures its own width and below 30rem lays itself out narrow, without a size container (Chromium leaves
-out fields in some) and without an option: the paging without arrows, its field reading like text („1 of 2“) until it is
-pointed at, no fit page (the pages scroll, the field jumps, a narrow column fills its width anyway), and the search as
-a button until it is opened; open it takes a row of its own, and Escape in the empty field closes it again. The order
-stays the app's; what does not fit wraps.
+out fields in some) and without an option. Narrow it stays one row: the paging without arrows, its field reading like
+text („1 of 2“) until it is pointed at, no fit page (the pages scroll, the field jumps, a narrow column fills its
+width anyway), the search as a button, and what then does not fit goes, from the end of the app's list, behind a button
+„More“ (`labels.more`) at the end, which opens it below the row; Escape and a click outside close it. A spacer gives
+its room first; the search stays in the row and, opened, takes a row of its own (Escape in the empty field closes it).
+So the app's order is also its priority: what matters most comes first.
 
 Every page stands as a box of its size from the start, so the scroll bar and paging are right at once; image and text
 of a page load when it comes within 400 pixels of the visible area. The viewer shows at most `maxPages` pages
@@ -205,8 +207,9 @@ announced. A button that goes away with its click (a new attempt) leaves the foc
 
 The app styles the viewer through variables on `.pdf-viewer` (they reach the toolbar in it), or on a
 `.pdf-viewer-toolbar` it put elsewhere; the inner classes are no interface. Besides the colours there are
-`--pdf-viewer-gap`, `--pdf-viewer-toolbar-gap` (between the parts of the toolbar), `--pdf-viewer-radius` and
-`--pdf-viewer-button-size`. Without them the viewer takes the colours around (`currentColor`, `Canvas`, `Highlight`)
+`--pdf-viewer-gap`, `--pdf-viewer-toolbar-gap` (between the parts of the toolbar), `--pdf-viewer-radius`,
+`--pdf-viewer-button-size` (an icon button is as wide as high), `--pdf-viewer-icon-size` and `--pdf-viewer-muted` (quieter
+text, as „of 3“). Without them the viewer takes the colours around (`currentColor`, `Canvas`, `Highlight`)
 and the marks and selection the values shown here; for example:
 
 ```css

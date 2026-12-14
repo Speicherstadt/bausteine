@@ -8,6 +8,7 @@ import { create } from "./dom.ts";
 import { type IconName, icon } from "./viewer-icons.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
 import { MAX_ZOOM, MIN_ZOOM } from "./view.ts";
+import { createOverflow, type Overflow } from "./viewer-overflow.ts";
 
 /** A built-in part of the toolbar, or an element of the app's own, which stays shown also without pages */
 export type ToolbarItem = "pages" | "zoom" | "fit" | "rotate" | "search" | "print" | "download" | "spacer" | HTMLElement;
@@ -276,18 +277,32 @@ function part(doc: Doc & { baseURI: string }, labels: PdfViewerLabels, actions: 
   }
 }
 
-/** Below 30rem of its own width the toolbar is narrow (`data-narrow`); measured, as size containers fail in Chromium */
-function watchWidth(element: HTMLElement): () => void {
+/**
+ * Below 30rem of its own width the toolbar is narrow (`data-narrow`) and stays one row, with what does not fit behind
+ * „More“; measured, as size containers fail in Chromium. Returns what stops it and what lays it out again
+ */
+function watchWidth(element: HTMLElement, overflow: Overflow) {
   const win = element.ownerDocument.defaultView;
-  if (!win?.ResizeObserver) return () => {};
+  let width = 0;
+  const layout = () => overflow.fit(width, element.hasAttribute("data-narrow"));
+  if (!win?.ResizeObserver) return { layout, stop: overflow.stop };
   const rem = Number.parseFloat(win.getComputedStyle(element.ownerDocument.documentElement).fontSize) || 16;
   const observer = new win.ResizeObserver((entries) => {
-    const width = entries[entries.length - 1]?.contentRect.width ?? 0;
+    const measured = entries[entries.length - 1]?.contentRect.width ?? 0;
     // Not yet laid out (0): it stays as it was
-    if (width > 0) element.toggleAttribute("data-narrow", width < 30 * rem);
+    if (measured <= 0) return;
+    width = measured;
+    element.toggleAttribute("data-narrow", width < 30 * rem);
+    layout();
   });
   observer.observe(element);
-  return () => observer.disconnect();
+  return {
+    layout,
+    stop: () => {
+      observer.disconnect();
+      overflow.stop();
+    },
+  };
 }
 
 export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerLabels, actions: ToolbarActions, items: readonly ToolbarItem[]): Toolbar {
@@ -296,6 +311,16 @@ export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerL
   element.setAttribute("aria-label", labels.toolbar);
   const parts = items.map((item) => part(doc, labels, actions, item)).filter((p): p is Part => p !== null);
   element.append(...parts.map((p) => p.element));
+  const overflow = createOverflow(
+    element,
+    labels,
+    parts.map((p) => ({
+      element: p.element,
+      grows: p.element.classList.contains("pdf-viewer-spacer"),
+      stays: p.element.classList.contains("pdf-viewer-search"),
+    })),
+  );
+  const { layout, stop } = watchWidth(element, overflow);
   return {
     element,
     update: (state) => {
@@ -303,7 +328,8 @@ export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerL
         p.update?.(state);
         if (p.shown) p.element.hidden = !p.shown(state);
       }
+      layout();
     },
-    stop: watchWidth(element),
+    stop,
   };
 }

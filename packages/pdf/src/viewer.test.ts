@@ -659,7 +659,7 @@ describe("the app's layer on each page", () => {
 });
 
 describe("the toolbar from parts", () => {
-  const parts = () => [...(q(".pdf-viewer-toolbar")?.children ?? [])];
+  const parts = () => [...(q(".pdf-viewer-toolbar")?.children ?? [])].filter((part) => !part.matches(".pdf-viewer-more, .pdf-viewer-more-panel"));
 
   it("shows the parts in the app's order, its own elements among them", async () => {
     const mine = document.createElement("a");
@@ -762,6 +762,75 @@ describe("the paging and fit page in a narrow toolbar", () => {
       expect(shown("Next page")).toBe(true);
       expect(shown("Fit page")).toBe(true);
     }));
+});
+
+describe("a narrow toolbar keeps one row", () => {
+  /** Every part 50 pixels wide in the row, as happy-dom lays nothing out; fit page is not shown when narrow */
+  function partsOf50() {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      const inRow = this.parentElement?.classList.contains("pdf-viewer-toolbar");
+      const narrowHidden = this.classList.contains("pdf-viewer-fit") || this.hidden;
+      return inRow && !narrowHidden ? 50 : 0;
+    });
+  }
+  const row = () =>
+    [...(q(".pdf-viewer-toolbar")?.children ?? [])]
+      .filter((part) => !(part as HTMLElement).hidden && !part.matches(".pdf-viewer-more-panel"))
+      .map((part) => part.getAttribute("aria-label") ?? part.className.replace(/pdf-viewer-(group )?/g, ""));
+  const behindMore = () => [...(q(".pdf-viewer-more-panel")?.children ?? [])].map((part) => part.getAttribute("aria-label") ?? part.className);
+
+  it("puts what does not fit behind „More“, from the end of the app's list, and keeps the search in the row", async () => {
+    partsOf50();
+    toolbarWidth(200);
+    await open({ toolbar: ["pages", "zoom", "search", "rotate", "print"] });
+    // pages, zoom, search, rotate, print: 250 pixels; with „More“ only three fit into 200
+    expect(row()).toEqual(["paging", "zoom", "search", "More"]);
+    expect(behindMore()).toEqual(["Rotate", "Print"]);
+    const more = button("More");
+    expect(more?.getAttribute("aria-expanded")).toBe("false");
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
+    more?.click();
+    expect(more?.getAttribute("aria-expanded")).toBe("true");
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(false);
+    // The parts work there as in the row
+    button("Rotate")?.click();
+    expect(viewer?.state().rotation).toBe(90);
+  });
+
+  it("has no „More“ when everything fits, and none in a wide toolbar", async () => {
+    partsOf50();
+    toolbarWidth(400);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    expect(button("More")?.hidden).toBe(true);
+    expect(behindMore()).toEqual([]);
+  });
+
+  it("closes „More“ with Escape and gives the focus back to it, and on a click outside", async () => {
+    partsOf50();
+    toolbarWidth(150);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    const more = button("More");
+    more?.click();
+    press(button("Print"), "Escape");
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
+    expect(document.activeElement).toBe(more);
+    more?.click();
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
+  });
+
+  it("leaves a part in its place when the state changes, so it keeps the focus", async () => {
+    partsOf50();
+    toolbarWidth(200);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    const zoomIn = button("Zoom in");
+    zoomIn?.focus();
+    const moved = vi.spyOn(Node.prototype, "insertBefore");
+    zoomIn?.click();
+    expect(viewer?.state().zoom).toBe(1.25);
+    expect(moved).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(zoomIn);
+  });
 });
 
 describe("going", () => {
