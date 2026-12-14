@@ -132,11 +132,10 @@ function searchToggle(doc: Doc, labels: PdfViewerLabels, form: HTMLElement, fiel
   setOpen(false);
   field.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || field.value !== "") return;
-    // Only where the button shows: in a wide toolbar the field stays and keeps the focus
-    const shown = field.ownerDocument.defaultView?.getComputedStyle(toggle).display !== "none";
-    if (!shown) return;
     setOpen(false);
-    toggle.focus();
+    // The button shows only once the search is closed, and only in a narrow toolbar: in a wide one the field stays and keeps the focus
+    const shown = field.ownerDocument.defaultView?.getComputedStyle(toggle).display !== "none";
+    if (shown) toggle.focus();
   });
   return { toggle, setOpen };
 }
