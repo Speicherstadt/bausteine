@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { isUint8Array } from "node:util/types";
 import { type Key, keyBytes, keysWithId } from "./key.ts";
+import { joined } from "./memory.ts";
 import { requirePurpose } from "./purpose.ts";
 import { isWellFormedText } from "./utf8.ts";
 
@@ -29,8 +30,9 @@ export const BYTES_OVERHEAD = PREFIX_LENGTH + NONCE_LENGTH + TAG_LENGTH;
 const LABEL = Buffer.from("speicherstadt/secrets/v1/bytes", "utf8");
 
 /*
- * Bytes come back over an ArrayBuffer of their own (the type says so), never as a view into Node's buffer pool: they
- * can go to fetch, Blob or Web Crypto as they are, and `.buffer` holds nothing else.
+ * Bytes come back over an ArrayBuffer of their own (the type says so): they can go to fetch, Blob or Web Crypto as they
+ * are, and `.buffer` holds nothing else. On the way there the plain bytes lie in memory of their own as well, never in
+ * the pool Node's small Buffers share (memory.ts).
  */
 export type BytesResult = { ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; reason: "not_a_secret" | "unknown_key" | "invalid" };
 
@@ -68,7 +70,7 @@ const open = (key: Key, purpose: string, sealed: Buffer): Uint8Array<ArrayBuffer
     const decipher = createDecipheriv("aes-256-gcm", valueKey(key, prefix.subarray(PREFIX_LENGTH - SALT_LENGTH)), nonce, { authTagLength: TAG_LENGTH });
     decipher.setAAD(additionalData(prefix, purpose));
     decipher.setAuthTag(sealed.subarray(PREFIX_LENGTH + NONCE_LENGTH, BYTES_OVERHEAD));
-    return new Uint8Array(Buffer.concat([decipher.update(sealed.subarray(BYTES_OVERHEAD)), decipher.final()]));
+    return joined([decipher.update(sealed.subarray(BYTES_OVERHEAD)), decipher.final()]);
   } catch {
     return undefined;
   }

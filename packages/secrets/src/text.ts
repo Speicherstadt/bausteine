@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { type Key, keyBytes, keysWithId } from "./key.ts";
+import { joined } from "./memory.ts";
 import { requirePurpose } from "./purpose.ts";
 import { isWellFormedText } from "./utf8.ts";
 
@@ -48,7 +49,9 @@ const open = (key: Key, purpose: string, raw: Buffer): string | undefined => {
     const decipher = createDecipheriv("aes-256-gcm", keyBytes(key), raw.subarray(0, NONCE_LENGTH), { authTagLength: TAG_LENGTH });
     decipher.setAAD(additionalData(purpose, key.id));
     decipher.setAuthTag(raw.subarray(NONCE_LENGTH, NONCE_LENGTH + TAG_LENGTH));
-    return Buffer.concat([decipher.update(raw.subarray(NONCE_LENGTH + TAG_LENGTH)), decipher.final()]).toString("utf8");
+    // Read from memory of its own: Buffer.concat would leave a short plain text in the pool (memory.ts)
+    const plaintext = joined([decipher.update(raw.subarray(NONCE_LENGTH + TAG_LENGTH)), decipher.final()]);
+    return Buffer.from(plaintext.buffer).toString("utf8");
   } catch {
     return undefined;
   }
