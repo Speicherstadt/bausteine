@@ -76,7 +76,7 @@ import { deriveKey } from "@speicherstadt/secrets/derive";
 const nameKey = deriveKey(key, "object-names"); // 32 bytes, e.g. for HMAC-SHA256 over object names
 ```
 
-A third argument sets the length, 16 to 64 bytes: `deriveKey(key, "cache", 16)`. The same key, purpose and length always give the same subkey. Another length gives an unrelated subkey, not the start of the longer one. A subkey changes when the master key is rotated: what was named or signed with it has to be redone. A large store, such as a bucket, therefore gets a random key of its own, kept encrypted with `encryptText`, and derives from that one: rotating the master key then re-encrypts this one value only. It does not replace that key: once the master key and the stored value are both known, so is the store's key, and the store has to be encrypted again under a new one.
+A third argument sets the length, 16 to 64 bytes: `deriveKey(key, "cache", 16)`. The same key, purpose and length always give the same subkey. Another length gives an unrelated subkey, not the start of the longer one. A subkey changes when the master key is rotated: what was named or signed with it has to be redone. A large store, such as a bucket, therefore gets a random key of its own, kept encrypted with `encryptText`, and derives from that one: rotating the master key then re-encrypts this one value only. Rotating the master key does not replace the store's key: once the master key and the stored value are both known, so is the store's key, and the store has to be encrypted again under a new one.
 
 HKDF-SHA256 (RFC 5869) with an empty salt. `info` is three parts without separators:
 
@@ -116,7 +116,9 @@ For apps that run without configuration. The file holds one key per line, as `pa
 
 To rotate, the operator puts a new key (`openssl rand -base64 32`) on a line above the others and restarts the app; once every value is re-encrypted, the old line is deleted.
 
-A file its group or others may write to is refused, on any file system, because whoever could write to it may have replaced the key, which closing the file would hide: the operator checks the key and closes the file (`chmod 600`). Any other right of its group or others is taken away (mode `0600`), except on a read-only file system, such as a mounted secret, where the file stays as it is. Who owns the file, who may read it there and who can write to its folder, through another mount of the volume too, is up to the operator. Folders the package creates get mode `0700`; a folder that is already there keeps its permissions, and keeping others from writing to it is up to the operator, because whoever can write to the folder can replace the key file. On Windows the folder's permissions decide.
+A file its group or others may write to is refused, on any file system, because whoever could write to it may have replaced the key, which closing the file would hide: the operator checks the key and closes the file (`chmod 600`). Any other right of its group or others is taken away (mode `0600`), except on a read-only file system, such as a mounted secret, where the file stays as it is. Who owns the file and who may read it there is up to the operator. Someone who already has the file open keeps writing to it after `chmod 600`, or keeps reading it after it was closed: only a file created anew is out of their reach, and after others could read it, it needs a new key too, with every value re-encrypted.
+
+Folders the package creates get mode `0700`; a folder that is already there keeps its permissions. Keeping others from writing to the folder, through another mount of the volume too, is up to the operator: whoever can write to it can replace the key file. On Windows the folder's permissions decide.
 
 ## What it does not do
 
