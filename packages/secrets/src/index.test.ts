@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
 
-/** What the package name gives, as the README imports it; a name that goes missing breaks every app that uses it */
+/**
+ * What the package name gives; a name that goes missing breaks every app that uses it. The README imports each of them
+ * from its part (`@speicherstadt/secrets/key`, …), which the second test holds against this list.
+ */
 const ROOT = [
   "BYTES_OVERHEAD",
   "KEY_LENGTH",
@@ -30,7 +33,7 @@ describe("the public surface", () => {
     const root: Record<string, unknown> = await import("@speicherstadt/secrets");
     const parts = Object.keys(packageJson.exports).filter((path) => path !== ".");
     expect(parts).toEqual(["./key", "./text", "./bytes", "./derive", "./check-value", "./purpose", "./key-file"]);
-    const modules: Record<string, unknown>[] = await Promise.all(parts.map((part) => import(`@speicherstadt/secrets/${part.slice(2)}`)));
+    const modules: Record<string, unknown>[] = await Promise.all(parts.map((part) => import(/* @vite-ignore */ `@speicherstadt/secrets/${part.slice(2)}`)));
     for (const [name, value] of Object.entries(root)) {
       const givers = modules.filter((module) => module[name] === value);
       expect(givers, name).toHaveLength(1);
