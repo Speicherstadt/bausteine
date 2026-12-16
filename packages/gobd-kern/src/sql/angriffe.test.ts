@@ -83,7 +83,11 @@ describe.skipIf(!testUrl)("Angriffe auf Siegel über ein Dokument", () => {
       await tx`update seals set format = 1 where row_id = ${id}`;
       await tx`update vertraege set notiz = 'nachträglich' where id = ${id}`;
     });
-    expect(await befundeZu("vertraege")).toEqual([{ art: "siegel", tabelle: "vertraege", zeile: id, befund: "Siegel weicht vom Eintrag im Audit-Log ab" }]);
+    // Unter Format 1 ist die Notiz ein Feld, das erst Format 2 liest (spaetere.ts); das meldet die Prüfung auch
+    expect(await befundeZu("vertraege")).toEqual([
+      { art: "siegel", tabelle: "vertraege", zeile: id, befund: "Spalte vertraege.notiz geändert, die das Siegel nicht abdeckt" },
+      { art: "siegel", tabelle: "vertraege", zeile: id, befund: "Siegel weicht vom Eintrag im Audit-Log ab" },
+    ]);
   });
 
   it("Angriff: meldet eine Art, deren Siegel-Trigger gelöscht wurden; ihre Siegel und Zeilen prüft dann niemand", async () => {

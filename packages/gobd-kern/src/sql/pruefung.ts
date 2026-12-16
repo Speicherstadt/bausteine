@@ -125,6 +125,7 @@ function formate(s: string): string {
         ON a.new_value ->> 'table_name' = f.table_name AND a.new_value ->> 'format' = f.format::text
      WHERE f.table_name IS NULL OR a.id IS NULL OR a.new_value ->> 'builder' IS DISTINCT FROM f.builder
         OR a.new_value -> 'content_paths' IS DISTINCT FROM to_jsonb(f.content_paths)
+        OR coalesce(a.new_value -> 'new_fields', '[]') IS DISTINCT FROM f.new_fields
      ORDER BY 2, 4
      LIMIT max_rows;
   EXCEPTION WHEN OTHERS THEN
@@ -207,7 +208,17 @@ function siegelJeArt(p: string, s: string): string {
                        'Prüfung der Zeile scheitert' AS befund
                   FROM ${s}.seals s WHERE s.table_name = %1$L AND s.format = %2$s ORDER BY s.id$q$, k.kind, k.nr),
       max_rows);
-    CONTINUE WHEN NOT k.newest;
+    -- Was erst ein späteres Format liest, bleibt an den Zeilen dieses Formats leer (spaetere.ts)
+    IF NOT k.newest THEN
+      -- Scheitert die Dokumentfunktion des späteren Formats an einer Zeile, ist das deren Befund, nicht das Ende der Prüfung
+      RETURN QUERY SELECT * FROM ${s}.${p}_integrity_rows(
+        format('SELECT * FROM ${s}.${p}_seal_later_problems(%L, %s, $1, $2)', k.kind, k.nr),
+        format($q$SELECT s.id AS schluessel, 'siegel' AS art, %1$L AS tabelle, s.row_id::text AS zeile, NULL::bigint AS seq,
+                         'Prüfung späterer Felder scheitert' AS befund
+                    FROM ${s}.seals s WHERE s.table_name = %1$L AND s.format = %2$s ORDER BY s.id$q$, k.kind, k.nr),
+        max_rows);
+      CONTINUE;
+    END IF;
 ${neuestesFormat(s)}
   END LOOP;`;
 }

@@ -7,7 +7,8 @@
  * Prüfung rechnet ein altes Siegel danach aus diesem Text nach, und der Abgleich vergleicht die Tabellen mit ihm, über
  * eine Dokumentfunktion je Art, die das alte Schema auf das heutige abbildet. War ein Siegel schon gebrochen, ist sein
  * Text der Stand bei der Umstellung; er passt nicht zum Siegel, und der Befund bleibt derselbe. Neue Siegel bekommen
- * Format 1. Die Umstellung läuft nur durch, wenn die Prüfung danach keinen Befund meldet, den es vorher nicht gab.
+ * Format 1. Die Umstellung läuft nur durch, wenn die Prüfung danach keinen Befund meldet, den es vorher nicht gab, und keiner
+ * verschwindet.
  *
  * Quelle: GoBD, BMF-Schreiben vom 28.11.2019, Rz. 142 Nr. 1: Bei einer Migration darf nur das Format der Daten umgesetzt
  * werden, die Änderungen sind zu dokumentieren; dafür steht der Hinweis in der Kette.
@@ -32,8 +33,10 @@ export function umstellungSql(optionen: VorlageOptionen): string {
   return [
     ...nurInTransaktion(p),
     ...migrationsSperre(p, s),
-    // Die Befunde davor wie in <präfix>_migration_begin(), nur ohne festen Suchpfad: Die Prüfung bis 0.3 findet ihre Tabellen
-    // über den Suchpfad der Migration
+    // Die Befunde davor wie in <präfix>_migration_begin(), mit dem Kopf der Kette auf dem Stand der Transaktion, nur ohne
+    // festen Suchpfad: Die Prüfung bis 0.3 findet ihre Tabellen über den Suchpfad der Migration
+    `SET CONSTRAINTS ${s}.audit_log_chain_head IMMEDIATE`,
+    `SET CONSTRAINTS ${s}.audit_log_chain_head DEFERRED`,
     `CREATE TEMP TABLE ${p}_migration_befunde ON COMMIT DROP AS SELECT * FROM ${s}.${p}_integrity_problems(NULL)`,
     // seals behält columns für die alten Siegel; neue tragen stattdessen ihr Format
     `ALTER TABLE ${s}.seals ALTER COLUMN columns DROP NOT NULL`,

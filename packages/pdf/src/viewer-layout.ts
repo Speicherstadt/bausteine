@@ -7,9 +7,8 @@ import type { PageSize, PdfInfo, SearchHit } from "./types.ts";
 import { clampPage, clampZoom, currentPage, type Rotation, rotateClockwise, scrollAnchor, scrollToAnchor, scrollTopForPage } from "./view.ts";
 import type { PdfViewerLabels } from "./viewer-labels.ts";
 import { createPage, type ViewerPage } from "./viewer-page.ts";
-import type { Toolbar } from "./viewer-toolbar.ts";
 import { safeUrl } from "./viewer-toolbar.ts";
-import type { PdfViewerOptions } from "./viewer.ts";
+import type { PdfViewerOptions, PdfViewerState } from "./viewer.ts";
 
 export interface Search {
   query: string;
@@ -27,7 +26,8 @@ export interface ViewerState {
   onError: (error: unknown) => void;
   area: HTMLElement;
   stack: HTMLElement;
-  toolbar: Toolbar | null;
+  /** Toolbars and the app (`subscribe`), told of every change */
+  listeners: Set<(state: PdfViewerState) => void>;
   pages: ViewerPage[];
   zoom: number;
   rotation: Rotation;
@@ -39,6 +39,8 @@ export interface ViewerState {
   printing: boolean;
   destroyed: boolean;
   observer: IntersectionObserver | null;
+  /** What `pageOverlay` returned, to call when the viewer goes */
+  overlays: (() => void)[];
   /** Paints the marks again after the pages were built */
   paint: () => void;
 }
@@ -52,15 +54,28 @@ const MAX_PAGES = 5000;
 /** Space above a page the view jumps to */
 const JUMP_MARGIN = 8;
 
-export function refresh(v: ViewerState): void {
+export function viewerState(v: ViewerState): PdfViewerState {
   const s = v.search;
-  v.toolbar?.update({
+  return {
     page: v.page,
     pages: v.pages.length,
     zoom: v.zoom,
+    rotation: v.rotation,
     printing: v.printing,
     search: s && { query: s.query, total: s.hits.length, current: s.current, more: s.more, busy: s.busy },
-  });
+  };
+}
+
+/** Tells the toolbars and the app; an error in the app's listener goes to onError */
+export function refresh(v: ViewerState): void {
+  const state = viewerState(v);
+  for (const listener of v.listeners) {
+    try {
+      listener(state);
+    } catch (error) {
+      v.onError(error);
+    }
+  }
 }
 
 /** The area without its padding, in CSS pixels */
@@ -154,6 +169,7 @@ function buildPages(v: ViewerState, info: PdfInfo) {
   );
   v.stack.replaceChildren(...v.pages.map((p) => p.element));
   for (const p of v.pages) p.setRotation(v.rotation);
+  handOverlays(v);
   const Observer = v.win.IntersectionObserver;
   if (Observer) {
     v.observer = new Observer(
@@ -171,6 +187,33 @@ function buildPages(v: ViewerState, info: PdfInfo) {
   const wanted = v.wanted;
   v.wanted = null;
   if (wanted !== null) goToPage(v, wanted);
+}
+
+/** The app's own layer on each page; an error in the app's code costs its layer, not the pages */
+function handOverlays(v: ViewerState) {
+  takeOverlays(v);
+  const give = v.options.pageOverlay;
+  if (!give) return;
+  for (const p of v.pages) {
+    try {
+      const done = give(p.number, p.overlay, p.size);
+      if (typeof done === "function") v.overlays.push(() => done());
+    } catch (error) {
+      v.onError(error);
+    }
+  }
+}
+
+export function takeOverlays(v: ViewerState): void {
+  const done = v.overlays;
+  v.overlays = [];
+  for (const take of done) {
+    try {
+      take();
+    } catch (error) {
+      v.onError(error);
+    }
+  }
 }
 
 /** Instead of the pages: the reason, and a new attempt or the download */

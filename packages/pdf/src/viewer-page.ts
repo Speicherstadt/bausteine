@@ -44,8 +44,10 @@ export interface ViewerPage {
   setNear: (near: boolean) => void;
   setHighlights: (highlights: Highlight[]) => void;
   wordAt: (target: unknown) => Word | null;
-  /** Scrolls the first box into the middle of the view; false when none lies on the page */
-  reveal: (boxes: Box[]) => boolean;
+  /** For the app's own things on the page (`pageOverlay`): over text and marks, in the sheet, letting clicks through */
+  overlay: HTMLElement;
+  /** Scrolls the first box into the middle of `area`, and only `area`; false when none lies on the page */
+  reveal: (boxes: Box[], area: HTMLElement) => boolean;
 }
 
 /** Until the area is measured: the image as wide as the window */
@@ -65,15 +67,33 @@ function image(options: PageOptions, width: number | null, onFail: () => void): 
 }
 
 /** Scrolls a stand-in at the first box into the middle; turned with the sheet, the browser works out where it stands */
-function reveal(doc: Pick<Document, "createElement">, layer: HTMLElement, size: PageSize, boxes: Box[]): boolean {
+function reveal(doc: Pick<Document, "createElement">, layer: HTMLElement, size: PageSize, boxes: Box[], area: HTMLElement): boolean {
   const styles = boxes.map((box) => boxStyle(box, size)).find((found) => found !== null);
   if (!styles) return false;
   const spot = create(doc, "div", "pdf-viewer-spot");
   setStyles(spot, styles);
   layer.append(spot);
-  spot.scrollIntoView({ block: "center", inline: "nearest" });
+  // Not scrollIntoView: it scrolls every box around the viewer too, the page with a form someone types in included
+  const at = spot.getBoundingClientRect();
+  const view = area.getBoundingClientRect();
   spot.remove();
+  area.scrollTop += at.top + at.height / 2 - (view.top + view.height / 2);
+  if (at.left < view.left || at.width > view.width) area.scrollLeft += at.left - view.left;
+  else if (at.right > view.right) area.scrollLeft += at.right - view.right;
   return true;
+}
+
+/** Over text and marks, letting clicks through to them */
+function overlayLayer(doc: Pick<Document, "createElement">): HTMLElement {
+  const overlay = create(doc, "div", "pdf-viewer-overlay");
+  setStyles(overlay, [
+    ["position", "absolute"],
+    ["inset", "0"],
+    ["pointer-events", "none"],
+    // Labels in it are not text of the page: a selection over several pages leaves them out
+    ["user-select", "none"],
+  ]);
+  return overlay;
 }
 
 export function createPage(options: PageOptions): ViewerPage {
@@ -147,7 +167,8 @@ export function createPage(options: PageOptions): ViewerPage {
     loadText();
   }
 
-  sheet.append(highlights.element);
+  const overlay = overlayLayer(doc);
+  sheet.append(highlights.element, overlay);
   layout();
   return {
     number,
@@ -170,6 +191,7 @@ export function createPage(options: PageOptions): ViewerPage {
     },
     setHighlights: highlights.set,
     wordAt: (target) => text?.wordAt(target) ?? null,
-    reveal: (boxes) => reveal(doc, highlights.element, size, boxes),
+    overlay,
+    reveal: (boxes, area) => reveal(doc, highlights.element, size, boxes, area),
   };
 }

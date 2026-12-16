@@ -255,10 +255,16 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
       SELECT kern_seal_format('fahrten');
       SELECT kern_migration_check();
     `;
+    // Ein neues Format vergleicht, was es liest, mit dem Format davor (spaetere.ts); ohne BEGIN ATOMIC weiß das der Katalog nicht
     await expect(db.migrieren(umbau(`AS $f$ ${abfrage} $f$`))).rejects.toThrow(
-      /Die Migration erzeugt 1 neue Befunde, zuerst: siegel fahrten .*Dokumentfunktion kern_doc_fahrten_1 ist nicht mit BEGIN ATOMIC angelegt/,
+      /Die Dokumentfunktion von Format 1 für fahrten ist nicht mit BEGIN ATOMIC angelegt/,
     );
     await db.migrieren(umbau(`BEGIN ATOMIC ${abfrage}; END`));
+    // Danach ohne neues Format: Die Prüfung meldet die Funktion, und die Sperre für Migrationen hält das auf
+    await expect(
+      db.migrieren(`SELECT kern_migration_begin(); DROP FUNCTION kern_doc_fahrten_1(uuid);
+        CREATE FUNCTION kern_doc_fahrten_1(rid uuid) RETURNS jsonb LANGUAGE sql STABLE AS $f$ ${abfrage} $f$; SELECT kern_migration_check();`),
+    ).rejects.toThrow(/Die Migration erzeugt 1 neue Befunde, zuerst: siegel fahrten .*Dokumentfunktion kern_doc_fahrten_1 ist nicht mit BEGIN ATOMIC angelegt/);
     await sql`alter table fahrten rename column km to kilometer`;
     expect(await befundeZu("fahrten")).toEqual([]);
   });
@@ -304,6 +310,20 @@ describe.skipIf(!testUrl)("Siegel über ein Dokument", () => {
     expect(await sql`select anzahl from lieferscheine where id = ${neu}`).toEqual([{ anzahl: 4 }]);
 
     await expect(sql`select kern_migration_check()`).rejects.toThrow(/kern_migration_check\(\) ohne kern_migration_begin\(\) in derselben Transaktion/);
+  });
+
+  it("hält eine Migration nicht auf, vor der in derselben Transaktion schon Einträge ins Audit-Log gingen", async () => {
+    // Den Kopf der Kette schreibt ein Trigger erst beim Commit fort; liefen mehrere Migrationen in einer Transaktion
+    // (etwa bei einer neuen Installation), sähe die Sperre davor einen Befund am Kopf, der danach verschwunden ist
+    await sql.unsafe(`
+      CREATE TABLE notizen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), text text NOT NULL);
+      SELECT kern_seal_table('notizen');
+    `);
+    await db.migrieren(`SELECT set_config('kern.actor', 'system:migration', true);
+      INSERT INTO notizen (text) VALUES ('aus einer früheren Migration');
+      SELECT kern_migration_begin(); ALTER TABLE notizen ADD COLUMN quelle text; SELECT kern_seal_format('notizen'); SELECT kern_migration_check();`);
+    expect(await befundeZu("notizen")).toEqual([]);
+    expect(await befundeZu("audit_chain")).toEqual([]);
   });
 
   it("baut den Standard auch für breite Tabellen und Tabellen in einem anderen Schema", async () => {

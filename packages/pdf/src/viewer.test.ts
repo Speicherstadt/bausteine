@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageText, PdfInfo, SearchResult } from "./types.ts";
 import { createPdfViewer, type PdfViewer, type PdfViewerOptions, type PdfViewerSource } from "./viewer.ts";
@@ -58,6 +59,26 @@ async function open(options: Partial<PdfViewerOptions> = {}) {
   return viewer;
 }
 
+/** A toolbar of `width` pixels: happy-dom lays nothing out, so the observer reports the width the test wants */
+function toolbarWidth(width: number) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly report: (entries: { target: Element; contentRect: { width: number } }[]) => void) {}
+      observe(target: Element) {
+        this.report([{ target, contentRect: { width } }]);
+      }
+      disconnect() {}
+    },
+  );
+}
+
+/** The viewer with a toolbar narrower than 30rem */
+async function openNarrow(options: Partial<PdfViewerOptions> = {}) {
+  toolbarWidth(300);
+  return open(options);
+}
+
 const q = <T extends Element = HTMLElement>(selector: string) => host.querySelector<T>(selector);
 const button = (label: string) => q<HTMLButtonElement>(`[aria-label="${label}"]`);
 const press = (element: Element | null, key: string, init: KeyboardEventInit = {}) =>
@@ -85,8 +106,8 @@ describe("building", () => {
     expect(button("Zoom out")).not.toBeNull();
   });
 
-  it("leaves out search, download and print when the app gives none", async () => {
-    await open({ source: source({ search: undefined }), print: false });
+  it("leaves out search and download when the viewer has none, and print when the app lists it not", async () => {
+    await open({ source: source({ search: undefined }), toolbar: ["pages", "zoom", "search", "download"] });
     expect(q(".pdf-viewer-search")).toBeNull();
     expect(button("Download")).toBeNull();
     expect(button("Print")).toBeNull();
@@ -357,14 +378,30 @@ describe("search", () => {
     expect(q(".pdf-viewer-search-status")?.textContent).toBe("1 of 2");
   });
 
-  it("scrolls the place of a mark into the middle, turned with its page", async () => {
+  it("scrolls the place of a mark into the middle of the area, turned with its page, and only the area", async () => {
+    const intoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
     const spots: { page: string | undefined; top: string; left: string }[] = [];
-    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
-      spots.push({ page: this.closest<HTMLElement>(".pdf-viewer-page")?.dataset.page, top: this.style.top, left: this.style.left });
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("pdf-viewer-area")) return rect(0, 100, 500, 400);
+      if (this.classList.contains("pdf-viewer-spot")) {
+        spots.push({ page: this.closest<HTMLElement>(".pdf-viewer-page")?.dataset.page, top: this.style.top, left: this.style.left });
+        // Below the area and past its right edge
+        return rect(520, 900, 30, 10);
+      }
+      return rect(0, 0, 0, 0);
     });
     await open();
+    const area = q(".pdf-viewer-area");
+    if (!area) throw new Error("no area");
     viewer?.show({ page: 2, boxes: [{ x: 300, y: 400, width: 60, height: 12 }] });
     expect(spots).toEqual([{ page: "2", top: "50%", left: "50%" }]);
+    // The middle of the spot (905) to the middle of the area (300), and its right edge (550) into it (500)
+    expect(area.scrollTop).toBe(605);
+    expect(area.scrollLeft).toBe(50);
+    // scrollIntoView would also scroll the page around the viewer, and with it the form someone types in
+    expect(intoView).not.toHaveBeenCalled();
     // The stand-in goes again; a mark without a box on the page goes to the page instead
     expect(q(".pdf-viewer-spot")).toBeNull();
     viewer?.show({ page: 3, boxes: [] });
@@ -395,6 +432,19 @@ describe("words", () => {
     await open({ onWordClick });
     q("[data-page='2'] .pdf-text-word")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(onWordClick).toHaveBeenCalledWith(TEXT.lines[0]?.words[0], 2);
+  });
+
+  it("ignores the click that ends a text selection", async () => {
+    const onWordClick = vi.fn();
+    await open({ onWordClick });
+    const word = q("[data-page='2'] .pdf-text-word");
+    if (!word) throw new Error("no word on page 2");
+    const range = document.createRange();
+    range.selectNodeContents(word);
+    window.getSelection()?.addRange(range);
+    word.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    window.getSelection()?.removeAllRanges();
+    expect(onWordClick).not.toHaveBeenCalled();
   });
 });
 
@@ -434,7 +484,7 @@ describe("errors", () => {
 
   it("keeps only the download in the toolbar while there are no pages, and brings the rest back with them", async () => {
     const info = vi.fn().mockRejectedValueOnce(new Error("503")).mockResolvedValueOnce(INFO);
-    await open({ source: source({ info }), download: { url: "/files/7" }, print: true });
+    await open({ source: source({ info }), download: { url: "/files/7" } });
     const shown = () =>
       [...host.querySelectorAll<HTMLElement>(".pdf-viewer-toolbar button, .pdf-viewer-toolbar a, .pdf-viewer-toolbar input")]
         .filter((e) => !e.closest("[hidden]"))
@@ -536,5 +586,490 @@ describe("a card without the download", () => {
     expect(q(".pdf-viewer-error")?.textContent).toContain("The file is missing.");
     expect(q(".pdf-viewer-error a")).toBeNull();
     expect(q(".pdf-viewer-error button")).toBeNull();
+  });
+});
+
+describe("the app's layer on each page", () => {
+  it("hands each page a layer in its sheet, so what the app puts there turns and zooms along, and takes it back at the end", async () => {
+    const cleanups: number[] = [];
+    const overlay = vi.fn((page: number, element: HTMLElement, _size: { width: number; height: number }) => {
+      const label = document.createElement("button");
+      label.textContent = `Mark on ${page}`;
+      element.append(label);
+      return () => cleanups.push(page);
+    });
+    await open({ pageOverlay: overlay });
+    expect(overlay).toHaveBeenCalledTimes(3);
+    // With the size of the page in points, as the boxes of words and marks
+    expect(overlay).toHaveBeenLastCalledWith(3, expect.anything(), { width: 800, height: 600 });
+    for (const page of [1, 2, 3]) {
+      const layer = q(`[data-page='${page}'] .pdf-viewer-sheet > .pdf-viewer-overlay`);
+      expect(layer?.textContent).toBe(`Mark on ${page}`);
+      // Over the text and the marks, without taking their clicks: only what the app puts there takes them
+      expect(layer?.style.pointerEvents).toBe("none");
+      expect(layer?.style.userSelect).toBe("none");
+      expect(layer?.previousElementSibling?.classList.contains("pdf-highlight-layer")).toBe(true);
+    }
+    viewer?.destroy();
+    expect(cleanups).toEqual([1, 2, 3]);
+  });
+
+  it("hands no layer before the pages are there, and none for a document that cannot be read", async () => {
+    const overlay = vi.fn();
+    await open({ source: source({ info: async () => Promise.reject(new Error("password")) }), pageOverlay: overlay });
+    expect(overlay).not.toHaveBeenCalled();
+    expect(q(".pdf-viewer-overlay")).toBeNull();
+  });
+
+  it("gives an error in the app's code to onError and builds the other pages and their layers", async () => {
+    const onError = vi.fn();
+    const taken: number[] = [];
+    const broken = new Error("layer 2");
+    const gone = new Error("cleanup 1");
+    await open({
+      onError,
+      pageOverlay: (page, element) => {
+        if (page === 2) throw broken;
+        element.append(document.createElement("i"));
+        return () => {
+          taken.push(page);
+          if (page === 1) throw gone;
+        };
+      },
+    });
+    expect(onError).toHaveBeenCalledWith(broken);
+    expect(host.querySelectorAll(".pdf-viewer-page")).toHaveLength(3);
+    expect(q(".pdf-viewer-error")).toBeNull();
+    expect(q("[data-page='3'] .pdf-viewer-overlay i")).not.toBeNull();
+    viewer?.destroy();
+    // The cleanup after the one that threw still runs, and the viewer still goes
+    expect(taken).toEqual([1, 3]);
+    expect(onError).toHaveBeenLastCalledWith(gone);
+    expect(host.children).toHaveLength(0);
+  });
+
+  it("keeps the layer when the image of the page fails, and the word clicks go on under it", async () => {
+    const onWordClick = vi.fn();
+    await open({ pageOverlay: (_page, element) => element.append(document.createElement("i")), onWordClick });
+    q(".pdf-viewer-image")?.dispatchEvent(new Event("error"));
+    expect(q("[data-page='1'] .pdf-viewer-overlay i")).not.toBeNull();
+    q("[data-page='2'] .pdf-text-word")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(onWordClick).toHaveBeenCalledWith(expect.objectContaining({ text: "Total" }), 2);
+  });
+});
+
+describe("the toolbar from parts", () => {
+  const parts = () => [...(q(".pdf-viewer-toolbar")?.children ?? [])].filter((part) => !part.matches(".pdf-viewer-more, .pdf-viewer-more-panel"));
+
+  it("shows the parts in the app's order, its own elements among them", async () => {
+    const mine = document.createElement("a");
+    mine.textContent = "Open";
+    await open({ toolbar: ["pages", "spacer", "zoom", "rotate", mine] });
+    const kinds = parts().map((part) =>
+      part === mine ? "mine" : (part.className.match(/pdf-viewer-(paging|spacer|zoom)\b/)?.[1] ?? part.getAttribute("aria-label")),
+    );
+    expect(kinds).toEqual(["paging", "spacer", "zoom", "Rotate", "mine"]);
+    expect(button("Fit page")).toBeNull();
+    expect(button("Print")).toBeNull();
+  });
+
+  it("keeps the app's own elements while there are no pages, where the built-in parts are hidden", async () => {
+    const mine = document.createElement("a");
+    await open({ source: source({ info: async () => Promise.reject(new Error("password")) }), toolbar: ["zoom", mine] });
+    expect(q(".pdf-viewer-zoom")?.hidden).toBe(true);
+    expect(mine.hidden).toBe(false);
+  });
+
+  it("builds no toolbar with toolbar: false", async () => {
+    await open({ toolbar: false });
+    expect(q(".pdf-viewer-toolbar")).toBeNull();
+    expect(q(".pdf-viewer-page")).not.toBeNull();
+  });
+
+  it("puts a toolbar where the app wants it, which follows the viewer and goes with it", async () => {
+    await open({ toolbar: false });
+    const elsewhere = document.createElement("div");
+    document.body.append(elsewhere);
+    const toolbar = viewer?.createToolbar(["pages", "zoom"]);
+    elsewhere.append(toolbar?.element as HTMLElement);
+    viewer?.setZoom(1.25);
+    expect(elsewhere.querySelector(".pdf-viewer-zoom-value")?.textContent).toBe("125 %");
+    elsewhere.querySelector<HTMLButtonElement>("[aria-label='Next page']")?.click();
+    expect(viewer?.state().page).toBe(2);
+    toolbar?.destroy();
+    expect(elsewhere.querySelector(".pdf-viewer-toolbar")).toBeNull();
+    // Gone, it follows no more
+    viewer?.setZoom(1);
+    const again = viewer?.createToolbar();
+    elsewhere.append(again?.element as HTMLElement);
+    viewer?.destroy();
+    viewer = null;
+    expect(elsewhere.querySelector(".pdf-viewer-toolbar")).toBeNull();
+    elsewhere.remove();
+  });
+
+  it("tells the app of every change, and stops when asked", async () => {
+    await open();
+    const seen: number[] = [];
+    const stop = viewer?.subscribe((state) => seen.push(state.zoom));
+    viewer?.setZoom(1.25);
+    stop?.();
+    viewer?.setZoom(1.5);
+    expect(seen).toEqual([1, 1.25]);
+  });
+
+  it("gives an error in the app's listener to onError, and the toolbar goes on", async () => {
+    const onError = vi.fn();
+    await open({ onError });
+    viewer?.subscribe((state) => {
+      if (state.zoom > 1) throw new Error("listener");
+    });
+    viewer?.setZoom(1.25);
+    expect(onError).toHaveBeenCalledWith(new Error("listener"));
+    expect(q(".pdf-viewer-zoom-value")?.textContent).toBe("125 %");
+  });
+});
+
+describe("the paging and fit page in a narrow toolbar", () => {
+  async function withStyles(test: () => Promise<void>) {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(`${import.meta.dirname}/viewer.css`, "utf8");
+    document.head.append(style);
+    try {
+      await test();
+    } finally {
+      style.remove();
+    }
+  }
+  const shown = (label: string) => getComputedStyle(button(label) as HTMLElement).display !== "none";
+
+  it("leaves out the arrows and keeps the field with the page count", () =>
+    withStyles(async () => {
+      await openNarrow();
+      expect(shown("Previous page")).toBe(false);
+      expect(shown("Next page")).toBe(false);
+      expect(getComputedStyle(q(".pdf-viewer-page-field") as HTMLElement).display).not.toBe("none");
+      expect(q(".pdf-viewer-page-count")?.textContent).toBe("of 3");
+      // A narrow column fills its width anyway; the row stays one
+      expect(shown("Fit page")).toBe(false);
+      expect(shown("Rotate")).toBe(true);
+    }));
+
+  it("keeps the arrows in a wide toolbar", () =>
+    withStyles(async () => {
+      await open();
+      expect(shown("Previous page")).toBe(true);
+      expect(shown("Next page")).toBe(true);
+      expect(shown("Fit page")).toBe(true);
+    }));
+});
+
+describe("a narrow toolbar keeps one row", () => {
+  /** Every part 50 pixels wide in the row and behind „More“, as happy-dom lays nothing out; fit page is not shown when narrow */
+  function partsOf50() {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      const inToolbar = this.parentElement?.matches(".pdf-viewer-toolbar, .pdf-viewer-more-panel");
+      const narrowHidden = this.classList.contains("pdf-viewer-fit") || this.hidden;
+      return inToolbar && !narrowHidden ? 50 : 0;
+    });
+  }
+  const row = () =>
+    [...(q(".pdf-viewer-toolbar")?.children ?? [])]
+      .filter((part) => !(part as HTMLElement).hidden && !part.matches(".pdf-viewer-more-panel"))
+      .map((part) => part.getAttribute("aria-label") ?? part.className.replace(/pdf-viewer-(group )?/g, ""));
+  const behindMore = () => [...(q(".pdf-viewer-more-panel")?.children ?? [])].map((part) => part.getAttribute("aria-label") ?? part.className);
+
+  it("puts what does not fit behind „More“, from the end of the app's list, and keeps the search in the row", async () => {
+    partsOf50();
+    toolbarWidth(200);
+    await open({ toolbar: ["pages", "zoom", "search", "rotate", "print"] });
+    // pages, zoom, search, rotate, print: 250 pixels; with „More“ only three fit into 200
+    expect(row()).toEqual(["paging", "zoom", "search", "More"]);
+    expect(behindMore()).toEqual(["Rotate", "Print"]);
+    const more = button("More");
+    expect(more?.getAttribute("aria-expanded")).toBe("false");
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
+    more?.click();
+    expect(more?.getAttribute("aria-expanded")).toBe("true");
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(false);
+    // The parts work there as in the row
+    button("Rotate")?.click();
+    expect(viewer?.state().rotation).toBe(90);
+  });
+
+  it("has no „More“ when everything fits, and none in a wide toolbar", async () => {
+    partsOf50();
+    toolbarWidth(400);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    expect(button("More")?.hidden).toBe(true);
+    expect(behindMore()).toEqual([]);
+  });
+
+  it("closes „More“ with Escape and gives the focus back to it, and on a click outside", async () => {
+    partsOf50();
+    toolbarWidth(150);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    const more = button("More");
+    more?.click();
+    press(button("Print"), "Escape");
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
+    expect(document.activeElement).toBe(more);
+    more?.click();
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
+  });
+
+  /** An observer whose toolbar width the test sets later, as a window that is resized */
+  function resizable() {
+    const reports = new Map<Element, (width: number) => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly report: (entries: { target: Element; contentRect: { width: number } }[]) => void) {}
+        observe(target: Element) {
+          reports.set(target, (width) => this.report([{ target, contentRect: { width } }]));
+        }
+        disconnect() {}
+      },
+    );
+    return (width: number, target = q(".pdf-viewer-toolbar")) => {
+      if (target) reports.get(target)?.(width);
+    };
+  }
+
+  it("removes an empty More when the app hides its button with CSS", async () => {
+    partsOf50();
+    const own = document.createElement("button");
+    const report = resizable();
+    Object.defineProperty(own, "offsetWidth", { get: () => (getComputedStyle(own).display === "none" ? 0 : 100) });
+    own.setAttribute("aria-label", "Custom");
+    await open({ toolbar: ["rotate", "print", own] });
+    report(180);
+    expect(behindMore()).toEqual(["Custom"]);
+    own.style.display = "none";
+    report(0, own);
+    expect(button("More")?.hidden).toBe(true);
+    expect(behindMore()).toEqual([]);
+    own.style.removeProperty("display");
+    report(100, own);
+    expect(behindMore()).toEqual(["Custom"]);
+  });
+
+  it("keeps the contents of More inert only while it is closed", async () => {
+    partsOf50();
+    toolbarWidth(150);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    const panel = q(".pdf-viewer-more-panel");
+    expect(panel?.inert).toBe(true);
+    button("More")?.click();
+    expect(panel?.inert).toBe(false);
+    press(button("Print"), "Escape");
+    expect(panel?.inert).toBe(true);
+  });
+
+  it.each(["first", "last"])("makes room when the %s app button grows and restores the row when it shrinks", async (position) => {
+    partsOf50();
+    const own = document.createElement("button");
+    const report = resizable();
+    let width = 50;
+    Object.defineProperty(own, "offsetWidth", { get: () => width });
+    own.setAttribute("aria-label", "Custom");
+    await open({ toolbar: position === "first" ? [own, "rotate", "print"] : ["rotate", "print", own] });
+    report(180);
+    expect(behindMore()).toEqual([]);
+    width = 100;
+    report(width, own);
+    expect(behindMore()).toEqual(position === "first" ? ["Rotate", "Print"] : ["Custom"]);
+    width = 50;
+    report(width, own);
+    expect(behindMore()).toEqual([]);
+  });
+
+  it("does not count fit page, hidden in a narrow toolbar, after the toolbar was wide", async () => {
+    partsOf50();
+    const report = resizable();
+    await open({ toolbar: ["pages", "zoom", "fit", "rotate", "print"] });
+    report(600);
+    // Narrow: pages, zoom, rotate and print are 200 pixels and fit into 220
+    report(220);
+    expect(button("More")?.hidden).toBe(true);
+    expect(behindMore()).toEqual([]);
+  });
+
+  it("counts the gaps on both sides of a spacer, so the narrow row does not overflow", async () => {
+    partsOf50();
+    const report = resizable();
+    await open({ toolbar: ["pages", "spacer", "zoom", "rotate"] });
+    (q(".pdf-viewer-toolbar") as HTMLElement).style.columnGap = "10px";
+    // In the row: 50 + 10 + spacer + 10 + 50 + 10 + 50 = 180 pixels, more than 175
+    report(175);
+    expect(button("More")?.hidden).toBe(false);
+  });
+
+  it("closes „More“ with Escape while the focus is still on the button that opened it", async () => {
+    partsOf50();
+    toolbarWidth(150);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    const more = button("More");
+    more?.focus();
+    more?.click();
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(false);
+    press(more, "Escape");
+    expect(q(".pdf-viewer-more-panel")?.hidden).toBe(true);
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("leaves a part in its place when the state changes, so it keeps the focus", async () => {
+    partsOf50();
+    toolbarWidth(200);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    const zoomIn = button("Zoom in");
+    zoomIn?.focus();
+    const moved = vi.spyOn(Node.prototype, "insertBefore");
+    zoomIn?.click();
+    expect(viewer?.state().zoom).toBe(1.25);
+    expect(moved).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(zoomIn);
+  });
+});
+
+describe("going", () => {
+  it("goes all the same when the app's onError throws on an error of its own cleanup", async () => {
+    await open({
+      pageOverlay: () => () => {
+        throw new Error("cleanup");
+      },
+      onError: (error) => {
+        throw error;
+      },
+    });
+    expect(() => viewer?.destroy()).toThrow("cleanup");
+    expect(q(".pdf-viewer")).toBeNull();
+  });
+});
+
+describe("a narrow toolbar", () => {
+  it("lays itself out narrow below 30rem of its own width, without an option of the app", async () => {
+    await openNarrow();
+    expect(q(".pdf-viewer-toolbar")?.hasAttribute("data-narrow")).toBe(true);
+  });
+
+  it("stays wide from 30rem on", async () => {
+    toolbarWidth(480);
+    await open();
+    expect(q(".pdf-viewer-toolbar")?.hasAttribute("data-narrow")).toBe(false);
+  });
+});
+
+describe("a document of one page", () => {
+  it("leaves out the paging, which has nothing to do, and keeps zoom, rotation and the rest", async () => {
+    await open({ source: source({ info: async () => ({ pages: 1, sizes: [{ width: 600, height: 800 }] }) }) });
+    const shown = (label: string) => {
+      const element = button(label) ?? q(`[aria-label^="${label}"]`);
+      return Boolean(element) && !element?.closest("[hidden]");
+    };
+    expect(shown("Page")).toBe(false);
+    expect(shown("Next page")).toBe(false);
+    expect(shown("Zoom in")).toBe(true);
+    expect(shown("Rotate")).toBe(true);
+    expect(shown("Search in document")).toBe(true);
+  });
+});
+
+describe("the download only on the card", () => {
+  it("leaves the download out of a toolbar without it, and keeps it on the card", async () => {
+    await open({
+      source: source({ info: async () => Promise.reject(new Error("password")) }),
+      describeError: () => ({ message: "The PDF is locked.", retry: false }),
+      download: { url: "/files/7" },
+      toolbar: ["pages", "zoom", "print"],
+    });
+    expect(q(".pdf-viewer-toolbar a")).toBeNull();
+    expect(q<HTMLAnchorElement>(".pdf-viewer-error a")?.getAttribute("href")).toContain("/files/7");
+    // Print has nothing to do without pages
+    expect(button("Print")?.hidden).toBe(true);
+  });
+});
+
+describe("the search behind a button in a narrow toolbar", () => {
+  const toggle = () => q<HTMLButtonElement>(".pdf-viewer-search-toggle");
+  const form = () => q<HTMLFormElement>(".pdf-viewer-search");
+  const field = () => q<HTMLInputElement>(".pdf-viewer-search-field");
+
+  it("opens the field with the button and puts the focus there", async () => {
+    await openNarrow();
+    expect(toggle()?.getAttribute("aria-label")).toBe("Search in document");
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    expect(form()?.hasAttribute("data-open")).toBe(false);
+    toggle()?.click();
+    expect(form()?.hasAttribute("data-open")).toBe(true);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("closes again with Escape in the empty field, and gives the focus back to the button", async () => {
+    await openNarrow();
+    toggle()?.click();
+    press(field(), "Escape");
+    expect(form()?.hasAttribute("data-open")).toBe(false);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  /** With the stylesheet of the viewer, which shows either the button or the field */
+  async function withStyles(test: () => Promise<void>) {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(`${import.meta.dirname}/viewer.css`, "utf8");
+    document.head.append(style);
+    try {
+      await test();
+    } finally {
+      style.remove();
+    }
+  }
+
+  it("closes with Escape also under the styles of the viewer, where the open search hides the button", () =>
+    withStyles(async () => {
+      await openNarrow();
+      toggle()?.click();
+      press(field(), "Escape");
+      expect(form()?.hasAttribute("data-open")).toBe(false);
+      expect(document.activeElement).toBe(toggle());
+    }));
+
+  it("ends a standing search on Escape in a field emptied by hand, so it stays closed when the page changes", async () => {
+    await openNarrow();
+    await viewer?.search("total");
+    await settle();
+    field()?.focus();
+    // Deleted with Backspace: the field fires no search event, the search still stands
+    (field() as HTMLInputElement).value = "";
+    press(field(), "Escape");
+    await settle();
+    // A later state of the toolbar that leaves the focus where it is, as scrolling to another page
+    viewer?.goToPage(3);
+    await settle();
+    expect(form()?.hasAttribute("data-open")).toBe(false);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    // The open search hides the button: it would hold the focus out of sight
+    expect(document.activeElement).toBe(toggle());
+    expect(q(".pdf-viewer-search-status")?.textContent).toBe("");
+  });
+
+  it("keeps the focus in the field on Escape in a wide toolbar, where the button never shows", () =>
+    withStyles(async () => {
+      await open();
+      field()?.focus();
+      press(field(), "Escape");
+      expect(getComputedStyle(field() as HTMLElement).display).not.toBe("none");
+      expect(document.activeElement).toBe(field());
+    }));
+
+  it("keeps the field open while a search stands, and opens it for a search the app starts", async () => {
+    await openNarrow();
+    await viewer?.search("total");
+    expect(form()?.hasAttribute("data-open")).toBe(true);
+    press(field(), "Escape");
+    // Escape with words in the field leaves the clearing to the field itself
+    expect(form()?.hasAttribute("data-open")).toBe(true);
   });
 });
