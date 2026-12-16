@@ -765,12 +765,12 @@ describe("the paging and fit page in a narrow toolbar", () => {
 });
 
 describe("a narrow toolbar keeps one row", () => {
-  /** Every part 50 pixels wide in the row, as happy-dom lays nothing out; fit page is not shown when narrow */
+  /** Every part 50 pixels wide in the row and behind „More“, as happy-dom lays nothing out; fit page is not shown when narrow */
   function partsOf50() {
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
-      const inRow = this.parentElement?.classList.contains("pdf-viewer-toolbar");
+      const inToolbar = this.parentElement?.matches(".pdf-viewer-toolbar, .pdf-viewer-more-panel");
       const narrowHidden = this.classList.contains("pdf-viewer-fit") || this.hidden;
-      return inRow && !narrowHidden ? 50 : 0;
+      return inToolbar && !narrowHidden ? 50 : 0;
     });
   }
   const row = () =>

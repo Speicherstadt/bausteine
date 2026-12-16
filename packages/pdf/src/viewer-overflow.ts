@@ -48,7 +48,6 @@ export function createOverflow(toolbar: HTMLElement, labels: PdfViewerLabels, pa
   panel.setAttribute("aria-label", labels.more);
   more.setAttribute("aria-controls", panel.id);
   toolbar.append(more, panel);
-  const widths = new Map<HTMLElement, number>();
   const setOpen = (open: boolean) => {
     panel.hidden = !open;
     panel.inert = !open;
@@ -75,31 +74,11 @@ export function createOverflow(toolbar: HTMLElement, labels: PdfViewerLabels, pa
   };
   doc.addEventListener("pointerdown", outside);
 
-  /**
-   * The width a part takes in the row: measured there, also 0 for one the narrow toolbar does not show (fit page); one
-   * behind „More“ keeps its last width if it cannot be measured
-   */
-  const width = (element: HTMLElement) => {
-    // The open search stands in a row of its own
-    if (element.hasAttribute("data-open") || element.hidden) return 0;
-    const measured = element.offsetWidth;
-    if (element.parentNode !== toolbar && !measured) return widths.get(element) ?? 0;
-    widths.set(element, measured);
-    return measured;
-  };
-  let wasNarrow: boolean | null = null;
+  // The closed panel remains measurable. Zero means the part no longer takes up room, e.g. an empty app slot.
+  // An open search takes a separate row.
+  const width = (element: HTMLElement) => (element.hasAttribute("data-open") || element.hidden ? 0 : element.offsetWidth);
 
   const fit = (room: number, narrow: boolean) => {
-    if (narrow !== wasNarrow) {
-      // Wide and narrow show other parts (fit page) at other widths: all back into the row to be measured anew
-      wasNarrow = narrow;
-      widths.clear();
-      arrange(
-        toolbar,
-        parts.map((part) => part.element),
-        more,
-      );
-    }
     const shown = parts.filter((part) => !part.grows && width(part.element) > 0);
     // A spacer in the row has a gap on each side
     const spacers = parts.filter((part) => part.grows && !part.element.hidden).length;
@@ -109,7 +88,7 @@ export function createOverflow(toolbar: HTMLElement, labels: PdfViewerLabels, pa
     const away = new Set<OverflowPart>();
     if (narrow && room > 0 && need(kept) > room) {
       more.hidden = false;
-      const button = more.offsetWidth || (widths.get(more) ?? 0);
+      const button = more.offsetWidth;
       for (let i = kept.length - 1; i >= 0 && need(kept) + gap + button > room; i--) {
         const part = kept[i];
         if (!part || part.stays) continue;
@@ -129,7 +108,6 @@ export function createOverflow(toolbar: HTMLElement, labels: PdfViewerLabels, pa
       null,
     );
     more.hidden = away.size === 0;
-    if (more.offsetWidth > 0) widths.set(more, more.offsetWidth);
     if (away.size === 0) setOpen(false);
   };
 
