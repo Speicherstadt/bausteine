@@ -161,7 +161,22 @@
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
 }
 
-.pdf-viewer-more-panel[hidden],
+/* Keep parts measurable for ResizeObserver even while „More“ is closed. */
+.pdf-viewer-toolbar .pdf-viewer-more-panel[hidden] {
+  display: flex;
+  visibility: hidden;
+  overflow: clip;
+  top: 0;
+  height: 0;
+  padding-block: 0;
+  border-block: 0;
+}
+
+.pdf-viewer-more-panel > * {
+  flex-shrink: 0;
+}
+
+
 .pdf-viewer-more[hidden] {
   display: none;
 }
@@ -173,7 +188,7 @@
 
 /* Narrow (`data-narrow`, below 30rem of the toolbar's own width): the parts closer, the paging as „1 of 2“ without
    arrows and fit page (the pages scroll, a narrow column fills its width anyway), the search a button until it is
-   opened; open it takes a row of its own. The order stays the app's; what does not fit wraps */
+   opened; open it takes a row of its own. The order stays the app's; what does not fit moves behind „More“ */
 .pdf-viewer-toolbar[data-narrow] {
   flex-wrap: nowrap;
   column-gap: calc(var(--pdf-viewer-toolbar-gap) / 2);

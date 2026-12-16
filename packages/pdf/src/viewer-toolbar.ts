@@ -281,14 +281,14 @@ function part(doc: Doc & { baseURI: string }, labels: PdfViewerLabels, actions: 
  * Below 30rem of its own width the toolbar is narrow (`data-narrow`) and stays one row, with what does not fit behind
  * „More“; measured, as size containers fail in Chromium. Returns what stops it and what lays it out again
  */
-function watchWidth(element: HTMLElement, overflow: Overflow) {
+function watchWidth(element: HTMLElement, overflow: Overflow, items: readonly ToolbarItem[]) {
   const win = element.ownerDocument.defaultView;
   let width = 0;
   const layout = () => overflow.fit(width, element.hasAttribute("data-narrow"));
   if (!win?.ResizeObserver) return { layout, stop: overflow.stop };
   const rem = Number.parseFloat(win.getComputedStyle(element.ownerDocument.documentElement).fontSize) || 16;
   const observer = new win.ResizeObserver((entries) => {
-    const measured = entries[entries.length - 1]?.contentRect.width ?? 0;
+    const measured = entries.find((entry) => entry.target === element)?.contentRect.width ?? width;
     // Not yet laid out (0): it stays as it was
     if (measured <= 0) return;
     width = measured;
@@ -296,6 +296,10 @@ function watchWidth(element: HTMLElement, overflow: Overflow) {
     layout();
   });
   observer.observe(element);
+  // An app can change a label or show a button without resizing the toolbar or updating the viewer.
+  for (const item of items) {
+    if (typeof item !== "string") observer.observe(item, { box: "border-box" });
+  }
   return {
     layout,
     stop: () => {
@@ -320,7 +324,7 @@ export function createToolbar(doc: Doc & { baseURI: string }, labels: PdfViewerL
       stays: p.element.classList.contains("pdf-viewer-search"),
     })),
   );
-  const { layout, stop } = watchWidth(element, overflow);
+  const { layout, stop } = watchWidth(element, overflow, items);
   return {
     element,
     update: (state) => {

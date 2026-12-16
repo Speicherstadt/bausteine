@@ -179,7 +179,8 @@ text („1 of 2“) until it is pointed at, no fit page (the pages scroll, the f
 width anyway), the search as a button, and what then does not fit goes, from the end of the app's list, behind a button
 „More“ (`labels.more`) at the end, which opens it below the row; Escape and a click outside close it. A spacer gives
 its room first; the search stays in the row and, opened, takes a row of its own (Escape in the empty field closes it).
-So the app's order is also its priority: what matters most comes first.
+Put the most important parts first. When an app button in the row changes size, the toolbar makes room for it or
+brings parts back from „More“, even if the toolbar itself stays the same width.
 
 Every page stands as a box of its size from the start, so the scroll bar and paging are right at once; image and text
 of a page load when it comes within 400 pixels of the visible area. The viewer shows at most `maxPages` pages

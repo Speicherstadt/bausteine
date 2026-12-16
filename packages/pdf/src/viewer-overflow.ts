@@ -51,6 +51,7 @@ export function createOverflow(toolbar: HTMLElement, labels: PdfViewerLabels, pa
   const widths = new Map<HTMLElement, number>();
   const setOpen = (open: boolean) => {
     panel.hidden = !open;
+    panel.inert = !open;
     more.setAttribute("aria-expanded", String(open));
   };
   setOpen(false);
@@ -76,14 +77,15 @@ export function createOverflow(toolbar: HTMLElement, labels: PdfViewerLabels, pa
 
   /**
    * The width a part takes in the row: measured there, also 0 for one the narrow toolbar does not show (fit page); one
-   * behind „More“ keeps what it measured in the row
+   * behind „More“ keeps its last width if it cannot be measured
    */
   const width = (element: HTMLElement) => {
     // The open search stands in a row of its own
     if (element.hasAttribute("data-open") || element.hidden) return 0;
-    if (element.parentNode !== toolbar) return widths.get(element) ?? 0;
-    widths.set(element, element.offsetWidth);
-    return element.offsetWidth;
+    const measured = element.offsetWidth;
+    if (element.parentNode !== toolbar && !measured) return widths.get(element) ?? 0;
+    widths.set(element, measured);
+    return measured;
   };
   let wasNarrow: boolean | null = null;
 
