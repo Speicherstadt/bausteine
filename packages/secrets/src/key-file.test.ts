@@ -17,6 +17,15 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+const modeOf = async (path: string) => ((await stat(path)).mode & 0o777).toString(8);
+
+/** Why the start with this key file was refused */
+const refusalOf = (file: string): Promise<string> =>
+  loadKeyFile(file).then(
+    () => "not refused",
+    (error: Error) => error.message,
+  );
+
 describe("Key file", () => {
   it("creates the file once, with its folder, and returns the same key afterwards", async () => {
     const file = join(dir, "data", "secret.key");
@@ -93,6 +102,53 @@ describe("Key file", () => {
       await loadKeyFile(file);
       expect((await stat(file)).mode & 0o777).toBe(0o600);
     }
+  });
+
+  // 0444 is how a secret is copied out of a mount; with 0611 only the right to execute is left to take away
+  it.skipIf(!posix).each(["444", "611"])("a key file with mode %s, which nobody but the owner may write, is closed without a word", async (mode) => {
+    const file = join(dir, "secret.key");
+    await writeFile(file, `${KEY_BASE64}\n`);
+    await chmod(file, Number.parseInt(mode, 8));
+    expect((await loadKeyFile(file)).map((key) => key.id)).toEqual(["630dcd29"]);
+    expect(await modeOf(file)).toBe("600");
+  });
+
+  it.skipIf(!posix).each(["666", "662", "664", "660", "620", "602", "622"])(
+    "Angriff: a key file its group or others may write (mode %s) may hold their key, so it is refused instead of closed",
+    async (mode) => {
+      // Closing it would hide that others could write to it, and keeps nobody out who has opened it before (key-file-read-only.test.ts)
+      const file = join(dir, "secret.key");
+      await writeFile(file, `${KEY_BASE64}\n`);
+      await chmod(file, Number.parseInt(mode, 8));
+      const refused = await refusalOf(file);
+      // Where the file is, why it is refused, what to look at and how to set the permissions right
+      expect(refused).toContain(`${file}: the key file can be written by its group or by others`);
+      expect(refused).toContain("Make sure it still holds your key");
+      expect(refused).toContain("chmod 600");
+      expect(refused).not.toContain(KEY_BASE64);
+      // Left as it is: the permissions too, which the operator sets right after a look at the key
+      expect(await modeOf(file)).toBe(mode);
+      expect(await readFile(file, "utf8")).toBe(`${KEY_BASE64}\n`);
+    },
+  );
+
+  it.skipIf(!posix)("Angriff: what others wrote into the key file does not choose the message, and is not in it", async () => {
+    const file = join(dir, "secret.key");
+    // What others may write is theirs to choose: the refusal names the permissions, whether or not the content is a key
+    for (const content of ["broken-content", `${KEY_BASE64}\n`]) {
+      await writeFile(file, content);
+      await chmod(file, 0o666);
+      const refused = await refusalOf(file);
+      expect(refused).toContain("the key file can be written by its group or by others");
+      expect(refused).not.toContain("not a key");
+      expect(refused).not.toContain(content.trim());
+      expect(await modeOf(file)).toBe("666");
+    }
+    // The other way round: a file others may only read is refused for what it holds, and stays as open as it was
+    await writeFile(file, "broken-content");
+    await chmod(file, 0o644);
+    expect(await refusalOf(file)).toBe(`${file}: line 1 is not a key (expected 32 bytes as base64 or base64url); the file is left untouched`);
+    expect(await modeOf(file)).toBe("644");
   });
 
   it("Angriff: a damaged or foreign file is refused and left as it is, not replaced by a new key", async () => {

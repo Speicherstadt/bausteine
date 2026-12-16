@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,7 +50,7 @@ const start = (file: string): Promise<string> =>
   );
 
 const REFUSED_AS_WRITABLE =
-  "refused: <file>: the key file can be written by its group or by others, and on a read-only file system it cannot be closed; take the write permission away (chmod go-w) where the file can be changed";
+  "refused: <file>: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again";
 /** The key another user puts in the place of the app's; its id is 456a0498 */
 const OTHER_KEY_BASE64 = Buffer.alloc(32, 0xfb).toString("base64");
 
@@ -188,6 +188,42 @@ describe("Key file that cannot be closed", () => {
       expect(await readFile(join(view, "secret.key"), "utf8")).toBe(`${OTHER_KEY_BASE64}\n`);
     } finally {
       spawnSync("umount", [view]);
+    }
+  });
+
+  // On a file system that can be written the file could be closed, and still not for everyone: chmod keeps out who
+  // opens the file from then on, not who has it open
+  it.runIf(asRoot)("Angriff: another user who opened a key file that others may write goes on writing to it after it is closed", async ({ skip }) => {
+    const refusal = switchRefusal(OTHER_USER);
+    skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
+    await chmod(dir, 0o755);
+    const file = join(dir, "secret.key");
+    await openKeyFile(file, "666");
+    const reachable = await asUser(OTHER_USER, () => stat(file)).then(
+      () => true,
+      () => false,
+    );
+    skip(!reachable, "the other user cannot reach the temporary folder");
+    // A switch that did not reach the file operations would open the key file with the rights of root, which shows
+    // nothing: a file of the owner alone stays shut for the other user
+    const closed = join(dir, "closed.key");
+    await openKeyFile(closed, "600");
+    await expect(asUser(OTHER_USER, () => open(closed, "r+"))).rejects.toMatchObject({ code: "EACCES" });
+
+    // Before the start, while the file is open to everyone
+    const held = await asUser(OTHER_USER, () => open(file, "r+"));
+    try {
+      const first = await start(file);
+      const modeAfterStart = await modeOf(file);
+      await held.write(`${OTHER_KEY_BASE64}\n`, 0);
+      const second = await start(file);
+
+      // Without the refusal the first start closes the file (0600) and the second runs with the key the other user knows
+      expect({ first, second, modeAfterStart }).toEqual({ first: REFUSED_AS_WRITABLE, second: REFUSED_AS_WRITABLE, modeAfterStart: "666" });
+      // The other user did replace the key: the refusal is all that stands between that key and the app
+      expect(await readFile(file, "utf8")).toBe(`${OTHER_KEY_BASE64}\n`);
+    } finally {
+      await held.close();
     }
   });
 });
