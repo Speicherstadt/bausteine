@@ -1,7 +1,7 @@
-import { createCipheriv, createDecipheriv } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { BYTES_OVERHEAD, decryptBytes, encryptBytes, keyIdOfBytes } from "./bytes.ts";
-import { flipBit, hkdfByHand, testKey } from "./test-helpers.ts";
+import { flipBit, hkdfByHand, poolHolds, sharedPool, testKey } from "./test-helpers.ts";
 
 const key = testKey();
 const other = testKey(9);
@@ -83,6 +83,21 @@ describe("Bytes", () => {
     const part: BlobPart = opened.bytes;
     expect((await new Response(body).arrayBuffer()).byteLength).toBe(sealed.length);
     expect(new Blob([part]).size).toBe(PLAIN.length);
+  });
+
+  it("Angriff: an app that hands out the memory behind one of its small Buffers does not hand out the plain bytes or the key of a value", () => {
+    // Under Node that memory is the pool all small Buffers share (test-helpers.ts). Under Bun this shows nothing.
+    const plain = Uint8Array.from(randomBytes(64));
+    const before = sharedPool();
+    const sealed = encryptBytes(key, "files/1", plain);
+    const opened = decryptBytes([key], "files/1", sealed);
+    expect(opened.ok && opened.bytes).toEqual(plain);
+    // The key of this value, worked out without a Buffer of the test's own (hkdfByHand would put it into the pool)
+    const valueKey = new Uint8Array(hkdfSync("sha256", key.bytes, sealed.subarray(9, 41), new TextEncoder().encode("speicherstadt/secrets/v1/bytes"), 32));
+    const pools = [before, sharedPool()];
+    expect({ plain: poolHolds(pools, plain), valueKey: poolHolds(pools, valueKey) }).toEqual({ plain: false, valueKey: false });
+    // The search does find what a Buffer holds
+    expect(poolHolds([Buffer.from(plain).buffer], plain)).toBe(true);
   });
 
   it("rotation: reads values of the old key, names the key of each value", () => {

@@ -39,6 +39,13 @@ export const hkdfByHand = (ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, 
  */
 export const sharedPool = (): ArrayBufferLike => Buffer.from("x").buffer;
 
+/** A pool that holds nothing of what ran before: fills the current one until Node starts another. Under Bun there is none to fill. */
+export const freshPool = (): ArrayBufferLike => {
+  const used = sharedPool();
+  while (sharedPool() === used) Buffer.allocUnsafe(1024);
+  return sharedPool();
+};
+
 /** Whether one of the pools holds `needle`. A full pool is replaced by a new one, so a test looks at the one before and the one after. */
 export const poolHolds = (pools: readonly ArrayBufferLike[], needle: Uint8Array): boolean => pools.some((pool) => Buffer.from(pool).includes(needle));
 

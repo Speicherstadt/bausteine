@@ -1,7 +1,8 @@
-import { createHmac, hkdfSync } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { deriveKey } from "./derive.ts";
-import { hkdfByHand, testKey } from "./test-helpers.ts";
+import { keyFromBytes } from "./key.ts";
+import { hkdfByHand, poolHolds, sharedPool, testKey } from "./test-helpers.ts";
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
@@ -67,6 +68,16 @@ describe("HKDF", () => {
     const mac = Buffer.from(await crypto.subtle.sign("HMAC", hmacKey, name));
     expect(mac.equals(createHmac("sha256", subkey).update(name).digest())).toBe(true);
     expect(subkey.buffer.byteLength).toBe(32);
+  });
+
+  it("Angriff: an app that hands out the memory behind one of its small Buffers does not hand out a subkey", () => {
+    // Under Node that memory is the pool all small Buffers share (test-helpers.ts). Under Bun this shows nothing.
+    // A master key of its own: the other tests here spell the subkeys of testKey() in hex, through a Buffer of the pool
+    const master = keyFromBytes(randomBytes(32));
+    if (!master.ok) throw new Error("key");
+    const before = sharedPool();
+    const subkeys = [16, 32, 64].map((length) => deriveKey(master.key, "object-names", length));
+    expect(subkeys.map((subkey) => poolHolds([before, sharedPool()], subkey))).toEqual([false, false, false]);
   });
 
   it("Angriff: a subkey says nothing about another purpose or another master key", () => {

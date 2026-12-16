@@ -1,7 +1,7 @@
-import { createCipheriv, createDecipheriv } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parseKey } from "./key.ts";
-import { KEY_BASE64, testKey } from "./test-helpers.ts";
+import { freshPool, KEY_BASE64, poolHolds, sharedPool, testKey } from "./test-helpers.ts";
 import { decryptText, encryptText, keyIdOfText } from "./text.ts";
 
 /**
@@ -78,6 +78,23 @@ describe("Text", () => {
       const opened = decryptText([key], "p", encryptText(key, "p", plain));
       expect(opened.ok && codePoints(opened.value)).toBe(codePoints(plain));
     }
+  });
+
+  it("Angriff: an app that hands out the memory behind one of its small Buffers does not hand out a plain text", () => {
+    // Under Node that memory is the pool all small Buffers share (test-helpers.ts). Under Bun this shows nothing.
+    // The text itself stays a string of the engine either way; looked for are its bytes in that shared memory.
+    const plain = `token-${randomBytes(24).toString("hex")} 🔑`;
+    const bytes = new TextEncoder().encode(plain);
+    const written = sharedPool();
+    const value = encryptText(key, "accounts.token", plain);
+    const afterWriting = poolHolds([written, sharedPool()], bytes);
+    // In a pool of its own, so that only what reading leaves behind counts
+    const read = freshPool();
+    expect(decryptText([key], "accounts.token", value)).toEqual({ ok: true, value: plain });
+    const afterReading = poolHolds([read, sharedPool()], bytes);
+    expect({ encryptText: afterWriting, decryptText: afterReading }).toEqual({ encryptText: false, decryptText: false });
+    // The search does find what a Buffer holds
+    expect(poolHolds([Buffer.from(plain).buffer], bytes)).toBe(true);
   });
 
   it("rotation: reads values of the old key, names the key of each value", () => {
