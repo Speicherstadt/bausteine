@@ -86,9 +86,9 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
 
 /**
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
- * 0700; an existing file is read, tightened to mode 0600 if its group or others have any right to it, and refused if a
- * line of it is not a key or it holds no key. On a read-only file system it is left as it is, and refused if its group
- * or others may write to it.
+ * 0700; an existing file is read, and refused if its group or others may write to it, if a line of it is not a key or
+ * if it holds no key. Any other right of its group or others is taken away (mode 0600), except on a read-only file
+ * system, where the file is left as it is.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);
