@@ -837,6 +837,36 @@ describe("a narrow toolbar keeps one row", () => {
     };
   }
 
+  it("removes an empty More when the app hides its button with CSS", async () => {
+    partsOf50();
+    const own = document.createElement("button");
+    const report = resizable();
+    Object.defineProperty(own, "offsetWidth", { get: () => (getComputedStyle(own).display === "none" ? 0 : 100) });
+    own.setAttribute("aria-label", "Custom");
+    await open({ toolbar: ["rotate", "print", own] });
+    report(180);
+    expect(behindMore()).toEqual(["Custom"]);
+    own.style.display = "none";
+    report(0, own);
+    expect(button("More")?.hidden).toBe(true);
+    expect(behindMore()).toEqual([]);
+    own.style.removeProperty("display");
+    report(100, own);
+    expect(behindMore()).toEqual(["Custom"]);
+  });
+
+  it("keeps the contents of More inert only while it is closed", async () => {
+    partsOf50();
+    toolbarWidth(150);
+    await open({ toolbar: ["pages", "zoom", "rotate", "print"] });
+    const panel = q(".pdf-viewer-more-panel");
+    expect(panel?.inert).toBe(true);
+    button("More")?.click();
+    expect(panel?.inert).toBe(false);
+    press(button("Print"), "Escape");
+    expect(panel?.inert).toBe(true);
+  });
+
   it.each(["first", "last"])("makes room when the %s app button grows and restores the row when it shrinks", async (position) => {
     partsOf50();
     const own = document.createElement("button");
