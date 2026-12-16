@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
@@ -149,6 +149,47 @@ describe("Key file", () => {
     await chmod(file, 0o644);
     expect(await refusalOf(file)).toBe(`${file}: line 1 is not a key (expected 32 bytes as base64 or base64url); the file is left untouched`);
     expect(await modeOf(file)).toBe("644");
+  });
+
+  // Kubernetes mounts a secret as a link to a link: secret.key -> ..data/secret.key, ..data -> ..2026_12_16_20_00_00.123456789.
+  // On Linux a link itself has mode 0777: taken for the mode of the file, it would refuse every linked key file.
+  it.skipIf(!posix)("a key file behind links, as in a mounted secret, is judged by the permissions of the file, not by those of the links", async () => {
+    const version = join(dir, "..2026_12_16_20_00_00.123456789");
+    const target = join(version, "secret.key");
+    const file = join(dir, "secret.key");
+    await mkdir(version);
+    await writeFile(target, `${KEY_BASE64}\n`, { mode: 0o600 });
+    await symlink(basename(version), join(dir, "..data"));
+    await symlink(join("..data", "secret.key"), file);
+    expect((await loadKeyFile(file)).map((key) => key.id)).toEqual(["630dcd29"]);
+    expect(await modeOf(target)).toBe("600");
+    // Readable by others: the file behind the links is closed
+    await chmod(target, 0o644);
+    expect((await loadKeyFile(file)).map((key) => key.id)).toEqual(["630dcd29"]);
+    expect(await modeOf(target)).toBe("600");
+  });
+
+  // On Windows the mode says nothing about who may write: stat reports 0666 for every file that is not read-only and
+  // 0444 for one that is (libuv, src/win/fs.c). Judged by it, every key file there would be refused. The test runs
+  // where files have such modes and only tells the package that it is on Windows.
+  it.skipIf(!posix)("on Windows the mode decides nothing: a key file is read whatever stat reports for it, and left as it is", async () => {
+    const file = join(dir, "secret.key");
+    await writeFile(file, `${KEY_BASE64}\n`);
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    if (!platform) throw new Error("process.platform cannot be replaced");
+    const seen: string[] = [];
+    try {
+      Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+      for (const mode of ["666", "644", "444"]) {
+        await chmod(file, Number.parseInt(mode, 8));
+        const ids = (await loadKeyFile(file).catch(() => [])).map((key) => key.id);
+        seen.push(`${mode}: read ${ids.join() || "nothing"}, then ${await modeOf(file)}`);
+      }
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+    expect(process.platform).not.toBe("win32");
+    expect(seen).toEqual(["666: read 630dcd29, then 666", "644: read 630dcd29, then 644", "444: read 630dcd29, then 444"]);
   });
 
   it("Angriff: a damaged or foreign file is refused and left as it is, not replaced by a new key", async () => {
