@@ -7,8 +7,9 @@ import { loadKeyFile } from "./key-file.ts";
 /** The mode of each file at the moment it was created, before anything was written into it */
 const createdWith: string[] = [];
 
-// writeFile in its two steps, create and write, with a look at the file between them. The mode loadKeyFile leaves
-// behind does not show it: a file created wide open is closed right afterwards, when the key is read back.
+// writeFile in its two steps, create and write, with a look at the file between them. What loadKeyFile does next does
+// not show it: a file created readable for others is closed when the key is read back, one created wide open is
+// refused only then.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
   return {

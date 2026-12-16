@@ -63,21 +63,22 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
     content = await textOf(file);
   }
   if (content === undefined) return undefined;
-  const keys = keysOf(file, content);
   // Windows has no such modes; there the folder's permissions decide
   const mode = process.platform === "win32" ? 0 : (await stat(file)).mode;
+  // Before the content counts for anything and before the file is closed: whoever may write to the file may have put a
+  // key of their own into it. Closing it would hide that, and keeps nobody out who has opened the file before or
+  // reaches it through another mount of the volume. The message names the file, never what it says.
+  if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
+    throw new Error(
+      `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again`,
+    );
+  }
+  const keys = keysOf(file, content);
   if ((mode & 0o077) !== 0) {
     // Only a read-only file system (EROFS), as with a mounted secret, is accepted: who may read the file is then the
     // operator's choice. Any other failure (EPERM, EACCES) stops the start instead of leaving the key open.
     await chmod(file, OWNER_ONLY).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "EROFS") throw error;
-      // Read-only holds for this mount only: where the same volume is mounted writable, whoever may write to the file
-      // puts a key of their own into it. The message names the file, never what it says.
-      if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
-        throw new Error(
-          `${file}: the key file can be written by its group or by others, and on a read-only file system it cannot be closed; take the write permission away (chmod go-w) where the file can be changed`,
-        );
-      }
     });
   }
   return keys;
