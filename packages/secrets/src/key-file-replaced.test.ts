@@ -13,8 +13,8 @@ import { KEY_BASE64 } from "./test-helpers.ts";
  * file, and the file is replaced at a fixed step, so each test shows the same on every run.
  */
 
-/** "first step": after the package's first call for the file; "first look": after it first read its content or its permissions */
-type Moment = "first step" | "first look" | "before chmod";
+/** "first step": after the package's first call for the file; "first look": after it first read its content or its permissions; "before create": when it is about to write a new key file */
+type Moment = "first step" | "first look" | "before chmod" | "before create";
 type Call<A extends unknown[], R> = (...args: A) => Promise<R>;
 
 // Hoisted with the mock below, which is set up before anything else in this file runs
@@ -59,6 +59,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     readFile: followed(real.readFile, "first step", "first look"),
     stat: followed(real.stat, "first step", "first look"),
     chmod: beforeChmod(real.chmod),
+    writeFile: async (...args: Parameters<typeof real.writeFile>) => {
+      await reached("before create");
+      return real.writeFile(...args);
+    },
     open: async (...args: Parameters<typeof real.open>) => {
       const handle = await real.open(...args);
       handle.readFile = followed(handle.readFile.bind(handle), "first look") as typeof handle.readFile;
@@ -73,7 +77,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 /** The file system as it is, for what the tests themselves do */
-const { chmod, link, mkdir, mkdtemp, rename, rm, stat, symlink, writeFile } = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+const { chmod, link, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } =
+  await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
 
 const posix = process.platform !== "win32";
 let dir: string;
@@ -163,6 +168,16 @@ describe.skipIf(!posix)("Key file that is replaced during a start", () => {
     expect(replaced).toBe(true);
     expect(result).toBe(REFUSED_AS_WRITABLE);
     expect(await modeOf(file)).toBe("660");
+  });
+});
+
+describe.skipIf(!posix)("Key file that appears during a start", () => {
+  // The other test of two starts at once (key-file.test.ts) leaves the moment to chance; here it is the worst one
+  it("a start that is about to create the file when another start has just created it takes the key of that start and overwrites nothing", async () => {
+    const { replaced, result } = await startWithExchange("before create", { content: `${OTHER_KEY_BASE64}\n`, mode: "600" });
+    expect(replaced).toBe(true);
+    expect(result).toBe(OTHER_ID);
+    expect(await readFile(file, "utf8")).toBe(`${OTHER_KEY_BASE64}\n`);
   });
 });
 
