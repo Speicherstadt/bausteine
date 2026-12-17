@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { decryptBytes, encryptBytes, keyIdOfBytes } from "./bytes.ts";
+import { createCheckValue, verifyCheckValue } from "./check-value.ts";
 import { parseKey } from "./key.ts";
 import { loadKeyFile } from "./key-file.ts";
 import { KEY_BASE64 } from "./test-helpers.ts";
@@ -126,6 +128,43 @@ describe("Key file with several keys", () => {
     const keys = await loadKeyFile(file);
     expect(keys.map((key) => key.id)).toEqual(["6ac3909c", "6ac3909c"]);
     for (const key of keys) expect(decryptText(keys, "p", encryptText(key, "p", "x"))).toEqual({ ok: true, value: "x" });
+  });
+
+  // The rotation as the README gives it, with the one pair of keys for which the key id says nothing
+  it("rotation between two keys that share an id: what the new key alone does not open is encrypted again before the old key goes", async () => {
+    await writeFile(file, `${TWINS[1]}\n`, { mode: 0o600 });
+    const [old] = await loadKeyFile(file);
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+    const stored = { text: encryptText(old, "p", "x"), bytes: encryptBytes(old, "o", pdf), check: createCheckValue(old, "store") };
+
+    await writeFile(file, `${TWINS[0]}\n${TWINS[1]}\n`);
+    const ring = await loadKeyFile(file);
+    const [current] = ring;
+    // By the id every value is of the current key already, the check value too
+    expect([keyIdOfText(stored.text), keyIdOfBytes(stored.bytes), keyIdOfText(stored.check)]).toEqual([current.id, current.id, current.id]);
+    // The new key alone tells: none of them opens, so all of them are still to do
+    expect(decryptText([current], "p", stored.text)).toEqual({ ok: false, reason: "invalid" });
+    expect(decryptBytes([current], "o", stored.bytes)).toEqual({ ok: false, reason: "invalid" });
+    expect(verifyCheckValue(ring, "store", stored.check)).toEqual({ ok: true, current: false });
+
+    // Opened with the whole ring, encrypted with the new key
+    const text = decryptText(ring, "p", stored.text);
+    const bytes = decryptBytes(ring, "o", stored.bytes);
+    if (!text.ok || !bytes.ok) throw new Error("the ring does not open what the old key wrote");
+    const renewed = { text: encryptText(current, "p", text.value), bytes: encryptBytes(current, "o", bytes.bytes), check: createCheckValue(current, "store") };
+    // Checked once more with the new key alone, before the old line is deleted
+    expect(decryptText([current], "p", renewed.text)).toEqual({ ok: true, value: "x" });
+    expect(decryptBytes([current], "o", renewed.bytes)).toEqual({ ok: true, bytes: pdf });
+    expect(verifyCheckValue([current], "store", renewed.check)).toEqual({ ok: true, current: true });
+
+    await writeFile(file, `${TWINS[0]}\n`);
+    const after = await loadKeyFile(file);
+    expect(decryptText(after, "p", renewed.text)).toEqual({ ok: true, value: "x" });
+    expect(decryptBytes(after, "o", renewed.bytes)).toEqual({ ok: true, bytes: pdf });
+    expect(verifyCheckValue(after, "store", renewed.check)).toEqual({ ok: true, current: true });
+    // What a rotation by the key id would have left as it was is gone with the old key
+    expect(decryptText(after, "p", stored.text)).toEqual({ ok: false, reason: "invalid" });
+    expect(decryptBytes(after, "o", stored.bytes)).toEqual({ ok: false, reason: "invalid" });
   });
 
   it("a file of blank lines gets the same moment as an empty one, for the start that is writing the key", async () => {

@@ -20,6 +20,16 @@ describe("HKDF", () => {
     expect(Buffer.from(hkdfSync("sha256", ikm, salt, info, 42)).toString("hex")).toBe(okm);
   });
 
+  it("a purpose of 990 bytes as UTF-8 still fits, one byte more does not: Node's HKDF takes 1024 bytes of info and the label and the length take 34", () => {
+    const key = testKey();
+    // 330 characters of 3 bytes each: the bytes count, not the characters
+    for (const purpose of ["a".repeat(990), "€".repeat(330)]) {
+      expect(hex(deriveKey(key, purpose))).toBe(hkdfByHand(key.bytes, new Uint8Array(0), info(purpose, 32), 32).toString("hex"));
+    }
+    expect(() => deriveKey(key, "a".repeat(991))).toThrow(RangeError);
+    expect(() => deriveKey(key, `${"€".repeat(330)}a`)).toThrow(RangeError);
+  });
+
   it("derives a subkey per purpose and length, as written out from the RFC", () => {
     const key = testKey();
     // The purpose goes into `info` as UTF-8
