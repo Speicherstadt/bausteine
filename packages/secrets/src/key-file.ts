@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { Stats } from "node:fs";
+import { readFileSync, type Stats } from "node:fs";
 import { constants, type FileHandle, mkdir, open, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -71,26 +71,60 @@ const opened = async (file: string): Promise<FileHandle | undefined> => {
   }
 };
 
+/** The uid a user namespace shows for every user it does not map: 65534 unless the host has set another */
+const unmappedUid = (): number => {
+  try {
+    return Number.parseInt(readFileSync("/proc/sys/kernel/overflowuid", "utf8"), 10);
+  } catch {
+    return 65534;
+  }
+};
+
 /**
- * The file as `info` shows it, refused if it belongs to another user than the app's or root, or if its group or others
- * may write to it: whoever owns the file or may write to it may have put a key of their own into it. A file of root is
- * taken because root can rewrite every file anyway, whoever owns it, and because a mounted secret is root's, as in
- * Kubernetes. An app that runs as root gets no exception: its file has to be root's. Closing the file would hide that
- * others could write to it, and keeps nobody out who has opened it before or reaches it through another mount of the
- * volume. The messages name the file, never what it says. Returns the mode and the owner the file was taken with.
+ * Why the system does not take this process for the owner of the open file, or undefined if it does. Linux opens a
+ * file with O_NOATIME for its owner only (open(2): EPERM for anyone else), on a read-only file system too, and it goes
+ * by the users as they are, not as a user namespace shows them; the rights of root (CAP_FOWNER) do not count either
+ * for a file whose owner the namespace does not map. Asked through /proc/self/fd, which leads to the open file itself,
+ * whatever the path names by now. Without /proc there is no answer (ENOENT), which is no yes.
  */
-const judged = (file: string, info: Stats): Pick<Stats, "mode" | "uid"> => {
+const notTheOwner = async (handle: FileHandle): Promise<string | undefined> => {
+  try {
+    await (await open(`/proc/self/fd/${handle.fd}`, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOATIME)).close();
+    return undefined;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code ?? "unknown";
+  }
+};
+
+/**
+ * The open file as `info` shows it, refused if it belongs to another user than the app's or root, or if its group or
+ * others may write to it: whoever owns the file or may write to it may have put a key of their own into it. A file of
+ * root is taken because root can rewrite every file anyway, whoever owns it, and because a mounted secret is root's,
+ * as in Kubernetes. An app that runs as root gets no exception: its file has to be root's. Closing the file would hide
+ * that others could write to it, and keeps nobody out who has opened it before or reaches it through another mount of
+ * the volume. The messages name the file, never what it says. Returns the mode and the owner the file was taken with.
+ */
+const judged = async (file: string, handle: FileHandle, info: Stats): Promise<Pick<Stats, "mode" | "uid">> => {
   // Windows has no such owners and no such modes: the checks are skipped there, and access to the file and to its
   // folder is restricted with Windows ACLs, each on its own (the folder's do not decide for the file). Mode 0 leaves
   // nothing to take away afterwards.
   if (process.platform === "win32") return { mode: 0, uid: info.uid };
   // The user the system judges this process by when it opens a file
   const user = process.geteuid?.();
-  if (info.uid !== 0 && info.uid !== user) {
+  let owner = info.uid !== 0 && info.uid !== user ? `uid ${info.uid}` : undefined;
+  // In a user namespace the same uid stands for every user it does not map. An app that appears as that uid sees
+  // their files as its own, so the uid says nothing there and the system is asked.
+  if (process.platform === "linux" && info.uid === user && user === unmappedUid()) {
+    const refusal = await notTheOwner(handle);
+    if (refusal) {
+      owner = `shown as uid ${user}, as is every user that a user namespace does not map; asked through /proc/self/fd, the system does not take the app for its owner: ${refusal}`;
+    }
+  }
+  if (owner) {
     // chown root is no advice for an app that is not root: it cannot close a file of root, nor open one that is closed
     const roots = user === 0 ? "" : "A file of root is read as well, but only from a read-only mount. ";
     throw new Error(
-      `${file}: the key file belongs to another user (uid ${info.uid}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${user}; where a container maps users, to the user who is ${user} inside it) and start again. ${roots}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`,
+      `${file}: the key file belongs to another user (${owner}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${user}; where a container maps users, to the user who is ${user} inside it) and start again. ${roots}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`,
     );
   }
   if ((info.mode & GROUP_OR_OTHERS_WRITE) !== 0) {
@@ -167,12 +201,12 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
     if (!info.isFile()) throw new Error(`${file}: the key file is not a regular file; nothing was read from it`);
     // Before anything is read: what another user owns or others may write is not taken in at all, and closing the file
     // in time for the second look below would hide that they could
-    judged(file, info);
+    await judged(file, handle, info);
     const content = await contentOf(file, handle);
     // Again, as the file is now that it was read: it may have been given away or opened to others since the first
     // look. Before the content counts for anything and before the file is closed, which goes by these permissions,
     // not the earlier ones. The kind of an open file cannot change, so it is not looked at again.
-    const { mode, uid } = judged(file, await handle.stat());
+    const { mode, uid } = await judged(file, handle, await handle.stat());
     if (content.trim() === "") return "empty";
     const keys = keysOf(file, content);
     if ((mode & GROUP_OR_OTHERS) !== 0) await keepOthersOut(file, handle, uid);
