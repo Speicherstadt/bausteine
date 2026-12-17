@@ -126,9 +126,16 @@ function fitsGrid(row: Row, grid: Row): boolean {
   return true;
 }
 
+/** A page number can give a letterhead as many cells as the table below.
+ * At equal counts the positions distinguish it from a sparse table filling up. */
+function newColumns(widest: Row, above: Row, below: Row): boolean {
+  if (below.length <= above.length || below.length < widest.length) return false;
+  return below.length > widest.length || !fitsGrid(below, widest);
+}
+
 /** Require two consistent rows on each side. Filling gaps in the existing
  * grid is not a change, and the first data row may have gaps of its own. */
-function changesGrid(above: Row, row: Row, below: Row, next: Row | undefined, allowShift = false): boolean {
+function changesGrid(above: Row, row: Row, below: Row, next: Row | undefined, allowShift: boolean): boolean {
   if (!next || !fitsGrid(next, below)) return false;
   if (row.length === 1) {
     // The other columns may have ended before both of the last two lines.
@@ -164,15 +171,15 @@ function* splitRows(rows: Row[]) {
   });
   // A column may continue for several lines after all other columns have ended.
   // Remember the grid only until a break or a heading.
-  let columnCount = 0;
+  let widest: Row | undefined;
   let start = 0;
   let previousHeading = false;
   for (const [i, row] of rows.entries()) {
     const above = gaps[i] ? undefined : rows[i - 1];
     const below = gaps[i + 1] ? undefined : rows[i + 1];
-    if (!above) columnCount = 0;
+    if (!above) widest = undefined;
     let continuation: { previous: Position; line: Line } | undefined;
-    if (columnCount > 1 && above && below) {
+    if (widest && above && below) {
       const extra = distances[i + 1]! - distances[i]!;
       const uniform = Math.abs(extra) <= rounding;
       // Smaller type can tighten the spacing at a grid change, even without a paragraph break.
@@ -182,13 +189,14 @@ function* splitRows(rows: Row[]) {
       } else if (uniform && spans(row, below)) {
         const previous = alignedAbove(above, row, below);
         if (previous) continuation = { previous, line: row[0].line };
-      } else if ((uniform || smaller) && below.length > columnCount && !gaps[i + 2]) {
+      } else if ((uniform || smaller) && !gaps[i + 2] && newColumns(widest, above, below)) {
         const next = rows[i + 2];
         if (changesGrid(above, row, below, next, smaller)) gaps[i + 1] = true;
         else if (smaller && row.length === 1 && above.length > 1 && i > start + 1) {
-          // A lone postcode can line up with a label below. Check the two preceding rows
-          // of this block, requiring all their columns to agree.
-          gaps[i + 1] = changesGrid(rows[i - 2]!, above, below, next);
+          // A lone postcode can line up with a label below. If it also lines up with
+          // the name, the intervening street may have a different alignment.
+          const earlier = rows[i - 2]!;
+          gaps[i + 1] = changesGrid(earlier, above, below, next, fitsGrid(row, earlier));
         }
       }
     }
@@ -199,7 +207,8 @@ function* splitRows(rows: Row[]) {
     }
     previousHeading = heading;
     // A sparse row does not narrow a grid already established by a wider header.
-    columnCount = heading ? 0 : Math.max(columnCount, row.length);
+    if (heading) widest = undefined;
+    else if (row.length > (widest?.length ?? 1)) widest = row;
   }
   yield { rows: rows.slice(start), continuation: undefined };
 }
