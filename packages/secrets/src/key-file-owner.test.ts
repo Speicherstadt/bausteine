@@ -8,12 +8,18 @@ import { asUser, KEY_BASE64, OTHER_USER, switchRefusal } from "./test-helpers.ts
 
 /*
  * Whom the key file belongs to: its owner can open it to himself whatever its mode, and put a key of his own into it.
- * The first tests tell the package who owns the file and who the app runs as, so they run without root; the ones
- * below them make it true, with chown and a switch of the user, and need root.
+ * The first tests tell the package who owns the file and who the app runs as, so they run without root, as the tests
+ * of every pull request do; the ones below them make it true, with chown and a switch of the user, and need root.
  */
 
-/** The owner an open file reports at each look of a start, in place of its own; undefined leaves that look as it is */
+/** The owner an open file reports at each look of a start, in place of its own, the last one from then on; undefined leaves that look as it is */
 let ownersShown: (number | undefined)[] = [];
+/** What chmod does to the open file in place of changing it: nothing, reporting success, or fail with this code; undefined lets it through */
+let chmodDoes: "nothing" | { code: string } | undefined;
+/** How often the open file was asked to change its permissions */
+let chmodAsked = 0;
+/** What happens to the file right before its content is read */
+let beforeRead: (() => Promise<void>) | undefined;
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
@@ -21,13 +27,25 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ...real,
     open: async (...args: Parameters<typeof real.open>) => {
       const handle = await real.open(...args);
-      const stat = handle.stat.bind(handle);
+      const [stat, chmod, read] = [handle.stat.bind(handle), handle.chmod.bind(handle), handle.read.bind(handle)];
       let looks = 0;
       handle.stat = (async () => {
         const info = await stat();
-        const uid = ownersShown[looks++];
+        const uid = ownersShown[Math.min(looks++, ownersShown.length - 1)];
         return uid === undefined ? info : Object.assign(info, { uid });
       }) as typeof handle.stat;
+      handle.chmod = async (mode) => {
+        chmodAsked += 1;
+        if (chmodDoes === "nothing") return;
+        if (chmodDoes) throw Object.assign(new Error(`${chmodDoes.code}: fchmod`), { code: chmodDoes.code, syscall: "fchmod" });
+        return chmod(mode);
+      };
+      handle.read = (async (...asked: Parameters<typeof read>) => {
+        const change = beforeRead;
+        beforeRead = undefined;
+        await change?.();
+        return read(...asked);
+      }) as typeof handle.read;
       return handle;
     },
   };
@@ -46,6 +64,9 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   ownersShown = [];
+  chmodDoes = undefined;
+  chmodAsked = 0;
+  beforeRead = undefined;
   vi.restoreAllMocks();
   await rm(dir, { recursive: true, force: true });
 });
@@ -120,6 +141,84 @@ describe.skipIf(!posix)("Key file of another user", () => {
       Object.defineProperty(process, "platform", platform);
     }
     expect(process.platform).not.toBe("win32");
+  });
+});
+
+// An app that runs as root is the usual way to run a container, and root's is the file of a mounted secret
+describe.skipIf(!posix)("Key file of root, and an app that runs as root", () => {
+  const [ROOT, APP, STRANGER] = [0, 1000, 1001];
+  const REFUSED_AS_WRITABLE = "refused: <file>: the key file can be written by its group or by others";
+  const refusedAsLeftOpen = (mode: string) => `refused: <file>: chmod 600 left the key file open to its group or to others (mode 0${mode}).`;
+
+  /** A key file with this mode (octal), shown to the package as the file of `owner`, for an app that runs as `app` */
+  const given = async (mode: string, owner: number, app: number) => {
+    await writeFile(file, `${KEY_BASE64}\n`);
+    await chmod(file, Number.parseInt(mode, 8));
+    ownersShown = [owner];
+    vi.spyOn(process, "geteuid").mockReturnValue(app);
+  };
+  /** The start, with the end of a refusal cut off after `refusal` */
+  const startUpTo = async (refusal: string) => (await start()).slice(0, refusal.length);
+
+  it.for(["400", "440", "444"])(
+    "Angriff: a key file of another user that nobody may write to (mode %s) is refused: its owner opens it to himself",
+    async (mode) => {
+      await given(mode, STRANGER, APP);
+      expect(await start()).toBe(refusedAsForeign(STRANGER, APP));
+      expect(await modeOf(file)).toBe(mode);
+    },
+  );
+
+  it.for(["660", "664", "666", "620", "602"])(
+    "Angriff: a key file of root that its group or others may write to (mode %s) is refused like any other",
+    async (mode) => {
+      await given(mode, ROOT, APP);
+      expect(await startUpTo(REFUSED_AS_WRITABLE)).toBe(REFUSED_AS_WRITABLE);
+      expect({ mode: await modeOf(file), chmodAsked }).toEqual({ mode, chmodAsked: 0 });
+    },
+  );
+
+  it.for(["660", "666", "602"])("Angriff: an app that runs as root refuses a key file its group or others may write to (mode %s)", async (mode) => {
+    await given(mode, ROOT, ROOT);
+    expect(await startUpTo(REFUSED_AS_WRITABLE)).toBe(REFUSED_AS_WRITABLE);
+    expect({ mode: await modeOf(file), chmodAsked }).toEqual({ mode, chmodAsked: 0 });
+  });
+
+  it.for(["644", "640", "604"])("Angriff: other users reading the key file of an app that runs as root (mode %s): it is closed for them", async (mode) => {
+    await given(mode, ROOT, ROOT);
+    expect(await start()).toBe("630dcd29");
+    expect({ mode: await modeOf(file), chmodAsked }).toEqual({ mode: "600", chmodAsked: 1 });
+  });
+
+  it("Angriff: an app that runs as root refuses a key file whose chmod reports success and changes nothing", async () => {
+    await given("644", ROOT, ROOT);
+    chmodDoes = "nothing";
+    expect(await startUpTo(refusedAsLeftOpen("644"))).toBe(refusedAsLeftOpen("644"));
+    expect(await modeOf(file)).toBe("644");
+  });
+
+  it("Angriff: a key file of root that others may read is not left open without a word by an app that runs as another user: chmod is tried, and its failure stops the start", async () => {
+    await given("644", ROOT, APP);
+    chmodDoes = { code: "EPERM" };
+    expect(await start()).toBe("refused: <file>: EPERM: fchmod");
+    expect({ mode: await modeOf(file), chmodAsked }).toEqual({ mode: "644", chmodAsked: 1 });
+  });
+
+  it("Angriff: an app that runs as root refuses a key file that belongs to another user by the time it is read", async () => {
+    await given("600", ROOT, ROOT);
+    ownersShown = [ROOT, STRANGER];
+    expect(await start()).toBe(refusedAsForeign(STRANGER, ROOT));
+  });
+
+  it("Angriff: an app that runs as root refuses a key file that others may write to by the time it is read", async () => {
+    await given("600", ROOT, ROOT);
+    let opened = false;
+    beforeRead = async () => {
+      await chmod(file, 0o666);
+      opened = true;
+    };
+    expect(await startUpTo(REFUSED_AS_WRITABLE)).toBe(REFUSED_AS_WRITABLE);
+    expect({ opened, mode: await modeOf(file), content: await readFile(file, "utf8") }).toEqual({ opened: true, mode: "666", content: `${KEY_BASE64}\n` });
   });
 });
 
