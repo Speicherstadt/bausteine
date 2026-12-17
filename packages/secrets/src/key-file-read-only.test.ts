@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,10 @@ import { KEY_BASE64 } from "./test-helpers.ts";
 
 /** The code every chmod fails with, as the system would report it; undefined lets chmod through to the file system */
 let chmodFailsWith: string | undefined;
+/** What happens when the open file is asked to change its permissions, in place of that: chmod then reports success and changes nothing, as where the mount decides the mode of every file */
+let chmodDoesInstead: (() => Promise<void>) | undefined;
+/** How often the open file was asked to change its permissions */
+let chmodAsked = 0;
 
 const chmodFailure = (syscall: string, path?: string) =>
   Object.assign(new Error(`${chmodFailsWith}: ${syscall}${path === undefined ? "" : ` '${path}'`}`), { code: chmodFailsWith, syscall, path });
@@ -25,8 +29,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       const handle = await real.open(...args);
       const chmod = handle.chmod.bind(handle);
       handle.chmod = async (mode) => {
-        if (chmodFailsWith === undefined) return chmod(mode);
-        throw chmodFailure("fchmod");
+        chmodAsked += 1;
+        if (chmodFailsWith !== undefined) throw chmodFailure("fchmod");
+        return chmodDoesInstead ? chmodDoesInstead() : chmod(mode);
       };
       return handle;
     },
@@ -44,6 +49,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   chmodFailsWith = undefined;
+  chmodDoesInstead = undefined;
+  chmodAsked = 0;
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -62,8 +69,13 @@ const start = (file: string): Promise<string> =>
     (error: Error) => `refused: ${error.message.replace(file, "<file>")}`,
   );
 
-const REFUSED_AS_WRITABLE =
-  "refused: <file>: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again";
+/** How both refusals over permissions end: where chmod is no way out, the key comes from somewhere else */
+const WHERE_THE_MODE_DOES_NOT_STAY =
+  "Where the mode of a file does not stay as set (a file system without Unix permissions, a Kubernetes volume with fsGroup), keep the key file elsewhere, or provide the key as a secret mounted read-only or from the environment";
+const REFUSED_AS_WRITABLE = `refused: <file>: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again. ${WHERE_THE_MODE_DOES_NOT_STAY}`;
+/** The refusal of a key file that chmod left with this mode (octal) */
+const refusedAsLeftOpen = (mode: string) =>
+  `refused: <file>: chmod 600 left the key file open to its group or to others (mode 0${mode}). ${WHERE_THE_MODE_DOES_NOT_STAY}`;
 /** The key another user puts in the place of the app's; its id is 456a0498 */
 const OTHER_KEY_BASE64 = Buffer.alloc(32, 0xfb).toString("base64");
 
@@ -130,6 +142,40 @@ describe("Key file that cannot be closed", () => {
       chmodFailsWith = code;
       // The error says which file stays open, which the system's error for an open file leaves out
       await expect(loadKeyFile(file)).rejects.toMatchObject({ code, message: expect.stringContaining(file) });
+    },
+  );
+
+  // Linux answers chmod like this on FAT (fs/fat/file.c, fat_setattr) and on CIFS without Unix extensions
+  // (fs/smb/client/inode.c, cifs_setattr_nounix): the mount gives every file one mode. On such a file system, with the
+  // file its own start created: key-file-fixed-modes.test.ts.
+  it.skipIf(!posix).each(["644", "640", "604", "444", "611"])(
+    "Angriff: other users keep reading a key file whose chmod reports success and changes nothing (mode %s), so the start fails",
+    async (mode) => {
+      const file = join(dir, "secret.key");
+      await openKeyFile(file, mode);
+      chmodDoesInstead = async () => {};
+      const refused = await start(file);
+      expect(refused).toBe(refusedAsLeftOpen(mode));
+      expect(refused).not.toContain(KEY_BASE64);
+      // Asked once, and the file is left as it is
+      expect({ chmodAsked, mode: await modeOf(file) }).toEqual({ chmodAsked: 1, mode });
+    },
+  );
+
+  it.skipIf(!posix)(
+    "Angriff: a key file whose chmod changes nothing is refused although a closed file has taken its place at the path: what chmod left is seen on the file that was read",
+    async () => {
+      const file = join(dir, "secret.key");
+      await openKeyFile(file, "644");
+      // A second name for the file that is read, to see what becomes of it once the path names another file
+      const read = join(dir, "read.key");
+      await link(file, read);
+      chmodDoesInstead = async () => {
+        await writeFile(`${file}.new`, `${OTHER_KEY_BASE64}\n`, { mode: 0o600 });
+        await rename(`${file}.new`, file);
+      };
+      expect(await start(file)).toBe(refusedAsLeftOpen("644"));
+      expect({ read: await modeOf(read), atThePath: await modeOf(file) }).toEqual({ read: "644", atThePath: "600" });
     },
   );
 
