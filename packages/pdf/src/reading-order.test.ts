@@ -58,8 +58,10 @@ describe("a final line above a narrower table", () => {
     }
   });
 
-  it("keeps a table header out of a column even when the postcode stops short of the second label", async () => {
+  it.each(["Datum", "17.12.2026"])("separates the table below a short postcode next to %s", async (date) => {
     const cells = withHeader(1, false);
+    // The date and the label below happen to end at the same position.
+    cells[5]!.text = date;
     const page = await reader().pageText(source("short", textPdf([{ lines: [], cells }])), 1);
     // A narrower typeface leaves the postcode short of the second label.
     for (const word of page.lines[4]!.words) word.width = 25.57;
