@@ -1,5 +1,5 @@
 import { constants, readdirSync, readlinkSync } from "node:fs";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +21,8 @@ let overflowShown: string | { fails: string } | undefined;
 let askingFailsWith: string | undefined;
 /** The file the question to the system leads to, in place of the open file, as where /proc is not what the system puts there */
 let askingLeadsTo: string | undefined;
+/** What the file the question leads to reports about itself, in place of its own device or its own number on it */
+let askingShows: { dev?: number; ino?: number } | undefined;
 /** What the system was asked about open files: the path and the flags of each open through /proc/self/fd */
 let asked: { path: string; flags: number }[] = [];
 /** The number of the file that was opened last, as /proc/self/fd names it */
@@ -47,7 +49,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       if (String(path).startsWith("/proc/self/fd/")) {
         asked.push({ path: String(path), flags: Number(flags) });
         if (askingFailsWith) throw Object.assign(new Error(`${askingFailsWith}: open '${String(path)}'`), { code: askingFailsWith });
-        return real.open(askingLeadsTo ?? path, flags);
+        const led = await real.open(askingLeadsTo ?? path, flags);
+        const stat = led.stat.bind(led);
+        led.stat = (async () => Object.assign(await stat(), askingShows)) as typeof led.stat;
+        return led;
       }
       const handle = await real.open(...args);
       lastOpened = handle.fd;
@@ -78,6 +83,7 @@ afterEach(async () => {
   overflowShown = undefined;
   askingFailsWith = undefined;
   askingLeadsTo = undefined;
+  askingShows = undefined;
   asked = [];
   lastOpened = undefined;
   vi.restoreAllMocks();
@@ -123,8 +129,8 @@ describe.runIf(linux)("Key file that shows the uid of the app: the system is ask
     shown(65534, 65534);
     // Taken for the app's own, the file would be read and refused for its first line, which is no key
     expect(await start()).toBe(refusedAsNotOwn(65534));
-    // The system is asked about the file that was opened, not about the path, and for nothing but the right of an owner
-    expect(asked).toEqual([{ path: `/proc/self/fd/${lastOpened}`, flags: constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOATIME }]);
+    // One question was enough
+    expect(asked.map(({ path }) => path)).toEqual([`/proc/self/fd/${lastOpened}`]);
   });
 
   // Which uid unmapped users show is the host's choice, and /proc may say nothing about it or something else: the
@@ -153,7 +159,9 @@ describe.runIf(linux)("Key file that shows the uid of the app: the system is ask
       await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
       shown(uid, uid);
       expect(await start()).toBe("630dcd29");
-      expect(asked.map(({ path }) => path)).toEqual([`/proc/self/fd/${lastOpened}`, `/proc/self/fd/${lastOpened}`]);
+      // About the file that was opened, not about the path, and for nothing but the right of an owner
+      const question = { path: `/proc/self/fd/${lastOpened}`, flags: constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOATIME };
+      expect(asked).toEqual([question, question]);
     },
   );
 
@@ -218,11 +226,16 @@ describe.runIf(linux)("Key file that shows the uid of the app, where the system 
     },
   );
 
-  it("Angriff: without an answer, a key file that shows the uid the host has set for unmapped users like the app is refused", async () => {
-    await foreignFileShownAs(4000);
-    overflowShown = "4000\n";
+  it.for([
+    { uid: 4000, overflow: "4000\n", which: "the uid the host has set for unmapped users" },
+    // 65534 is what a host shows them as unless it says otherwise, and what /proc says may not be the host's word
+    { uid: 65534, overflow: "4000\n", which: "uid 65534, where /proc names another uid for unmapped users," },
+    { uid: 65534, overflow: { fails: "ENOENT" }, which: "uid 65534, without /proc/sys," },
+  ])("Angriff: without an answer, a key file that shows $which like the app is refused", async ({ uid, overflow }) => {
+    await foreignFileShownAs(uid);
+    overflowShown = overflow;
     askingFailsWith = "ENOENT";
-    expect(await start()).toBe(refusedAsUnanswered(4000, "ENOENT"));
+    expect(await start()).toBe(refusedAsUnanswered(uid, "ENOENT"));
   });
 
   // What the host has set is not known then, so any uid may be the one of unmapped users
@@ -265,5 +278,15 @@ describe.runIf(linux)("Key file that shows the uid of the app, where the system 
     // As with every other question without an answer, the uid decides
     shown(1000, 1000);
     expect(await start()).toBe("456a0498");
+  });
+
+  // The same file is the same number on the same device; either alone names many files
+  it.for([
+    { what: "a file with the same number on another device", shows: (own: { dev: number; ino: number }) => ({ dev: own.dev + 1 }) },
+    { what: "another file on the same device", shows: (own: { dev: number; ino: number }) => ({ ino: own.ino + 1 }) },
+  ])("Angriff: $what is not the open file, and its owner is no answer", async ({ shows }) => {
+    await foreignFileShownAs(65534);
+    askingShows = shows(await stat(file));
+    expect(await start()).toBe(refusedAsUnanswered(65534, "it leads to another file"));
   });
 });
