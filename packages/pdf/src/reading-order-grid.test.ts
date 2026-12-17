@@ -51,6 +51,26 @@ it.each([0, 90, 180, 270] as const)("keeps a centred address above a smaller tab
   }
 });
 
+it.each([
+  { date: false, uniform: false },
+  { date: true, uniform: true },
+  { date: false, uniform: true },
+])("keeps the last two address lines together (date: $date, uniform spacing: $uniform)", async ({ date, uniform }) => {
+  const size = 9;
+  const cells = letter(size, true).filter((entry) => date || entry.text !== "Datum");
+  if (uniform) {
+    // In Helvetica the centre of a word box is 0.388 em above the baseline.
+    const spacing = 7.24 - (11 - size) * 0.388;
+    for (const entry of cells) {
+      if (entry.size === size) entry.y += spacing - size * 0.658;
+    }
+  }
+  const page = await reader().pageText(source("last-lines", textPdf([{ lines: [], cells }])), 1);
+  const { blocks } = readingBlocks(page);
+  expect(blocks.map(({ rows }) => rows.length)).toEqual([4, 2]);
+  expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", "Hamburg"]);
+});
+
 it.each([66, 126])("keeps a place name in the table out of the address when the street starts at %i pt", async (street) => {
   // The town appears only as a column label, directly under the centred postcode.
   const cells = [
