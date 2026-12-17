@@ -58,6 +58,27 @@ describe("independent text blocks", () => {
     expect(page).toEqual(original);
   });
 
+  it.each([0, 90, 180, 270] as const)("keeps a half-line break between tables at %i degrees", async (rotate) => {
+    // The baselines are 16 points apart within each table and 24 points between the two.
+    const cells = [
+      cell(40, 72, "Item"),
+      cell(200, 72, "Count"),
+      cell(340, 72, "Amount"),
+      cell(40, 88, "Paper"),
+      cell(352, 88, "5.00"),
+      cell(40, 112, "No."),
+      cell(70, 112, "Description"),
+      cell(250, 112, "Price"),
+      cell(40, 128, "2"),
+      cell(254, 128, "9.50"),
+    ];
+    const page = await reader().pageText(source("tables", textPdf([{ lines: [], cells, rotate }])), 1);
+    expect(readingBlocks(page).blocks.map(({ rows }) => rows[1]!.cells.map(({ column }) => column))).toEqual([
+      [0, 2],
+      [0, 2],
+    ]);
+  });
+
   it("keeps a centred address separate from a date to its right", async () => {
     const cells = [cell(85, 50, "20457"), cell(290, 50, "12.12.2026"), cell(78, 66, "Hamburg"), cell(78, 130, "No."), cell(108, 130, "Name")];
     const page = await reader().pageText(source("letter", textPdf([{ lines: [], cells }])), 1);
