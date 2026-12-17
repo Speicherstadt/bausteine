@@ -35,6 +35,16 @@ describe("rendering to a specified size", () => {
     checkPng(await read.pageImage(pair, 2, options), 2339, 1653);
   });
 
+  it("writes the requested resolution into the PNG", async () => {
+    const result = await reader().pageImage(pair, 1, { dpi: 144, format: "png" });
+    const image = new mupdf.Image(result.bytes);
+    try {
+      expect([image.getXResolution(), image.getYResolution()]).toEqual([144, 144]);
+    } finally {
+      image.destroy();
+    }
+  });
+
   it("does not lose the colour of a single pixel to JPEG on a noisy scan", async () => {
     const bytes = scanPdf("colour", 1, [0, 0, 240, 340]);
     const scan = source("scan", bytes);

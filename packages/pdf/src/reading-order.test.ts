@@ -86,6 +86,19 @@ describe("reading a positioned text layer", () => {
     expect(textColumns(page).truncated).toBe(true);
   });
 
+  it.each([0, 90, 180, 270] as const)("keeps a four-point offset at fractional page coordinates at %i degrees", async (rotate) => {
+    const cells = [cell(40, 50, "Item"), cell(40, 70, "Paper"), cell(256.04, 50, "Code"), cell(252.04, 70, "I")];
+    const page = await reader().pageText(source("bill", textPdf([{ lines: [], cells, rotate }])), 1);
+    expect(tableRows(page).rows.map((row) => row.cells.map((c) => c.column))).toEqual([
+      [0, 1],
+      [0, 1],
+    ]);
+    expect(textColumns(page).columns.map((col) => col.lines.map(text))).toEqual([
+      ["Item", "Paper"],
+      ["Code", "I"],
+    ]);
+  });
+
   it("keeps a scan empty and never invents diagonal lines", () => {
     const page: PageText = { width: 595, height: 842, lines: [], truncated: false };
     expect(tableRows(page)).toEqual({ width: 595, height: 842, rows: [], truncated: false });

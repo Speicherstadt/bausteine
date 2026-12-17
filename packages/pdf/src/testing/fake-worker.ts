@@ -15,6 +15,9 @@ function answer(request: WorkerRequest): WorkerResponse {
     const bytes = Buffer.from("<script>alert(1)</script>").toString("base64");
     return { id: request.id, ok: true, result: { bytes, type: "text/html" as "image/png", width: 1, height: 1 } };
   }
+  if (request.key === "jpeg") {
+    return { id: request.id, ok: true, result: { bytes: "/9j/2Q==", type: "image/jpeg", width: 1, height: 1 } };
+  }
   // Whether the document came with the request
   if (request.key.startsWith("sent?")) return { id: request.id, ok: true, result: { pages: request.pdf === undefined ? 0 : 1, sizes: [] } };
   if (request.op !== "text") return { id: request.id, ok: true, result: { pages: process.pid, sizes: [] } };

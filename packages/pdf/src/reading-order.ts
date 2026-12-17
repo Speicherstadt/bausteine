@@ -69,7 +69,8 @@ function groupRows(cells: Position[]): Position[][] {
 }
 
 // Allow a small indent even for a single narrow glyph. Two cells in one row always get different columns.
-const INDENT = 4;
+// Compare in hundredths of a point as reported by collectLines (256.04 - 252.04 is just over 4 in binary).
+const INDENT = 400;
 
 /** The common horizontal extent groups left-, right- and centre-aligned lines. A wide heading alone cannot bridge two columns. */
 function assignColumns(cells: Position[]): number[] {
@@ -78,7 +79,7 @@ function assignColumns(cells: Position[]): number[] {
   let end = -Infinity;
   for (const cell of cells.sort((a, b) => a.start - b.start || a.end - b.end)) {
     const start = starts.at(-1);
-    if (start === undefined || occupied.has(cell.row) || (cell.start >= end && cell.start - start > INDENT)) {
+    if (start === undefined || occupied.has(cell.row) || (cell.start >= end && Math.round((cell.start - start) * 100) > INDENT)) {
       starts.push(cell.start);
       occupied.clear();
       end = cell.end;

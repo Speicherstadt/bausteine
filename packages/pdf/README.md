@@ -74,7 +74,7 @@ minimum of one. A 595 × 842 point page at 200 dpi gives 1653 × 2339 pixels. An
 fails with `too-large`. Passing a number as the third argument keeps the original width mode, which can scale down.
 
 `format: "png"` writes the pixels directly to PNG. The default `"auto"` favours lossless PNG for text and
-uses JPEG for scans and photos where it saves space. The same page can yield different formats at different
+estimates when JPEG will save space on scans and photos. The same page can yield different formats at different
 widths. Keep `type` with each image for the HTTP `Content-Type`.
 
 ### Cancelling a job

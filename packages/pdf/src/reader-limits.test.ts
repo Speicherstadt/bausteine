@@ -167,6 +167,14 @@ describe("limits of the worker process", () => {
     await expect(fake().pageImage(source("html"), 1, 100)).rejects.toMatchObject({ code: "crashed", message: "The PDF worker ended unexpectedly" });
   });
 
+  it("Angriff: a worker cannot return JPEG for a PNG request even though JPEG is valid in automatic mode", async () => {
+    const read = fake();
+    const pdf = source("jpeg");
+    expect((await read.pageImage(pdf, 1, 1)).type).toBe("image/jpeg");
+    await expect(read.pageImage(pdf, 1, { width: 1, format: "png" })).rejects.toMatchObject({ code: "crashed" });
+    expect((await read.info(source("next"))).pages).toBeGreaterThan(0);
+  });
+
   it("ends the worker after the idle time and starts a new one with the next call", async () => {
     const read = fake({ idleMs: 100 });
     const before = (await read.info(source("a"))).pages;
