@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { Stats } from "node:fs";
 import { constants, type FileHandle, mkdir, open, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -59,9 +60,26 @@ const opened = async (file: string): Promise<FileHandle | undefined> => {
 };
 
 /**
+ * The permissions of the file, refused if its group or others may write to it: whoever may write to the file may have
+ * put a key of their own into it. Closing it would hide that, and keeps nobody out who has opened the file before or
+ * reaches it through another mount of the volume. The message names the file, never what it says.
+ */
+const permissionsOf = (file: string, info: Stats): number => {
+  // Windows has no such modes; there the folder's permissions decide
+  const mode = process.platform === "win32" ? 0 : info.mode;
+  if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
+    throw new Error(
+      `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again`,
+    );
+  }
+  return mode;
+};
+
+/**
  * One look at the file: its keys, "empty" while it holds none yet, or undefined if there is no file. The file is opened
  * once, and its kind, its permissions, its content and the chmod all go through that one handle: the path may name
- * another file from one call to the next, an open file stays the file it is.
+ * another file from one call to the next, an open file stays the file it is. Its permissions and its content do not
+ * stay what they were, so the permissions are read twice, before and after the content.
  */
 const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
   const handle = await opened(file);
@@ -70,17 +88,14 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
     const info = await handle.stat();
     // A FIFO or a device gives whatever its other end says, and reading it may never end. Nothing is read from them.
     if (!info.isFile()) throw new Error(`${file}: the key file is not a regular file; nothing was read from it`);
-    // Windows has no such modes; there the folder's permissions decide
-    const mode = process.platform === "win32" ? 0 : info.mode;
-    // Before the content counts for anything and before the file is closed: whoever may write to the file may have put a
-    // key of their own into it. Closing it would hide that, and keeps nobody out who has opened the file before or
-    // reaches it through another mount of the volume. The message names the file, never what it says.
-    if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
-      throw new Error(
-        `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again`,
-      );
-    }
+    // Before anything is read: what others may write is not taken in at all, and closing the file in time for the
+    // second look below would hide that they could
+    permissionsOf(file, info);
     const content = await handle.readFile("utf8");
+    // Again, as the file is now that it was read: it may have been opened to others since the first look. Before the
+    // content counts for anything and before the file is closed, which goes by these permissions, not the earlier
+    // ones. The kind of an open file cannot change, so it is not looked at again.
+    const mode = permissionsOf(file, await handle.stat());
     if (content.trim() === "") return "empty";
     const keys = keysOf(file, content);
     if ((mode & GROUP_OR_OTHERS) !== 0) {
