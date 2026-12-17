@@ -24,6 +24,10 @@ const text = await reader.pageText(source, 1); // { width, height, lines: [{ rot
 const found = await reader.search(source, "total"); // { hits: [{ page, boxes: [{ x, y, width, height }] }], truncated }
 ```
 
+Use `const total = await reader.pageCount(source)` when you only need the number of pages, for example to read
+text from the first five. It counts the whole document without loading individual pages. For a preview,
+`info(source)` gives the same total and measures up to `maxPages` pages in the same call.
+
 Pages count from 1. All lengths are PDF points from the top-left corner of the page as it is displayed, after the page's
 own rotation. A line is what MuPDF reads as one line; table cells next to each other are separate lines. A scan has no
 lines. OCR is up to the app.
@@ -85,7 +89,7 @@ const info = await reader.info(source, { signal });
 const image = await reader.pageImage(source, 1, { width: 800, signal });
 ```
 
-`info`, `pageImage`, `pageText` and `search` accept an optional `signal` in their options. Aborting it releases
+`pageCount`, `info`, `pageImage`, `pageText` and `search` accept an optional `signal` in their options. Aborting it releases
 the waiting place immediately. If MuPDF is already working on that job, the reader stops the worker and starts
 a fresh one for the next job. Other jobs keep their order. A pending `load` may still finish and its result is
 ignored. To stop the underlying I/O as well, pass the same signal to the operation inside `load`.

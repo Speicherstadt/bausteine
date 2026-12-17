@@ -18,6 +18,7 @@ describe("cancelling one job", () => {
     const pdf = counted("a");
     const signal = AbortSignal.abort(new Error("confidential"));
     const jobs = [
+      read.pageCount(pdf.source, { signal }),
       read.info(pdf.source, { signal }),
       read.pageImage(pdf.source, 1, { width: 10, signal }),
       read.pageText(pdf.source, 1, { includeDiagonal: true, signal }),
@@ -58,6 +59,22 @@ describe("cancelling one job", () => {
     first.release();
     expect(await codeOf(read.info(source("after late load")))).toBe("resolved");
     expect(waiting.loads()).toBe(0);
+  });
+
+  it("cancels a waiting and a running page count and continues with the next document", async () => {
+    const read = fake();
+    const running = new AbortController();
+    const waiting = new AbortController();
+    const pdf = counted("waiting");
+    const first = codeOf(read.pageCount(source("hang"), { signal: running.signal }));
+    const second = codeOf(read.pageCount(pdf.source, { signal: waiting.signal }));
+    await Promise.resolve();
+    waiting.abort();
+    const next = read.pageCount(source("next"));
+    running.abort();
+    expect(await Promise.all([first, second])).toEqual(["aborted", "aborted"]);
+    expect(pdf.loads()).toBe(0);
+    expect(await next).toBeGreaterThan(0);
   });
 
   it("stops a running worker and serves the next job in a fresh process", async () => {

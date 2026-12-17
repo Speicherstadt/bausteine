@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import * as mupdf from "mupdf";
 import { describe, expect, it } from "vitest";
 import { FIRST_BASELINE, FONT_SIZE, LEFT, scanPdf, textPdf } from "./testing/pdf.ts";
@@ -64,6 +65,25 @@ function smallPrint(): Uint8Array {
 const invoice = textPdf([{ lines: ["Rechnung Nr. 2026-0042", "Netto 100,00"] }, { lines: ["Seite 2"], box: [0, 0, 300, 400] }]);
 
 describe("reading a PDF", () => {
+  it("counts all pages and reuses the document when measuring the first five", async () => {
+    const pdf = counted("long", textPdf(Array.from({ length: 80 }, () => ({ lines: [] }))));
+    const read = reader({ maxPages: 5 });
+    expect(await read.pageCount(pdf.source)).toBe(80);
+    const info = await read.info(pdf.source);
+    expect(info.pages).toBe(80);
+    expect(info.sizes).toHaveLength(5);
+    expect(pdf.loads()).toBe(1);
+  });
+
+  it("counts pages without loading or measuring any of them", async () => {
+    const worker = fileURLToPath(new URL("./testing/worker-without-pages.ts", import.meta.url));
+    const read = reader({ workerCommand: [process.execPath, worker] });
+    const pdf = source("invoice", invoice);
+    expect(await read.pageCount(pdf)).toBe(2);
+    // Control: asking for sizes must hit the disabled page access in the same worker.
+    expect(await codeOf(read.info(pdf))).toBe("unreadable");
+  });
+
   it("counts the pages and gives their sizes in points", async () => {
     expect(await reader().info(source("invoice", invoice))).toEqual({
       pages: 2,
@@ -321,6 +341,8 @@ describe("files the reader refuses", () => {
     const cut = textPdf([{ lines: ["Rechnung 4711"] }]).subarray(0, 40);
     expect(await codeOf(read.info(source("cut", cut)))).toBe("unreadable");
     expect(await codeOf(read.info(source("no pages", textPdf([]))))).toBe("unreadable");
+    expect(await codeOf(read.pageCount(source("cut", cut)))).toBe("unreadable");
+    expect(await codeOf(read.pageCount(source("no pages", textPdf([]))))).toBe("unreadable");
   });
 
   it("Angriff: a web page that carries the mark of a PDF in its first bytes is not laid out as a web page", async () => {
@@ -343,6 +365,7 @@ describe("files the reader refuses", () => {
     const read = reader();
     const locked = source("locked", encrypted(invoice));
     expect(await codeOf(read.info(locked))).toBe("password");
+    expect(await codeOf(read.pageCount(locked))).toBe("password");
     expect(await codeOf(read.pageText(locked, 1))).toBe("password");
   });
 

@@ -74,6 +74,8 @@ export interface JobOptions {
 }
 
 export interface PdfReader {
+  /** Total number of pages, without loading any page to measure it. */
+  pageCount: (source: PdfSource, options?: JobOptions) => Promise<number>;
   info: (source: PdfSource, options?: JobOptions) => Promise<PdfInfo>;
   /** Page numbers start at 1. A number requests the width in pixels. */
   pageImage: (source: PdfSource, page: number, size: number | PageImageOptions) => Promise<PageImage>;
@@ -351,8 +353,11 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
     nextId: 1,
     held: new Set(),
   };
+  const info = (source: PdfSource, sizes: number, options?: JobOptions) =>
+    enqueue(state, source, { op: "info", maxPages: sizes }, options?.signal) as Promise<PdfInfo>;
   return {
-    info: (source, options) => enqueue(state, source, { op: "info", maxPages }, options?.signal) as Promise<PdfInfo>,
+    pageCount: async (source, options) => (await info(source, 0, options)).pages,
+    info: (source, options) => info(source, maxPages, options),
     pageImage: async (source, page, size): Promise<PageImage> => {
       const target = imageTarget(size);
       const options = typeof size === "number" ? undefined : size;
