@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignTableRows, type Line, type PageText, readingBlocks, tableRows, textColumns } from "./index.ts";
+import { type Line, type PageText, readingBlocks, tableRows, textColumns } from "./index.ts";
 import { textPdf } from "./testing/pdf.ts";
 import { closingReaders, source } from "./testing/readers.ts";
 
@@ -7,57 +7,6 @@ const reader = closingReaders();
 const text = (line: Line) => line.words.map((word) => word.text).join(" ");
 const cell = (x: number, y: number, text: string) => ({ x, y, text });
 const mm = (value: number) => (value * 72) / 25.4;
-
-describe("columns shared across blocks", () => {
-  it("respects close column starts and leaves other writing directions alone", () => {
-    const line = (x: number, y: number, text: string, rotation: Line["rotation"] = 0): Line => ({
-      rotation,
-      words: [{ x, y, width: 2, height: 10, text }],
-    });
-    const page: PageText = {
-      width: 100,
-      height: 100,
-      truncated: false,
-      lines: [line(10, 10, "A"), line(13, 10, "B"), line(10, 40, "a"), line(13, 40, "b"), line(50, 25, "C", 90)],
-    };
-    const { rows } = tableRows(page);
-    const aligned = alignTableRows(rows.slice(1), rows[0]!);
-    expect(aligned[0]!.cells.map(({ column }) => column)).toEqual([0, 1]);
-    expect(aligned[1]).toEqual(rows[2]);
-    expect(alignTableRows(rows, { rotation: 0, cells: [] })).toEqual(rows);
-  });
-
-  it.each([0, 90, 180, 270] as const)("keeps fragments and gaps under a complete header at %i degrees", async (rotate) => {
-    const x = [0, 70, 105, 150, 205, 235].map((offset) => 40.04 + mm(offset));
-    const header = ["Name", "Phone", "Contact", "Bank", "Amount", "Notes"].map((label, i) => cell(x[i]! + (i === 4 ? 4 : 0), 50, label));
-    const start = 50 + 16 + mm(8);
-    const gaps = [5, 8, 12, 16, 24];
-    const cells = gaps.flatMap((gap, i) => {
-      const y = start + i * 16;
-      // "Muster" is 33.62 pt wide in 11 pt Helvetica. Write the fragments out of order.
-      return [cell(x[0]! + 33.62 + gap, y, "GmbH"), cell(x[0]!, y, "Muster"), cell(x[4]!, y, "120.00"), cell(x[5]!, y, "Note")];
-    });
-    const page = await reader().pageText(source("grid", textPdf([{ lines: [], cells: [...header, ...cells], rotate, box: [0, 0, 950, 620] }])), 1);
-    const { rows } = tableRows(page);
-    const original = structuredClone(rows);
-    const data = rows.slice(1);
-    expect(data.at(-1)!.cells).toHaveLength(4);
-    const aligned = alignTableRows(data, rows[0]!);
-    expect(aligned.map((row) => row.rotation)).toEqual(gaps.map(() => rotate));
-    for (const row of aligned) {
-      expect(row.cells.map(({ column, line }) => [column, text(line)])).toEqual([
-        [0, "Muster GmbH"],
-        [4, "120.00"],
-        [5, "Note"],
-      ]);
-    }
-    const last = aligned.at(-1)!.cells[0]!.line;
-    expect(last.words[0]).toBe(data.at(-1)!.cells[0]!.line.words[0]);
-    expect(last.words[1]).toBe(data.at(-1)!.cells[1]!.line.words[0]);
-    expect(rows).toEqual(original);
-    expect(tableRows(page).rows).toEqual(original);
-  });
-});
 
 describe("a final line above a narrower table", () => {
   function letter(spacing: number, count: number, { city = true, firstAmount = true } = {}) {

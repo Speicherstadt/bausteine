@@ -226,17 +226,39 @@ function columnAt(boundaries: number[], start: number): number {
   return left;
 }
 
+/** Among labels starting before the cell ends, exactly one must reach past the
+ * cell's start. Keep the two furthest ends for each prefix, even for nested labels. */
+function matchByOverlap(labels: Position[], starts: number[]) {
+  let best = { column: -1, end: -Infinity, second: -Infinity };
+  const prefixes = labels.map((label, column) => {
+    const end = hundredths(label.end);
+    if (end > best.end) best = { column, end, second: best.end };
+    else if (end > best.second) best = { ...best, second: end };
+    return best;
+  });
+  return (cell: Position) => {
+    // Coordinates are integral hundredths. A shared edge is not an overlap.
+    const count = columnAt(starts, hundredths(cell.end) - 1);
+    const match = prefixes[count - 1];
+    const start = hundredths(cell.start);
+    if (match && match.end > start && match.second <= start) return match.column;
+  };
+}
+
 /** Align selected rows to a complete reference row in the same page coordinates.
  * The reference cells, in reading order, define the grid regardless of their block's column numbers. */
-export function alignTableRows(rows: readonly TableRow[], header: TableRow): TableRow[] {
-  const starts = header.cells.map(({ line }) => hundredths(position(line).start));
+export function alignTableRows(rows: readonly TableRow[], header: TableRow, options: { matchByOverlap?: boolean } = {}): TableRow[] {
+  const labels = header.cells.map(({ line }) => position(line));
+  const starts = labels.map(({ start }) => hundredths(start));
+  const overlap = options.matchByOverlap ? matchByOverlap(labels, starts) : undefined;
   // Allow indented labels, but never move a boundary past the midpoint of two close starts.
   const boundaries = starts.slice(1).map((start, i) => Math.max(start - INDENT, (starts[i]! + start) / 2));
   return rows.map((row) => {
     if (!starts.length || row.rotation !== header.rotation) return row;
     const cells: TableCell[] = [];
     for (const { line } of row.cells) {
-      const column = columnAt(boundaries, hundredths(position(line).start));
+      const cell = position(line);
+      const column = overlap?.(cell) ?? columnAt(boundaries, hundredths(cell.start));
       const last = cells.at(-1);
       if (last?.column === column) {
         for (const word of line.words) last.line.words.push(word);
