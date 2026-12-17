@@ -12,9 +12,18 @@ import { KEY_BASE64 } from "./test-helpers.ts";
 
 // Hoisted with the mock below, which is set up before anything else in this file runs
 const followed = vi.hoisted(() => {
-  /** `onEmpty` runs once, when the start has read a file that holds nothing but blanks; `slowerBy` is added to every call for the file, in milliseconds */
-  const state: { onEmpty?: () => Promise<void>; slowerBy: number; emptyLooks: number } = { slowerBy: 0, emptyLooks: 0 };
+  /** `onEmpty` runs once, when the start has read a file that holds nothing but blanks; `slowerBy` is added to every call for the file, in milliseconds; `pauses` are the times the package asked to wait for, in milliseconds */
+  const state: { onEmpty?: () => Promise<void>; slowerBy: number; emptyLooks: number; pauses: number[] } = { slowerBy: 0, emptyLooks: 0, pauses: [] };
   return { state };
+});
+
+vi.mock("node:timers/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:timers/promises")>();
+  const setTimeout = ((...args: Parameters<typeof real.setTimeout>) => {
+    followed.state.pauses.push(Number(args[0]));
+    return real.setTimeout(...args);
+  }) as typeof real.setTimeout;
+  return { ...real, setTimeout };
 });
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -64,7 +73,7 @@ beforeEach(async () => {
   file = join(dir, "secret.key");
 });
 afterEach(async () => {
-  Object.assign(followed.state, { onEmpty: undefined, slowerBy: 0, emptyLooks: 0 });
+  Object.assign(followed.state, { onEmpty: undefined, slowerBy: 0, emptyLooks: 0, pauses: [] });
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -90,6 +99,32 @@ describe("Key file that holds no key yet", () => {
     await writeFile(file, "\n\n", { mode: 0o600 });
     followed.state.onEmpty = () => writeFile(file, `${KEY_BASE64}\n`);
     expect({ result: await start(), emptyLooks: followed.state.emptyLooks }).toEqual({ result: "630dcd29", emptyLooks: 1 });
+  });
+
+  // Without a pause the second would be filled with looks; with a long one, the start would see the key late
+  it("a start that waits for the key pauses between two looks at the file, and for a moment only", async () => {
+    await writeFile(file, "", { mode: 0o600 });
+    followed.state.onEmpty = () => writeFile(file, `${KEY_BASE64}\n`);
+    const result = await start();
+    const { emptyLooks, pauses } = followed.state;
+    expect({ result, emptyLooks, pauses: pauses.length, shortPause: pauses.every((ms) => ms > 0 && ms <= 50) }).toEqual({
+      result: "630dcd29",
+      emptyLooks: 1,
+      pauses: 1,
+      shortPause: true,
+    });
+  });
+
+  it("a start with a key file that stays empty pauses before every further look", async () => {
+    await writeFile(file, "", { mode: 0o600 });
+    const result = await start();
+    const { emptyLooks, pauses } = followed.state;
+    expect(result).toBe("refused: <file>: not a key (expected 32 bytes as base64 or base64url); the file is left untouched");
+    expect({ looksAgain: emptyLooks > 1, pausesBetween: pauses.length === emptyLooks - 1, shortPauses: pauses.every((ms) => ms > 0 && ms <= 50) }).toEqual({
+      looksAgain: true,
+      pausesBetween: true,
+      shortPauses: true,
+    });
   });
 
   // Counted in looks, the second would grow with every call a look makes and with the time each of them takes: with

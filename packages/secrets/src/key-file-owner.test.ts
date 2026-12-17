@@ -213,6 +213,20 @@ describe.skipIf(!posix)("Key file of root, and an app that runs as root", () => 
     expect(await start()).toBe("refused: <file>: EPERM: fchmod");
   });
 
+  it("a key file of root whose chmod fails with something else than EPERM gets the system's error too: only EPERM says that the owner is another", async () => {
+    await given("644", ROOT, APP);
+    chmodDoes = { code: "EIO" };
+    expect(await start()).toBe("refused: <file>: EIO: fchmod");
+  });
+
+  // Whom the file belongs to is read twice. The advice goes by the file as it was read, like everything after the reading.
+  it("a key file that is root's only by the time it is read gets the advice for a file of root when its chmod fails with EPERM", async () => {
+    await given("644", APP, APP);
+    ownersShown = [APP, ROOT];
+    chmodDoes = { code: "EPERM" };
+    expect(await start()).toBe(`refused: <file>: EPERM: fchmod. ${ROOTS_AND_OPEN(APP)}`);
+  });
+
   it("Angriff: an app that runs as root refuses a key file that belongs to another user by the time it is read", async () => {
     await given("600", ROOT, ROOT);
     ownersShown = [ROOT, STRANGER];

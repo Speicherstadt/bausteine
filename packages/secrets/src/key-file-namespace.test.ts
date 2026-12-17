@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { constants } from "node:fs";
+import { constants, readdirSync, readlinkSync } from "node:fs";
 import { chmod, chown, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,6 +93,17 @@ const start = (): Promise<string> =>
     (error: Error) => `refused: ${error.message.replace(file, "<file>")}`,
   );
 
+/** How many files below the folder of the test this process has open, as the system counts them */
+const openFiles = (): number =>
+  readdirSync("/proc/self/fd").filter((fd) => {
+    try {
+      return readlinkSync(`/proc/self/fd/${fd}`).startsWith(dir);
+    } catch {
+      // Gone between the listing and the look: the file readdirSync itself had open
+      return false;
+    }
+  }).length;
+
 /** The app runs as `app`, and every file shows `owner` as its owner */
 const shown = (owner: number, app: number) => {
   ownerShown = owner;
@@ -116,6 +127,34 @@ describe.runIf(linux)("Key file that shows the uid of the app, as a user namespa
     shown(65534, 65534);
     expect(await start()).toBe("630dcd29");
     expect(asked.map(({ path }) => path)).toEqual([`/proc/self/fd/${lastOpened}`, `/proc/self/fd/${lastOpened}`]);
+  });
+
+  it("the file the system is asked through is closed again, whether the start runs or the key file is refused for what it holds", async () => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    shown(65534, 65534);
+    const results = new Set<string>();
+    for (let starts = 0; starts < 20; starts++) results.add(await start());
+    expect({ results: [...results], asked: asked.length, open: openFiles() }).toEqual({ results: ["630dcd29"], asked: 40, open: 0 });
+    await writeFile(file, "not a key\n");
+    expect({ result: await start(), asked: asked.length, open: openFiles() }).toEqual({
+      result: "refused: <file>: line 1 is not a key (expected 32 bytes as base64 or base64url); the file is left untouched",
+      asked: 42,
+      open: 0,
+    });
+  });
+
+  // Only Linux has O_NOATIME and /proc/self/fd as they are used here
+  it.for(["darwin", "freebsd"])("on %s the system is not asked: a key file that shows the uid of the app is the app's", async (name) => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    shown(65534, 65534);
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    if (!platform) throw new Error("process.platform cannot be replaced");
+    try {
+      Object.defineProperty(process, "platform", { ...platform, value: name });
+      expect({ result: await start(), asked }).toEqual({ result: "630dcd29", asked: [] });
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
   });
 
   it.for([
@@ -150,7 +189,8 @@ describe.runIf(linux)("Key file that shows the uid of the app, as a user namespa
 
 // The real thing: the app as a process of its own in a user namespace, and a file that does belong to another user.
 // The file is read through a read-only mount: where it could be written, the start fails anyway, at the chmod (EPERM).
-describe.runIf(asRoot)("Key file in a user namespace", () => {
+// Each test starts several processes and mounts a file system, which takes its time on a machine under load
+describe.runIf(asRoot)("Key file in a user namespace", { timeout: 60_000 }, () => {
   /** The user namespaces an app appears as uid 65534 in: `unshare` with these arguments */
   const NAMESPACES = [
     { namespace: "that maps no user at all", mapping: [] },

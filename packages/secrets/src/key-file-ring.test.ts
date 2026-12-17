@@ -28,7 +28,7 @@ afterEach(async () => {
 const idsOf = async () => (await loadKeyFile(file)).map((key) => key.id);
 
 /** What loadKeyFile says about a file it refuses */
-const refusal = (content: string) =>
+const refusal = (content: string | Uint8Array) =>
   writeFile(file, content, { mode: 0o600 })
     .then(() => loadKeyFile(file))
     .then(
@@ -110,6 +110,17 @@ describe("Key file with several keys", () => {
     );
     // One line end the package does not know joins two lines into one that is no key
     expect(await refusal(`${NEW_BASE64}\r${KEY_BASE64}\n`)).toContain("line 1 is not a key");
+  });
+
+  // Decoded strictly, such a file would end the start with an error that names neither the file nor the line
+  it.for([
+    { what: "a byte that is no UTF-8 in front of the key", bytes: [Buffer.from([0xff]), Buffer.from(`${KEY_BASE64}\n`)], line: 1 },
+    { what: "a character cut off at the end of the file", bytes: [Buffer.from(`${KEY_BASE64}\n`), Buffer.from([0xe2, 0x82])], line: 2 },
+    { what: "UTF-16 with a byte order mark", bytes: [Buffer.from([0xff, 0xfe]), Buffer.from(`${KEY_BASE64}\n`, "utf16le")], line: 1 },
+  ])("a key file with $what is refused for line $line, which is no key, like any other damaged line", async ({ bytes, line }) => {
+    expect(await refusal(Buffer.concat(bytes))).toBe(
+      `<file>: line ${line} is not a key (expected 32 bytes as base64 or base64url); the file is left untouched`,
+    );
   });
 
   it("a key that stands twice is refused: most likely a rotation that put the old key on top again", async () => {
