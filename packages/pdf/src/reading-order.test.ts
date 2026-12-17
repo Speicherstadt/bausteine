@@ -95,11 +95,31 @@ describe("a final line above a narrower table", () => {
     }
   });
 
+  it("keeps the city with the postcode when the other column ends one line earlier", async () => {
+    const cells = letter(0.1, 2).filter(({ text }) => text !== "Datum");
+    const page = await reader().pageText(source("short-right", textPdf([{ lines: [], cells }])), 1);
+    const { blocks } = readingBlocks(page);
+    expect(blocks.map(({ rows }) => rows.length)).toEqual([4, 2]);
+    expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", "Hamburg"]);
+  });
+
   it("keeps a centred final line with a narrower centred line above it", async () => {
     const cells = letter(0.1, 2);
     cells[4]!.x += 7;
     const page = await reader().pageText(source("centred", textPdf([{ lines: [], cells }])), 1);
     expect(textColumns(page).columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", "Hamburg"]);
+  });
+
+  it.each([false, true])("separates a table heading from a single-column title (earlier grid: %s)", async (earlier) => {
+    const cells = [cell(40, 90, "Invoice"), cell(40, 106, "Outstanding items"), cell(40, 124, "1"), cell(72, 124, "Paper")];
+    if (earlier) cells.unshift(cell(40, 20, "Company"), cell(200, 20, "Phone"));
+    const page = await reader().pageText(source("title", textPdf([{ lines: [], cells }])), 1);
+    const { blocks } = readingBlocks(page);
+    expect(blocks.slice(-3).map(({ columns }) => columns.map(({ lines }) => lines.map(text)))).toEqual([
+      [["Invoice"]],
+      [["Outstanding items"]],
+      [["1"], ["Paper"]],
+    ]);
   });
 
   it("keeps a heading spanning the upper grid separate even before a paragraph break", async () => {
