@@ -94,7 +94,9 @@ function* splitRows(rows: Row[]) {
     // A smaller break needs evidence of tighter spacing on both sides. A lone total often sits a little lower.
     if (i === 1 || i === rows.length - 1) return false;
     const spacing = Math.max(distances[i - 1]!, distances[i + 1]!);
-    return distance > 1.25 * height && distance >= 1.5 * spacing;
+    // collectLines rounds each position to 0.01 pt. A gap and 1.5 times the neighbouring spacing
+    // can differ by up to 0.025 pt from rounding alone, depending on the page rotation.
+    return distance > 1.25 * height && distance + 0.03 >= 1.5 * spacing;
   });
   // Only test against neighbours in the same area. A last address line may span several columns of the table below.
   const headings = rows.map((row, i) => (!gaps[i] && spans(row, rows[i - 1])) || (!gaps[i + 1] && spans(row, rows[i + 1])));
