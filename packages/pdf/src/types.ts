@@ -16,7 +16,7 @@ export interface PdfInfo {
   sizes: PageSize[];
 }
 
-/** A JPEG where it is clearly the smaller file (a scan, a photo, a page with a photo on it), a PNG for every other page */
+/** PNG on request. Automatic selection can also return JPEG for scans and photos. */
 export type ImageType = "image/png" | "image/jpeg";
 
 export interface PageImage {
@@ -24,7 +24,7 @@ export interface PageImage {
   bytes: Uint8Array;
   /** What `bytes` are, for the `Content-Type` of a response */
   type: ImageType;
-  /** Pixels; smaller than requested when the page would exceed `maxPixels` */
+  /** Pixel dimensions of the encoded image. The numeric width mode may scale down to fit maxPixels. */
   width: number;
   height: number;
 }

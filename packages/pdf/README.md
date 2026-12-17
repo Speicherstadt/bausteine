@@ -40,17 +40,57 @@ With this option, `page.diagonalLines` contains one string per diagonal line in 
 between words. A stamp at 15° appears in `lines`, one at 45° in `diagonalLines`. Both share the page's `maxWords`
 limit. Check `page.truncated` before treating a missing word as absent.
 
-The image of a page is a PNG, or a JPEG where that is clearly the smaller file (a scan, a photo, a page with a photo on
-it): `type` says which, as `image/png` or `image/jpeg`. A PNG is exact, so the reader writes both and takes the JPEG
-only when the PNG has at least twice its size. Measured at 300 to 2400 pixels of width: of a scan in colour or grey the
-PNG had two to ten times the size of the JPEG (less where a scan of low resolution is enlarged), of a page of text
-mostly less than the JPEG and at most 1.7 times. Two shortcuts save writing the second file, by the share of pixels that
-differ from their left neighbour: above two thirds the page counts as a picture and becomes a JPEG, up to an eighth it
-counts as text and stays a PNG. They are right for scans, photos and text, not for every page: a scan with a white
-background and little text stays a PNG though its JPEG would be a half to a quarter of the size, and a fine pattern over
-the whole page can become a JPEG that is larger than its PNG. A picture with more than 65,500 pixels a side is a PNG:
-the JPEG writer (libjpeg) takes no more. The same page can be a JPEG in one width and a PNG in another: keep `type` with
-each image.
+### Reading order
+
+```ts
+import { tableRows, textColumns } from "@speicherstadt/pdf";
+
+const { rows } = tableRows(page);
+const amounts = rows.map(row => row.cells.find(cell => cell.column === 2)?.line);
+const { columns } = textColumns(page);
+const byColumn = columns.flatMap(column => column.lines);
+```
+
+Use `tableRows` to read across a table. Each cell has the original `line` and a zero-based `column`. Empty cells
+are absent, so a row can have columns 0 and 2. Use `textColumns` to read down each column, for example to keep
+a centred address together. A line crossing a column boundary separates the blocks above and below it.
+
+Both helpers work on a single `PageText` without changing the selectable lines or their word boxes. They keep
+the page size, `truncated` and any `diagonalLines` alongside the result. Each writing direction has its own grid,
+in order of first appearance. Rows use the height of the text to allow small vertical offsets. Columns use
+overlapping text extents or starts within four points. This works best with clearly separated columns. A merged
+cell, overlapping text or a new table with different widths on the same page can give ambiguous results.
+
+### Image size and format
+
+```ts
+const preview = await reader.pageImage(source, 1, { longestEdge: 160, format: "png" });
+const print = await reader.pageImage(source, 1, { dpi: 200, format: "png" });
+```
+
+Choose exactly one of `width` or `longestEdge` in whole pixels, or `dpi` in dots per inch. All must be positive.
+The worker uses the displayed page after rotation and rounds each side independently to the nearest pixel, with a
+minimum of one. A 595 × 842 point page at 200 dpi gives 1653 × 2339 pixels. An exact request above `maxPixels`
+fails with `too-large`. Passing a number as the third argument keeps the original width mode, which can scale down.
+
+`format: "png"` writes the pixels directly to PNG. The default `"auto"` favours lossless PNG for text and
+uses JPEG for scans and photos where it saves space. The same page can yield different formats at different
+widths. Keep `type` with each image for the HTTP `Content-Type`.
+
+### Cancelling a job
+
+```ts
+const signal = AbortSignal.timeout(5000);
+const info = await reader.info(source, { signal });
+const image = await reader.pageImage(source, 1, { width: 800, signal });
+```
+
+`info`, `pageImage`, `pageText` and `search` accept an optional `signal` in their options. Aborting it releases
+the waiting place immediately. If MuPDF is already working on that job, the reader stops the worker and starts
+a fresh one for the next job. Other jobs keep their order. A pending `load` may still finish and its result is
+ignored. To stop the underlying I/O as well, pass the same signal to the operation inside `load`.
+
+### Errors and search
 
 A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
 the user:
@@ -60,14 +100,15 @@ the user:
 | `unreadable` | Not a PDF, or damaged beyond repair |
 | `password` | Encrypted with a password |
 | `page` | The document has no such page |
-| `too-large` | More bytes than `maxBytes` |
+| `too-large` | More bytes than `maxBytes` or an exact image larger than `maxPixels` |
 | `timeout`, `memory` | The job hit a limit and the worker was killed |
 | `crashed` | The worker ended or could not be started |
+| `aborted` | The signal cancelled this call. The error omits the signal’s reason. |
 | `closed` | `close()` was called before the job finished |
 | `busy` | Too many jobs wait already; the next try can succeed |
 
-Two exceptions: what `load` throws is passed on as it is, and a `width` below 1 is a `RangeError`, as is a search text
-that is no string or longer than 256 characters.
+Errors thrown by `load` pass through unchanged. Invalid image options, a numeric width below one pixel or a
+search query other than a string of at most 256 characters cause a `RangeError`.
 
 `search` finds the text without regard to case and accents (`apfel` finds `Äpfel`), across the end of a line, with one
 box per line it runs over. The text is plain text, not a pattern; runs of spaces count as one. A text without a letter
@@ -81,7 +122,7 @@ matches; `truncated` says that there may be more.
 | `timeoutMs` | 20 s per job | A page that renders forever |
 | `maxMemoryBytes` | 512 MiB resident | A document that unpacks to gigabytes |
 | `maxBytes` | 64 MiB | A huge file |
-| `maxPixels` | 16 million per image | A page of 5 × 5 metres, a huge `width`; the image gets smaller instead |
+| `maxPixels` | 16 million per image | Very large pages or requests. See [Image size and format](#image-size-and-format). |
 | `maxPages` | 200 sizes from `info` | A document of a million pages |
 | `maxWords` | 20,000 per page | A page of nothing but words; `truncated` says so |
 | `maxHits` | 1,000 per search | A search for a word on every line of a long document |

@@ -6,7 +6,7 @@
 import { Worker } from "node:worker_threads";
 import type * as MuPdf from "mupdf";
 import { encodeImage, JPEG_QUALITY } from "./image-format.ts";
-import { imageWidth } from "./image-size.ts";
+import { exactSize, imageWidth } from "./image-size.ts";
 import { type ImageResult, type InfoResult, MAX_OPEN, type WorkerErrorCode, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
 import type { Box, PageText, SearchHit, SearchResult } from "./types.ts";
 import { collectLines } from "./words.ts";
@@ -65,7 +65,7 @@ async function answer(request: WorkerRequest): Promise<void> {
 function run(mupdf: typeof MuPdf, request: WorkerRequest): InfoResult | ImageResult | PageText | SearchResult {
   const doc = documentFor(mupdf, request);
   if (request.op === "info") return info(doc, request.maxPages);
-  if (request.op === "image") return image(mupdf, doc, request.page, request.width, request.maxPixels);
+  if (request.op === "image") return image(mupdf, doc, request);
   if (request.op === "search") return search(doc, request.query, request.maxHits, request.maxPages);
   return text(doc, request.page, request.maxWords, request.includeDiagonal);
 }
@@ -115,18 +115,54 @@ function info(doc: Document, maxPages: number): InfoResult {
   return { pages, sizes };
 }
 
-function image(mupdf: typeof MuPdf, doc: Document, number: number, width: number, maxPixels: number): ImageResult {
-  const page = loadPage(doc, number);
-  try {
-    const [x0, y0, x1, y1] = page.getBounds();
-    const pixels = imageWidth({ width: x1 - x0, height: y1 - y0 }, width, maxPixels);
+type ImageRequest = Extract<WorkerRequest, { op: "image" }>;
+
+function render(mupdf: typeof MuPdf, page: MuPdf.Page, { target, maxPixels }: ImageRequest): MuPdf.Pixmap {
+  const [x0, y0, x1, y1] = page.getBounds();
+  const bounds = { width: x1 - x0, height: y1 - y0 };
+  if (typeof target === "number") {
+    const pixels = imageWidth(bounds, target, maxPixels);
     if (pixels === null) throw failure("unreadable");
-    const scale = pixels / (x1 - x0);
-    const pixmap = page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
+    const scale = pixels / bounds.width;
+    return page.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
+  }
+  if (!(bounds.width > 0 && bounds.height > 0 && Number.isFinite(bounds.width + bounds.height))) throw failure("unreadable");
+  const { width, height } = exactSize(bounds, target);
+  if (!(width * height <= maxPixels)) throw failure("too-large");
+  // toPixmap rounds the transformed page outwards. A fixed canvas gives exactly the requested pixels even for a fractional page box.
+  const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, width, height], false);
+  try {
+    pixmap.clear(255);
+    if (target.dpi !== undefined) {
+      const dpi = Math.max(1, Math.round(target.dpi));
+      pixmap.setResolution(dpi, dpi);
+    }
+    const sx = width / bounds.width;
+    const sy = height / bounds.height;
+    const device = new mupdf.DrawDevice(mupdf.Matrix.identity, pixmap);
+    try {
+      page.run(device, [sx, 0, 0, sy, -x0 * sx, -y0 * sy]);
+      device.close();
+    } finally {
+      device.destroy();
+    }
+    return pixmap;
+  } catch (error) {
+    pixmap.destroy();
+    throw error;
+  }
+}
+
+function image(mupdf: typeof MuPdf, doc: Document, request: ImageRequest): ImageResult {
+  const page = loadPage(doc, request.page);
+  try {
+    const pixmap = render(mupdf, page, request);
     try {
       const size = { width: pixmap.getWidth(), height: pixmap.getHeight() };
       const bitmap = { pixels: pixmap.getPixels(), stride: pixmap.getStride(), components: pixmap.getNumberOfComponents(), ...size };
-      const { bytes, type } = encodeImage(bitmap, { png: () => pixmap.asPNG(), jpeg: () => pixmap.asJPEG(JPEG_QUALITY, false) });
+      const { bytes, type } = request.png
+        ? { bytes: pixmap.asPNG(), type: "image/png" as const }
+        : encodeImage(bitmap, { png: () => pixmap.asPNG(), jpeg: () => pixmap.asJPEG(JPEG_QUALITY, false) });
       return { bytes: Buffer.from(bytes).toString("base64"), type, ...size };
     } finally {
       pixmap.destroy();
