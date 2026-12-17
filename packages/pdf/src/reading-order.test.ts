@@ -68,6 +68,16 @@ describe("a final line above a narrower table", () => {
     expect(blocks[0]!.continuedColumn).toBeUndefined();
   });
 
+  it.each([0, 1, 2])("keeps a table out of the address when column %i of the first data row is empty", async (column) => {
+    const cells = withHeader(1, false);
+    cells.splice(cells.length - 3 + column, 1);
+    const page = await reader().pageText(source("sparse-table", textPdf([{ lines: [], cells }])), 1);
+    const { blocks } = readingBlocks(page);
+    expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457"]);
+    expect(blocks[0]!.continuedColumn).toBeUndefined();
+    expect(blocks[1]!.rows[1]!.cells.map((cell) => cell.column)).toEqual([0, 1, 2].filter((i) => i !== column));
+  });
+
   it("keeps a single grid when two sparse rows are followed by two complete rows", async () => {
     const cells = withHeader(1, false);
     for (const entry of cells.slice(0, 6)) if (entry.x > 40) entry.x = 40 + mm(70);
