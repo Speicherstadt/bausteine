@@ -28,13 +28,26 @@ const MESSAGES: Record<PdfErrorCode, string> = {
   busy: "The PDF reader has too many jobs waiting",
 };
 
-/** The message never quotes the document; `code` says what to tell the user */
+// Bundles can share a reader without sharing its constructor. Keep only weak references
+// and never inspect properties of arbitrary errors thrown by a source's load function.
+const ERRORS = Symbol.for("@speicherstadt/pdf.errors");
+const shared = globalThis as { [ERRORS]?: WeakSet<object> };
+shared[ERRORS] ??= new WeakSet<object>();
+const errors = shared[ERRORS];
+
+/** Recognise errors created by any copy of this module in the same realm. */
+export function isPdfError(error: unknown): error is PdfError {
+  return typeof error === "object" && error !== null && errors.has(error);
+}
+
+/** The message never quotes the document. Use the code to decide what to tell the user. */
 export class PdfError extends Error {
   readonly code: PdfErrorCode;
   constructor(code: PdfErrorCode) {
     super(MESSAGES[code]);
     this.name = "PdfError";
     this.code = code;
+    errors.add(this);
   }
 }
 
