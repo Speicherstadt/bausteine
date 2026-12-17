@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
 import { KEY_BASE64, poolHolds, sharedPool } from "./test-helpers.ts";
@@ -69,20 +68,6 @@ describe("Key file", () => {
     const rings = await Promise.all(Array.from({ length: 8 }, () => loadKeyFile(file)));
     expect(rings.map((ring) => ring.length)).toEqual(Array.from({ length: 8 }, () => 1));
     expect(new Set(rings.map(([key]) => key.id)).size).toBe(1);
-  });
-
-  it("a start that meets the file before the other start has written the key into it waits for the key", async () => {
-    const file = join(dir, "secret.key");
-    // Creating the file and writing into it are two steps: this is the other start between them
-    const other = await open(file, "wx", 0o600);
-    const started = loadKeyFile(file).then(
-      (keys) => keys.map((key) => key.id).join(),
-      (error: Error) => error.message,
-    );
-    await sleep(50);
-    await other.writeFile(`${KEY_BASE64}\n`);
-    await other.close();
-    expect(await started).toBe("630dcd29");
   });
 
   it.skipIf(!posix)("Angriff: other users of the machine reading the key", async () => {

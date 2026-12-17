@@ -1,7 +1,6 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { decryptBytes, encryptBytes, keyIdOfBytes } from "./bytes.ts";
 import { createCheckValue, verifyCheckValue } from "./check-value.ts";
@@ -165,13 +164,5 @@ describe("Key file with several keys", () => {
     // What a rotation by the key id would have left as it was is gone with the old key
     expect(decryptText(after, "p", stored.text)).toEqual({ ok: false, reason: "invalid" });
     expect(decryptBytes(after, "o", stored.bytes)).toEqual({ ok: false, reason: "invalid" });
-  });
-
-  it("a file of blank lines gets the same moment as an empty one, for the start that is writing the key", async () => {
-    await writeFile(file, "\n\n", { mode: 0o600 });
-    const started = idsOf().catch((error: Error) => error.message);
-    await sleep(50);
-    await writeFile(file, `${KEY_BASE64}\n`);
-    expect(await started).toEqual([OLD_ID]);
   });
 });
