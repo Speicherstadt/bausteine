@@ -9,13 +9,26 @@ import { KEY_BASE64 } from "./test-helpers.ts";
 /** The code every chmod fails with, as the system would report it; undefined lets chmod through to the file system */
 let chmodFailsWith: string | undefined;
 
+const chmodFailure = (syscall: string, path?: string) =>
+  Object.assign(new Error(`${chmodFailsWith}: ${syscall}${path === undefined ? "" : ` '${path}'`}`), { code: chmodFailsWith, syscall, path });
+
+// Both ways to the permissions of a file: chmod through its path and through the open file (fchmod)
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...real,
     chmod: async (path: string, mode: number) => {
       if (chmodFailsWith === undefined) return real.chmod(path, mode);
-      throw Object.assign(new Error(`${chmodFailsWith}: chmod '${path}'`), { code: chmodFailsWith, syscall: "chmod", path });
+      throw chmodFailure("chmod", path);
+    },
+    open: async (...args: Parameters<typeof real.open>) => {
+      const handle = await real.open(...args);
+      const chmod = handle.chmod.bind(handle);
+      handle.chmod = async (mode) => {
+        if (chmodFailsWith === undefined) return chmod(mode);
+        throw chmodFailure("fchmod");
+      };
+      return handle;
     },
   };
 });
