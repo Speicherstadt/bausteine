@@ -1,0 +1,90 @@
+import { expect, it } from "vitest";
+import { type Line, readingBlocks } from "./index.ts";
+import { textPdf } from "./testing/pdf.ts";
+import { closingReaders, source } from "./testing/readers.ts";
+
+const reader = closingReaders();
+const text = (line: Line) => line.words.map((word) => word.text).join(" ");
+const cell = (x: number, y: number, text: string, size = 11) => ({ x, y, text, size });
+
+function letter(size: number, city: boolean) {
+  // Centre the address at 156 pt. The second label reaches the city but stops short of the postcode.
+  const cells = [
+    cell(118, 50, "Beispiel GmbH"),
+    cell(241, 50, "Firma"),
+    cell(126, 57.24, "Hafenweg 3"),
+    cell(241, 57.24, "Mahnung"),
+    cell(140.71, 64.48, "20457"),
+    cell(241, 64.48, "Datum"),
+  ];
+  if (city) cells.push(cell(133, 71.72, "Hamburg"));
+  const spacing = size * 0.658;
+  const header = cells.at(-1)!.y + spacing;
+  const data = header + spacing;
+  return [
+    ...cells,
+    cell(66, header, "Pos", size),
+    cell(94, header, "Rechnung", size),
+    cell(265, header, "Offen", size),
+    cell(66, data, "1", size),
+    cell(94, data, "Rechnung RE-2026-001", size),
+    cell(265, data, "120,00", size),
+  ];
+}
+
+it.each([0, 90, 180, 270] as const)("keeps a centred address above a smaller table rotated %i degrees", async (rotate) => {
+  const read = reader();
+  for (const size of [9, 10]) {
+    for (const city of [true, false]) {
+      const cells = letter(size, city);
+      const page = await read.pageText(source(`${size}-${city}`, textPdf([{ lines: [], cells, rotate }])), 1);
+      const { blocks } = readingBlocks(page);
+      expect(blocks.map(({ rows }) => rows.length)).toEqual([city ? 4 : 3, 2]);
+      expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", ...(city ? ["Hamburg"] : [])]);
+      expect(blocks[0]!.continuedColumn).toBeUndefined();
+      expect(blocks[1]!.columns.map(({ lines }) => lines.map(text))).toEqual([
+        ["Pos", "1"],
+        ["Rechnung", "Rechnung RE-2026-001"],
+        ["Offen", "120,00"],
+      ]);
+    }
+  }
+});
+
+it.each([66, 126])("keeps a place name in the table out of the address when the street starts at %i pt", async (street) => {
+  // The town appears only as a column label, directly under the centred postcode.
+  const cells = [
+    cell(street, 50, "Hafenweg 3"),
+    cell(241, 50, "Mahnung"),
+    cell(140.71, 57.24, "20457"),
+    cell(241, 57.24, "Datum"),
+    cell(66, 63.16, "Pos", 9),
+    cell(140.71, 63.16, "Hamburg", 9),
+    cell(265, 63.16, "Offen", 9),
+    cell(66, 69.08, "1", 9),
+    cell(140.71, 69.08, "RE-1", 9),
+    cell(265, 69.08, "120,00", 9),
+  ];
+  const page = await reader().pageText(source("missing-city", textPdf([{ lines: [], cells }])), 1);
+  const { blocks } = readingBlocks(page);
+  expect(blocks.map(({ rows }) => rows.length)).toEqual([2, 2]);
+  expect(blocks[0]!.columns.flatMap(({ lines }) => lines.map(text))).not.toContain("Hamburg");
+  expect(blocks[1]!.columns[1]!.lines.map(text)).toEqual(["Hamburg", "RE-1"]);
+});
+
+it("keeps a sparse table together when the type gets smaller and an empty column fills up", async () => {
+  const cells = [
+    cell(40, 50, "A"),
+    cell(240, 50, "12"),
+    cell(40, 58, "B"),
+    cell(40, 64, "C", 9),
+    cell(140, 64, "1", 9),
+    cell(240, 64, "24", 9),
+    cell(40, 70, "D", 9),
+    cell(240, 70, "36", 9),
+  ];
+  const page = await reader().pageText(source("sparse", textPdf([{ lines: [], cells }])), 1);
+  const { blocks } = readingBlocks(page);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]!.columns[2]!.lines.map(text)).toEqual(["12", "24", "36"]);
+});

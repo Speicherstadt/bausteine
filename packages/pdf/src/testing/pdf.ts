@@ -12,7 +12,7 @@ export const A4: readonly [number, number, number, number] = [0, 0, 595, 842];
 export interface TestPage {
   lines: string[];
   /** Additional text in content order. Positions refer to the unrotated page, y at the baseline from the top. */
-  cells?: { x: number; y: number; text: string }[];
+  cells?: { x: number; y: number; text: string; size?: number }[];
   /** A separate line at 45 degrees across the middle of the page */
   diagonal?: string;
   /** /Rotate: the viewer turns the page clockwise by this angle */
@@ -34,7 +34,7 @@ export function textPdf(pages: TestPage[]): Uint8Array {
   const kids: number[] = [];
   for (const { lines, cells, diagonal, rotate = 0, box = A4, padding = 0 } of pages) {
     const text = lines.map((line, i) => `BT /F1 ${FONT_SIZE} Tf ${box[0] + LEFT} ${box[3] - FIRST_BASELINE - i * 14} Td (${literal(line)}) Tj ET`);
-    for (const cell of cells ?? []) text.push(`BT /F1 ${FONT_SIZE} Tf ${box[0] + cell.x} ${box[3] - cell.y} Td (${literal(cell.text)}) Tj ET`);
+    for (const cell of cells ?? []) text.push(`BT /F1 ${cell.size ?? FONT_SIZE} Tf ${box[0] + cell.x} ${box[3] - cell.y} Td (${literal(cell.text)}) Tj ET`);
     if (diagonal) text.push(`BT /F1 18 Tf 0.707 0.707 -0.707 0.707 120 300 Tm (${literal(diagonal)}) Tj ET`);
     const stream = [...(padding > 0 ? [`%${"x".repeat(padding)}`] : []), ...text].join("\n");
     const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
