@@ -20,7 +20,15 @@ const key = parsed.key;
 
 `keyFromBytes` takes the 32 bytes themselves, as a `Uint8Array`. A key object put together any other way is refused where it is used, unless it holds 32 bytes and an id of 8 hex digits: HKDF would derive keys from bytes of any length, even from none.
 
-Functions that decrypt take a key ring: `keys[0]` is the current key, the others are old keys still in use. Rotation is then: put the new key first, re-encrypt every value whose `keyIdOfText`/`keyIdOfBytes` is not the current id, drop the old key. The package has no helper for that loop; where the values live is the app's business. A [key file](#key-file) holds the ring as its lines.
+Functions that decrypt take a key ring: `keys[0]` is the current key, the others are old keys still in use. A [key file](#key-file) holds the ring as its lines.
+
+Rotation is then:
+
+1. Put the new key first.
+2. Open every value with the new key alone: `decryptText([newKey], …)`, `decryptBytes([newKey], …)`. What does not open is opened with the whole ring, encrypted with the new key, stored, and opened once more with the new key alone.
+3. Drop the old key once every value has passed. If one has not, keep it.
+
+The key id does not tell whether a value is done: two keys can share an id, and a value skipped for its id is lost with the old key. The package has no helper for that loop; where the values live is the app's business.
 
 ## Text
 
@@ -76,7 +84,7 @@ import { deriveKey } from "@speicherstadt/secrets/derive";
 const nameKey = deriveKey(key, "object-names"); // 32 bytes, e.g. for HMAC-SHA256 over object names
 ```
 
-A third argument sets the length, 16 to 64 bytes: `deriveKey(key, "cache", 16)`. The same key, purpose and length always give the same subkey. Another length gives an unrelated subkey, not the start of the longer one. A subkey changes when the master key is rotated: what was named or signed with it has to be redone. A large store, such as a bucket, therefore gets a random key of its own, kept encrypted with `encryptText`, and derives from that one: rotating the master key then re-encrypts this one value only. Rotating the master key does not replace the store's key: once the master key and the stored value are both known, so is the store's key, and the store has to be encrypted again under a new one.
+A third argument sets the length, 16 to 64 bytes: `deriveKey(key, "cache", 16)`. The same key, purpose and length always give the same subkey. The purpose may take up to 990 bytes as UTF-8, a longer one throws a `RangeError`: Node's HKDF takes 1024 bytes of `info`. Another length gives an unrelated subkey, not the start of the longer one. A subkey changes when the master key is rotated: what was named or signed with it has to be redone. A large store, such as a bucket, therefore gets a random key of its own, kept encrypted with `encryptText`, and derives from that one: rotating the master key then re-encrypts this one value only. Rotating the master key does not replace the store's key: once the master key and the stored value are both known, so is the store's key, and the store has to be encrypted again under a new one.
 
 HKDF-SHA256 (RFC 5869) with an empty salt. `info` is three parts without separators:
 
@@ -102,7 +110,7 @@ else {
 }
 ```
 
-The check value is a text value (format above) of a fixed content. A wrong key then stops the start before anything is written with it, even while the store holds no secret yet.
+The check value is a text value (format above) of a fixed content. A wrong key then stops the start before anything is written with it, even while the store holds no secret yet. It shows that a key of the ring fits, not that the first one is meant to be there: a new key put first by mistake reads like a rotation (`current: false`) as long as the old key is in the ring.
 
 ## Key file
 
@@ -114,11 +122,11 @@ const keys = await loadKeyFile("/data/secret.key"); // keys[0] is the current ke
 
 For apps that run without configuration. The file holds one key per line, as `parseKey` reads it ([Keys](#keys)), and nothing else; blanks around a key, Windows line ends and a byte order mark do not count. The first line is the current key, the lines below are old keys that still decrypt. Empty lines are skipped; a line that is not a key, a key that stands twice, and a file without any key are an error for the whole file. So is a path that names no regular file, such as a FIFO or a device: nothing is read from it. A missing file is created, with its folders, holding one random key, with mode `0600`; an existing file is never overwritten.
 
-To rotate, the operator puts a new key (`openssl rand -base64 32`) on a line above the others and restarts the app; once every value is re-encrypted, the old line is deleted.
+To rotate, the operator puts a new key (`openssl rand -base64 32`) on a line above the others and restarts the app; once every value opens with the new key alone ([Keys](#keys)), the old line is deleted.
 
-A file its group or others may write to is refused, on any file system, because whoever could write to it may have replaced the key, which closing the file would hide: the operator checks the key and closes the file (`chmod 600`). Any other right of its group or others is taken away (mode `0600`), except on a read-only file system, such as a mounted secret, where the file stays as it is. Who owns the file and who may read it there is up to the operator. Someone who already has the file open keeps writing to it after `chmod 600`, or keeps reading it after it was closed: only a file created anew is out of their reach, and after others could read it, it needs a new key too, with every value re-encrypted.
+A file its group or others may write to is refused, on a read-only file system too, because whoever could write to it may have replaced the key, which closing the file would hide: the operator checks the key and closes the file (`chmod 600`). Any other right of its group or others is taken away (mode `0600`), except on a read-only file system, such as a mounted secret, where the file stays as it is. Who owns the file and who may read it there is up to the operator. Someone who already has the file open keeps writing to it after `chmod 600`, or keeps reading it after it was closed: only a file created anew is out of their reach, and after others could read it, it needs a new key too, with every value re-encrypted.
 
-Folders the package creates get mode `0700`; a folder that is already there keeps its permissions. Keeping others from writing to the folder, through another mount of the volume too, is up to the operator: whoever can write to it can replace the key file. On Windows the folder's permissions decide.
+Folders the package creates get mode `0700`; a folder that is already there keeps its permissions. Keeping others from writing to the folder, through another mount of the volume too, is up to the operator: whoever can write to it can replace the key file. Windows has no such modes: there the file's permissions are not checked and the folder's decide.
 
 ## What it does not do
 
