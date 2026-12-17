@@ -72,9 +72,29 @@ const byBlock = blocks.map(({ columns }) =>
 
 All three helpers preserve the original lines and word boxes, page size, `truncated` and any `diagonalLines`.
 Writing directions appear in the order first encountered. Within each direction, extra space between rows and
-single lines spanning neighbouring cells separate blocks. Each block groups columns by overlapping text or
-starts within four points. Tables without a visible break, unusually wide row spacing and merged or overlapping
-cells can give ambiguous results.
+lines spanning several cells can separate blocks. Each block groups columns by overlapping text or starts
+within four points. A final line aligned with the column above can stay with it when a narrower grid follows
+after a little extra space. With uniform spacing, an address line and a heading over the next table can
+look alike. Merged cells and overlapping text can also be ambiguous.
+
+#### One table with a shared header
+
+When several blocks belong to the same table, pass their rows and a complete header to `alignTableRows`.
+Here the first row labels the page's only table.
+
+```ts
+import { alignTableRows, tableRows } from "@speicherstadt/pdf";
+
+const [header, ...data] = tableRows(page).rows;
+const aligned = header ? alignTableRows(data, header) : [];
+const amounts = aligned.map(row => row.cells.find(cell => cell.column === 4)?.line);
+```
+
+Choose one header cell per column in reading order. Its start marks the column in the writing direction.
+The grid allows up to four points of header indent, capped at half the distance between adjacent starts.
+Use rows in the same page coordinates. Fragments in one cell join in reading order with their original word
+boxes. Empty columns keep their numbers. Rows with a different rotation or an empty reference stay unchanged.
+Use the default block-local columns for unrelated tables or when the labels do not mark the column starts.
 
 ### Image size and format
 

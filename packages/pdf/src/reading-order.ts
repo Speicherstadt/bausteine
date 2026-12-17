@@ -1,9 +1,9 @@
 import type { Line, LineRotation, PageText } from "./types.ts";
 
 export interface TableCell {
-  /** Zero-based within this block. An empty column has no cell in the row. */
+  /** Zero-based within the block or reference grid. An empty column has no cell in the row. */
   column: number;
-  /** The original line, including the original word boxes in displayed page coordinates. */
+  /** The line with the original word boxes. Aligning to a header can join several fragments. */
   line: Line;
 }
 
@@ -77,6 +77,11 @@ function groupRows(cells: Position[]): Row[] {
   return rows;
 }
 
+// Allow four points of indent. Compare in hundredths of a point as reported by collectLines
+// (256.04 - 252.04 is just over 4 in binary).
+const INDENT = 400;
+const hundredths = (points: number) => Math.round(points * 100);
+
 /** A single line spanning two cells of a neighbouring row can be a heading or footer. */
 function spans(row: Row, neighbour?: Row): boolean {
   if (row.length !== 1 || !neighbour || neighbour.length < 2) return false;
@@ -84,8 +89,32 @@ function spans(row: Row, neighbour?: Row): boolean {
   return neighbour.filter((cell) => line.start < cell.end && line.end > cell.start).length >= 2;
 }
 
+/** A column of the upper grid ends over two narrower cells of the lower one.
+ * Walk the sorted rows together, including when the last row still has both columns. */
+function endsColumn(above: Row, row: Row, below: Row): boolean {
+  if (above.length < 2 || below.length < 2) return false;
+  // Empty cells can leave two different grids with the same number of visible cells.
+  let upper = 0;
+  let lower = 0;
+  for (const line of row) {
+    while (upper < above.length && above[upper]!.end <= line.start) upper++;
+    while (lower < below.length && below[lower]!.end <= line.start) lower++;
+    const previous = above[upper];
+    if (!previous || previous.start >= line.end || (above[upper + 1]?.start ?? Infinity) < line.end) continue;
+    if ((below[lower + 1]?.start ?? Infinity) >= line.end) continue;
+    // Left-, right- or centre-aligned with the previous line.
+    const left = previous.start - line.start;
+    const right = previous.end - line.end;
+    if (hundredths(Math.min(Math.abs(left), Math.abs(right), Math.abs((left + right) / 2))) <= INDENT) return true;
+  }
+  return false;
+}
+
 /** Split before assigning columns so a narrow column in the next table cannot cut through a name above it. */
 function* splitRows(rows: Row[]) {
+  // collectLines rounds each position to 0.01 pt. A gap and 1.5 times the neighbouring spacing
+  // can differ by up to 0.025 pt from rounding alone, depending on the page rotation.
+  const rounding = 0.03;
   const distances = rows.map(([first], i) => first.middle - (rows[i - 1]?.[0].middle ?? first.middle));
   const gaps = distances.map((distance, i) => {
     if (i === 0) return false;
@@ -94,10 +123,14 @@ function* splitRows(rows: Row[]) {
     // A smaller break needs evidence of tighter spacing on both sides. A lone total often sits a little lower.
     if (i === 1 || i === rows.length - 1) return false;
     const spacing = Math.max(distances[i - 1]!, distances[i + 1]!);
-    // collectLines rounds each position to 0.01 pt. A gap and 1.5 times the neighbouring spacing
-    // can differ by up to 0.025 pt from rounding alone, depending on the page rotation.
-    return distance > 1.25 * height && distance + 0.03 >= 1.5 * spacing;
+    return distance > 1.25 * height && distance + rounding >= 1.5 * spacing;
   });
+  // A small paragraph break is enough when the grid also changes. Keep the final line with
+  // its column instead of treating it as a heading. Ignore rounding noise in the two spacings.
+  for (let i = 1; i < rows.length - 1; i++) {
+    if (gaps[i] || gaps[i + 1] || distances[i + 1]! <= distances[i]! + rounding) continue;
+    if (endsColumn(rows[i - 1]!, rows[i]!, rows[i + 1]!)) gaps[i + 1] = true;
+  }
   // Only test against neighbours in the same area. A last address line may span several columns of the table below.
   const headings = rows.map((row, i) => (!gaps[i] && spans(row, rows[i - 1])) || (!gaps[i + 1] && spans(row, rows[i + 1])));
   let start = 0;
@@ -110,10 +143,6 @@ function* splitRows(rows: Row[]) {
   yield rows.slice(start);
 }
 
-// Allow a small indent even for a single narrow glyph. Two cells in one row always get different columns.
-// Compare in hundredths of a point as reported by collectLines (256.04 - 252.04 is just over 4 in binary).
-const INDENT = 400;
-
 /** The common horizontal extent groups left-, right- and centre-aligned lines. A wide heading alone cannot bridge two columns. */
 function assignColumns(cells: Position[]): void {
   const occupied = new Set<number>();
@@ -121,7 +150,7 @@ function assignColumns(cells: Position[]): void {
   let start = -Infinity;
   let end = -Infinity;
   for (const cell of cells.sort((a, b) => a.start - b.start || a.end - b.end)) {
-    if (occupied.has(cell.row) || (cell.start >= end && Math.round((cell.start - start) * 100) > INDENT)) {
+    if (occupied.has(cell.row) || (cell.start >= end && hundredths(cell.start - start) > INDENT)) {
       column++;
       start = cell.start;
       occupied.clear();
@@ -174,6 +203,40 @@ export function readingBlocks({ lines, ...details }: PageText): PageDetails & { 
 /** Cells in reading order. Use cell.column, not the array index, for a table with gaps. */
 export function tableRows({ lines, ...details }: PageText): PageDetails & { rows: TableRow[] } {
   return { ...details, rows: [...groups(lines)].flatMap(({ rotation, rows }) => asRows(rotation, rows)) };
+}
+
+/** Count the boundaries at or before the fragment, even in a sparse row in a wide table. */
+function columnAt(boundaries: number[], start: number): number {
+  let left = 0;
+  let right = boundaries.length;
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+    if (boundaries[mid]! <= start) left = mid + 1;
+    else right = mid;
+  }
+  return left;
+}
+
+/** Align selected rows to a complete reference row in the same page coordinates.
+ * The reference cells, in reading order, define the grid regardless of their block's column numbers. */
+export function alignTableRows(rows: readonly TableRow[], header: TableRow): TableRow[] {
+  const starts = header.cells.map(({ line }) => hundredths(position(line).start));
+  // Allow indented labels, but never move a boundary past the midpoint of two close starts.
+  const boundaries = starts.slice(1).map((start, i) => Math.max(start - INDENT, (starts[i]! + start) / 2));
+  return rows.map((row) => {
+    if (!starts.length || row.rotation !== header.rotation) return row;
+    const cells: TableCell[] = [];
+    for (const { line } of row.cells) {
+      const column = columnAt(boundaries, hundredths(position(line).start));
+      const last = cells.at(-1);
+      if (last?.column === column) {
+        for (const word of line.words) last.line.words.push(word);
+      } else {
+        cells.push({ column, line: { rotation: line.rotation, words: [...line.words] } });
+      }
+    }
+    return { rotation: row.rotation, cells };
+  });
 }
 
 /** Read down each column, one block at a time. */
