@@ -3,8 +3,7 @@ import { chown, mkdir, mkdtemp, readFile, rm, stat, truncate, writeFile } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadKeyFile } from "./key-file.ts";
-import { refusedAsForeign, WHERE_THE_MODE_DOES_NOT_STAY } from "./test-helpers.ts";
+import { loadKeyFile, refusedAsForeign, startsEnded, WHERE_THE_MODE_DOES_NOT_STAY } from "./test-helpers.ts";
 
 /*
  * A file system that keeps no Unix permissions: the mount gives every file one mode, and chmod reports success and
@@ -21,6 +20,7 @@ beforeEach(async () => {
   mount = join(dir, "mount");
 });
 afterEach(async () => {
+  await startsEnded();
   // Nothing happens where nothing is mounted
   spawnSync("umount", [mount]);
   await rm(dir, { recursive: true, force: true });

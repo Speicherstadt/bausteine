@@ -3,8 +3,7 @@ import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, symlink, truncate, wri
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64, poolHolds, sharedPool } from "./test-helpers.ts";
+import { KEY_BASE64, loadKeyFile, poolHolds, sharedPool, startsEnded } from "./test-helpers.ts";
 
 const posix = process.platform !== "win32";
 let dir: string;
@@ -13,6 +12,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "secrets-"));
 });
 afterEach(async () => {
+  await startsEnded();
   await rm(dir, { recursive: true, force: true });
 });
 

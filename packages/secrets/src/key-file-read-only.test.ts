@@ -3,8 +3,7 @@ import { chmod, chown, link, mkdir, mkdtemp, open, readFile, rename, rm, stat, s
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadKeyFile } from "./key-file.ts";
-import { asUser, KEY_BASE64, OTHER_USER, switchRefusal, WHERE_THE_MODE_DOES_NOT_STAY } from "./test-helpers.ts";
+import { asUser, KEY_BASE64, loadKeyFile, OTHER_USER, startsEnded, switchRefusal, WHERE_THE_MODE_DOES_NOT_STAY } from "./test-helpers.ts";
 
 /** The code every chmod fails with, as the system would report it; undefined lets chmod through to the file system */
 let chmodFailsWith: string | undefined;
@@ -46,6 +45,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "secrets-"));
 });
 afterEach(async () => {
+  await startsEnded();
   chmodFailsWith = undefined;
   chmodDoesInstead = undefined;
   chmodAsked = 0;

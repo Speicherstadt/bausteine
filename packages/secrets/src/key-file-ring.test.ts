@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { decryptBytes, encryptBytes, keyIdOfBytes } from "./bytes.ts";
 import { createCheckValue, verifyCheckValue } from "./check-value.ts";
 import { parseKey } from "./key.ts";
-import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64 } from "./test-helpers.ts";
+import { KEY_BASE64, loadKeyFile, startsEnded } from "./test-helpers.ts";
 import { decryptText, encryptText, keyIdOfText } from "./text.ts";
 
 /** The id of KEY_BASE64 */
@@ -22,6 +21,7 @@ beforeEach(async () => {
   file = join(await mkdtemp(join(tmpdir(), "secrets-")), "secret.key");
 });
 afterEach(async () => {
+  await startsEnded();
   await rm(join(file, ".."), { recursive: true, force: true });
 });
 

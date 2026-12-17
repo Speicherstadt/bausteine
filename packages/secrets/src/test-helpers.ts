@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { type Key, keyFromBytes } from "./key.ts";
+import { loadKeyFile as load } from "./key-file.ts";
 
 /** Bytes 0x00 to 0x1f, the key of the vector made with the code of Speicherstadt/steuerzentrale */
 export const KEY_BASE64 = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -106,3 +107,23 @@ export const refusedAsNotOwn = (uid: number): string =>
 /** The refusal of a key file that shows the uid the app runs as, `uid`, where the system gave no answer to whose it is; `why` is what it gave */
 export const refusedAsUnanswered = (uid: number, why: string): string =>
   `refused: <file>: the key file shows uid ${uid}, the uid of the app, which a user namespace may show for every user it does not map, and the system could not be asked whether the file is the app's own (/proc/self/fd: ${why}). Mount /proc where it is missing, or provide the key as a secret mounted read-only or from the environment`;
+
+/** The starts of a test that have not come to an end */
+const running = new Set<Promise<unknown>>();
+
+/**
+ * loadKeyFile, remembered until it ends. A test that runs out of time leaves its start behind, and a start that goes on
+ * once the folder of the test is removed creates the folder and a key file in it anew: see startsEnded.
+ */
+export const loadKeyFile: typeof load = (file) => {
+  const start = load(file);
+  running.add(start);
+  const ended = () => running.delete(start);
+  start.then(ended, ended);
+  return start;
+};
+
+/** Waits for every start of the test to end, before the test removes its folder */
+export const startsEnded = async (): Promise<void> => {
+  await Promise.allSettled([...running]);
+};

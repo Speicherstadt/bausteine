@@ -3,8 +3,7 @@ import { chmod, chown, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadKeyFile } from "./key-file.ts";
-import { asUser, KEY_BASE64, OTHER_USER, refusedAsForeign, switchRefusal } from "./test-helpers.ts";
+import { asUser, KEY_BASE64, loadKeyFile, OTHER_USER, refusedAsForeign, startsEnded, switchRefusal } from "./test-helpers.ts";
 
 /*
  * Whom the key file belongs to: its owner can open it to himself whatever its mode, and put a key of his own into it.
@@ -63,6 +62,7 @@ beforeEach(async () => {
   file = join(dir, "secret.key");
 });
 afterEach(async () => {
+  await startsEnded();
   ownersShown = [];
   chmodDoes = undefined;
   chmodAsked = 0;

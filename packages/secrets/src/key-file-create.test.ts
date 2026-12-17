@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadKeyFile } from "./key-file.ts";
+import { loadKeyFile, startsEnded } from "./test-helpers.ts";
 
 /** The mode of each file at the moment it was created, before anything was written into it */
 const createdWith: string[] = [];
@@ -32,6 +32,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "secrets-"));
 });
 afterEach(async () => {
+  await startsEnded();
   await rm(dir, { recursive: true, force: true });
 });
 

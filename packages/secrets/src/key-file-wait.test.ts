@@ -1,7 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64 } from "./test-helpers.ts";
+import { KEY_BASE64, loadKeyFile, startsEnded } from "./test-helpers.ts";
 
 /*
  * A key file that holds no key yet: creating it and writing the key into it are two steps, so a start that meets the
@@ -73,6 +72,7 @@ beforeEach(async () => {
   file = join(dir, "secret.key");
 });
 afterEach(async () => {
+  await startsEnded();
   Object.assign(followed.state, { onEmpty: undefined, slowerBy: 0, emptyLooks: 0, pauses: [] });
   await rm(dir, { recursive: true, force: true });
 });

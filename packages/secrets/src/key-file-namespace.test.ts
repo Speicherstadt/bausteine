@@ -3,8 +3,7 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64, refusedAsNotOwn, refusedAsUnanswered } from "./test-helpers.ts";
+import { KEY_BASE64, loadKeyFile, refusedAsNotOwn, refusedAsUnanswered, startsEnded } from "./test-helpers.ts";
 
 /*
  * A user namespace, as a container without root has one, shows every user it does not map as one uid (65534 unless
@@ -74,6 +73,7 @@ beforeEach(async () => {
   file = join(dir, "secret.key");
 });
 afterEach(async () => {
+  await startsEnded();
   ownerShown = undefined;
   overflowShown = undefined;
   askingFailsWith = undefined;

@@ -5,8 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64, OTHER_USER, refusedAsForeign } from "./test-helpers.ts";
+import { KEY_BASE64, loadKeyFile, OTHER_USER, refusedAsForeign, startsEnded } from "./test-helpers.ts";
 
 /*
  * The key file is replaced or changed while a start is looking at it: what the start reads, what it judges and what it
@@ -111,6 +110,7 @@ beforeEach(async () => {
   file = join(dir, "secret.key");
 });
 afterEach(async () => {
+  await startsEnded();
   Object.assign(exchange.state, { planned: undefined, looks: 0, asked: 0, closed: 0, readAtMost: undefined });
   await rm(dir, { recursive: true, force: true });
 });
