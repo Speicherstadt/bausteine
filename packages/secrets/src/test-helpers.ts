@@ -95,16 +95,14 @@ const ELSEWHERE = "keep the key file elsewhere, or provide the key as a secret m
 export const WHERE_THE_MODE_DOES_NOT_STAY = `Where the mode of a file does not stay as set (a file system without Unix permissions, a Kubernetes volume with fsGroup), ${ELSEWHERE}`;
 export const WHERE_THE_OWNER_DOES_NOT_CHANGE = `Where the owner of a file cannot be changed (a file system that sets the owner itself, a user the container does not know), ${ELSEWHERE}`;
 
-/** The refusal of a key file of another user, described as `who`, for an app that runs as `app`; "<file>" stands for the path */
-const refusedAsOf = (who: string, app: number): string =>
-  `refused: <file>: the key file belongs to another user (${who}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${app}; where a container maps users, to the user who is ${app} inside it) and start again. ${app === 0 ? "" : "A file of root is read as well, but only from a read-only mount. "}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`;
+/** The refusal of a key file of the user `owner`, for an app that runs as `app`; "<file>" stands for the path */
+export const refusedAsForeign = (owner: number, app: number): string =>
+  `refused: <file>: the key file belongs to another user (uid ${owner}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${app}; where a container maps users, to the user who is ${app} inside it) and start again. ${app === 0 ? "" : "A file of root is read as well, but only from a read-only mount. "}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`;
 
-/** The refusal of a key file of the user `owner`, for an app that runs as `app` */
-export const refusedAsForeign = (owner: number, app: number): string => refusedAsOf(`uid ${owner}`, app);
+/** The refusal of a key file that shows the uid the app runs as, `uid`, while the system does not take the app for its owner */
+export const refusedAsNotOwn = (uid: number): string =>
+  `refused: <file>: the key file belongs to another user, who can replace the key in it: it shows uid ${uid}, the uid of the app, which a user namespace shows for every user it does not map, and the system does not take the app for its owner (/proc/self/fd: EPERM). Make sure it still holds your key, then give the file to the user the app runs as on the host, or map the owner of the file into the namespace and run the app as that user, and start again. Otherwise ${ELSEWHERE}`;
 
-/** The refusal of a key file that shows the uid the app runs as, `uid`, which the system does not take for the app's: `why` is its answer */
-export const refusedAsUnmapped = (uid: number, why: string): string =>
-  refusedAsOf(
-    `shown as uid ${uid}, as is every user that a user namespace does not map; asked through /proc/self/fd, the system does not take the app for its owner: ${why}`,
-    uid,
-  );
+/** The refusal of a key file that shows the uid the app runs as, `uid`, where the system gave no answer to whose it is; `why` is what it gave */
+export const refusedAsUnanswered = (uid: number, why: string): string =>
+  `refused: <file>: the key file shows uid ${uid}, the uid of the app, which a user namespace may show for every user it does not map, and the system could not be asked whether the file is the app's own (/proc/self/fd: ${why}). Mount /proc where it is missing, or provide the key as a secret mounted read-only or from the environment`;

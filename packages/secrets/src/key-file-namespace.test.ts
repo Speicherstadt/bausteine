@@ -1,26 +1,27 @@
-import { spawnSync } from "node:child_process";
 import { constants, readdirSync, readlinkSync } from "node:fs";
-import { chmod, chown, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64, OTHER_USER, refusedAsUnmapped } from "./test-helpers.ts";
+import { KEY_BASE64, refusedAsNotOwn, refusedAsUnanswered } from "./test-helpers.ts";
 
 /*
  * A user namespace, as a container without root has one, shows every user it does not map as one uid (65534 unless
  * the host says otherwise). An app that appears as that uid itself sees the file of any such user as its own, while
- * the system keeps the two apart: the other user writes the file, the app does not. The first tests tell the package
- * what a namespace would show and let the system judge the file for real, so they run without root; the ones below
- * them start the app in user namespaces and need root.
+ * the system keeps the two apart: the other user writes the file, the app does not. So the package asks the system
+ * about every file that shows the uid of the app. The tests here tell the package what a namespace would show and what
+ * the system answers, so they run without root; key-file-namespace-root.test.ts starts the app in user namespaces.
  */
 
 /** The owner every open file reports, in place of its own; undefined leaves it as it is */
 let ownerShown: number | undefined;
-/** What /proc/sys/kernel/overflowuid holds, in place of what it does; "missing" for a system without /proc */
-let overflowShown: string | undefined;
+/** What /proc/sys/kernel/overflowuid holds, in place of what it does, or the code reading it fails with (ENOENT: no /proc/sys) */
+let overflowShown: string | { fails: string } | undefined;
 /** The code the question to the system fails with, in place of asking; undefined asks */
 let askingFailsWith: string | undefined;
+/** The file the question to the system leads to, in place of the open file, as where /proc is not what the system puts there */
+let askingLeadsTo: string | undefined;
 /** What the system was asked about open files: the path and the flags of each open through /proc/self/fd */
 let asked: { path: string; flags: number }[] = [];
 /** The number of the file that was opened last, as /proc/self/fd names it */
@@ -32,8 +33,8 @@ vi.mock("node:fs", async (importOriginal) => {
     ...real,
     readFileSync: ((...args: Parameters<typeof real.readFileSync>) => {
       if (args[0] !== "/proc/sys/kernel/overflowuid" || overflowShown === undefined) return real.readFileSync(...args);
-      if (overflowShown === "missing") throw Object.assign(new Error("ENOENT: no such file or directory, open"), { code: "ENOENT" });
-      return overflowShown;
+      if (typeof overflowShown === "string") return overflowShown;
+      throw Object.assign(new Error(`${overflowShown.fails}: open`), { code: overflowShown.fails });
     }) as typeof real.readFileSync,
   };
 });
@@ -46,8 +47,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       const [path, flags] = args;
       if (String(path).startsWith("/proc/self/fd/")) {
         asked.push({ path: String(path), flags: Number(flags) });
-        if (askingFailsWith) throw Object.assign(new Error(`${askingFailsWith}: open`), { code: askingFailsWith });
-        return real.open(...args);
+        if (askingFailsWith) throw Object.assign(new Error(`${askingFailsWith}: open '${String(path)}'`), { code: askingFailsWith });
+        return real.open(askingLeadsTo ?? path, flags);
       }
       const handle = await real.open(...args);
       lastOpened = handle.fd;
@@ -63,8 +64,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 const linux = process.platform === "linux";
 const asRoot = linux && process.getuid?.() === 0;
-/** A user who is neither root nor OTHER_USER; needs no entry in the list of users */
-const THIRD_USER = 65533;
 /** The key another user puts in the place of the app's; its id is 456a0498 */
 const OTHER_KEY_BASE64 = Buffer.alloc(32, 0xfb).toString("base64");
 let dir: string;
@@ -78,20 +77,32 @@ afterEach(async () => {
   ownerShown = undefined;
   overflowShown = undefined;
   askingFailsWith = undefined;
+  askingLeadsTo = undefined;
   asked = [];
   lastOpened = undefined;
   vi.restoreAllMocks();
-  // Nothing happens where nothing is mounted
-  spawnSync("umount", [join(dir, "mount")]);
   await rm(dir, { recursive: true, force: true });
 });
 
-/** One start of the app: the ids of its keys, or why the start was refused */
-const start = (): Promise<string> =>
+/** One start of the app: the ids of its keys, or why the start was refused, with the code and the cause of the error */
+const started = (): Promise<{ result: string; code?: string; cause?: unknown }> =>
   loadKeyFile(file).then(
-    (keys) => keys.map((key) => key.id).join(),
-    (error: Error) => `refused: ${error.message.replace(file, "<file>")}`,
+    (keys) => ({ result: keys.map((key) => key.id).join() }),
+    (error: NodeJS.ErrnoException) => ({ result: `refused: ${error.message.replace(file, "<file>")}`, code: error.code, cause: error.cause }),
   );
+const start = async (): Promise<string> => (await started()).result;
+
+/** The app runs as `app`, and every file shows `owner` as its owner */
+const shown = (owner: number, app: number) => {
+  ownerShown = owner;
+  vi.spyOn(process, "geteuid").mockReturnValue(app);
+};
+
+/** A key file with the key of another user that shows the uid of the app, `uid`, as the file of an unmapped user does */
+const foreignFileShownAs = async (uid: number) => {
+  await writeFile(file, `${OTHER_KEY_BASE64}\n`, { mode: 0o600 });
+  shown(uid, uid);
+};
 
 /** How many files below the folder of the test this process has open, as the system counts them */
 const openFiles = (): number =>
@@ -104,29 +115,58 @@ const openFiles = (): number =>
     }
   }).length;
 
-/** The app runs as `app`, and every file shows `owner` as its owner */
-const shown = (owner: number, app: number) => {
-  ownerShown = owner;
-  vi.spyOn(process, "geteuid").mockReturnValue(app);
-};
-
-describe.runIf(linux)("Key file that shows the uid of the app, as a user namespace shows every user it does not map", () => {
+describe.runIf(linux)("Key file that shows the uid of the app: the system is asked whether it is the app's own", () => {
   // A file of root that everyone may read stands for the file of the other user: the system does not take a process
   // without root for its owner. Root itself may do with every file what its owner may, so this shows nothing as root.
   it.skipIf(asRoot)("Angriff: a key file that shows the uid of the app but is another user's is refused, before anything of it is used", async () => {
     await symlink("/etc/passwd", file);
     shown(65534, 65534);
     // Taken for the app's own, the file would be read and refused for its first line, which is no key
-    expect(await start()).toBe(refusedAsUnmapped(65534, "EPERM"));
+    expect(await start()).toBe(refusedAsNotOwn(65534));
     // The system is asked about the file that was opened, not about the path, and for nothing but the right of an owner
     expect(asked).toEqual([{ path: `/proc/self/fd/${lastOpened}`, flags: constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOATIME }]);
   });
 
-  it("a key file of an app that does run as uid 65534 is its own: the system is asked at both looks and takes the app for the owner", async () => {
+  // Which uid unmapped users show is the host's choice, and /proc may say nothing about it or something else: the
+  // question does not wait for it
+  it.for([
+    { uid: 65534, overflow: "65534\n", where: "a host that shows unmapped users as uid 65534" },
+    { uid: 12345, overflow: { fails: "ENOENT" }, where: "a host that shows them as another uid, in a container without /proc/sys" },
+    { uid: 12345, overflow: "12345\n", where: "a host that shows them as another uid" },
+    { uid: 65534, overflow: "", where: "a container that masks /proc/sys/kernel/overflowuid with an empty file" },
+    { uid: 65534, overflow: "abc\n", where: "a container whose /proc/sys/kernel/overflowuid holds no number" },
+    { uid: 65534, overflow: "12345\n", where: "a container whose /proc/sys/kernel/overflowuid names another uid than the host uses" },
+    { uid: 1000, overflow: "65534\n", where: "a host whose answer does not fit what /proc says about unmapped users" },
+  ])(
+    "Angriff: on $where, a key file that shows uid $uid like the app, and that the system does not take for the app's, is refused",
+    async ({ uid, overflow }) => {
+      await foreignFileShownAs(uid);
+      overflowShown = overflow;
+      askingFailsWith = "EPERM";
+      expect({ result: await start(), asked: asked.length }).toEqual({ result: refusedAsNotOwn(uid), asked: 1 });
+    },
+  );
+
+  it.for([65534, 1000])(
+    "a key file of an app that runs as uid %i is its own: the system is asked at both looks and takes the app for the owner",
+    async (uid) => {
+      await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+      shown(uid, uid);
+      expect(await start()).toBe("630dcd29");
+      expect(asked.map(({ path }) => path)).toEqual([`/proc/self/fd/${lastOpened}`, `/proc/self/fd/${lastOpened}`]);
+    },
+  );
+
+  // Who appears as root is mapped, and so is the owner of a file that shows uid 0: the two are one user. A file of
+  // root is not the app's own in the first place.
+  it.for([
+    { case: "the file is root's", owner: 0, app: 65534 },
+    { case: "the app runs as root", owner: 0, app: 0 },
+  ])("where $case, the system is not asked", async ({ owner, app }) => {
     await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
-    shown(65534, 65534);
-    expect(await start()).toBe("630dcd29");
-    expect(asked.map(({ path }) => path)).toEqual([`/proc/self/fd/${lastOpened}`, `/proc/self/fd/${lastOpened}`]);
+    shown(owner, app);
+    askingFailsWith = "EPERM";
+    expect({ result: await start(), asked }).toEqual({ result: "630dcd29", asked: [] });
   });
 
   it("the file the system is asked through is closed again, whether the start runs or the key file is refused for what it holds", async () => {
@@ -156,104 +196,74 @@ describe.runIf(linux)("Key file that shows the uid of the app, as a user namespa
       Object.defineProperty(process, "platform", platform);
     }
   });
-
-  it.for([
-    { case: "the app runs as another uid than the files of unmapped users show", owner: 1000, app: 1000 },
-    { case: "the file is root's", owner: 0, app: 65534 },
-    { case: "the app runs as root", owner: 0, app: 0 },
-  ])("where $case, there is nothing to tell apart and the system is not asked", async ({ owner, app }) => {
-    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
-    shown(owner, app);
-    expect({ result: await start(), asked }).toEqual({ result: "630dcd29", asked: [] });
-  });
-
-  it("Angriff: where the system cannot be asked (no /proc), a key file that shows the uid of unmapped users is refused, not taken on trust", async () => {
-    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
-    shown(65534, 65534);
-    overflowShown = "missing";
-    askingFailsWith = "ENOENT";
-    expect(await start()).toBe(refusedAsUnmapped(65534, "ENOENT"));
-  });
-
-  // /proc/sys/kernel/overflowuid: the host may have chosen another uid for the users a namespace does not map
-  it("the uid of unmapped users is the one the host has set: only an app that runs as that one has the system asked", async () => {
-    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
-    overflowShown = "4000\n";
-    shown(65534, 65534);
-    expect({ result: await start(), asked: asked.length }).toEqual({ result: "630dcd29", asked: 0 });
-    shown(4000, 4000);
-    askingFailsWith = "EPERM";
-    expect({ result: await start(), asked: asked.length }).toEqual({ result: refusedAsUnmapped(4000, "EPERM"), asked: 1 });
-  });
 });
 
-// The real thing: the app as a process of its own in a user namespace, and a file that does belong to another user.
-// The file is read through a read-only mount: where it could be written, the start fails anyway, at the chmod (EPERM).
-// Each test starts several processes and mounts a file system, which takes its time on a machine under load
-describe.runIf(asRoot)("Key file in a user namespace", { timeout: 60_000 }, () => {
-  /** The user namespaces an app appears as uid 65534 in: `unshare` with these arguments */
-  const NAMESPACES = [
-    { namespace: "that maps no user at all", mapping: [] },
-    { namespace: "that maps the user nobody alone", mapping: ["--map-user=65534", "--map-group=65534"] },
-  ];
-  const asOther = ["setpriv", `--reuid=${OTHER_USER}`, `--regid=${OTHER_USER}`, "--clear-groups"];
-  /** One start of the app as OTHER_USER in a process of its own, inside a new user namespace: who it appears as and what came of the start */
-  const startIn = (mapping: string[], path: string): { euid?: number; result?: string; failed?: string } => {
-    const script =
-      "import(process.env.KEY_FILE_MODULE).then(({ loadKeyFile }) => loadKeyFile(process.env.KEY_FILE))" +
-      ".then((keys) => keys.map((key) => key.id).join(), (error) => 'refused: ' + error.message.replace(process.env.KEY_FILE, '<file>'))" +
-      ".then((result) => console.log(JSON.stringify({ euid: process.geteuid(), result })))";
-    const env = { PATH: process.env.PATH ?? "", KEY_FILE_MODULE: join(import.meta.dirname, "key-file.ts"), KEY_FILE: path };
-    const done = spawnSync(asOther[0] as string, [...asOther.slice(1), "unshare", "--user", ...mapping, process.execPath, "-e", script], {
-      encoding: "utf8",
-      env,
-    });
-    try {
-      return JSON.parse(done.stdout.trim().split("\n").at(-1) ?? "");
-    } catch {
-      return { failed: `${done.stdout}${done.stderr}`.trim() };
-    }
-  };
-  /** Why the app cannot be started in such a namespace here, or undefined if it can */
-  const namespaceRefusal = (mapping: string[]): string | undefined => {
-    const args = [...asOther.slice(1), "unshare", "--user", ...mapping, process.execPath];
-    if (spawnSync(asOther[0] as string, [...args, "-e", "0"]).status !== 0)
-      return "cannot run this runtime as another user in a user namespace here (setpriv, unshare)";
-    const loaded = spawnSync(asOther[0] as string, [...args, "-e", "import(process.env.KEY_FILE_MODULE).catch(() => process.exit(1))"], {
-      env: { PATH: process.env.PATH ?? "", KEY_FILE_MODULE: join(import.meta.dirname, "key-file.ts") },
-    });
-    return loaded.status === 0 ? undefined : "the other user cannot load the package from here";
-  };
-  /** A key file of `owner` that everyone may read, behind a read-only mount; undefined where nothing can be mounted */
-  const mounted = async (owner: number, key: string): Promise<string | undefined> => {
-    await chmod(dir, 0o755);
-    const mount = join(dir, "mount");
-    await mkdir(mount);
-    if (spawnSync("mount", ["-t", "tmpfs", "-o", "mode=755", "tmpfs", mount]).status !== 0) return undefined;
-    await writeFile(join(mount, "secret.key"), `${key}\n`);
-    await chmod(join(mount, "secret.key"), 0o644);
-    await chown(join(mount, "secret.key"), owner, owner);
-    expect(spawnSync("mount", ["-o", "remount,ro", mount], { encoding: "utf8" })).toMatchObject({ status: 0, stderr: "" });
-    return join(mount, "secret.key");
-  };
+// No /proc (ENOENT), no file left to open (EMFILE, ENFILE), no memory (ENOMEM), a rule of the system that keeps the
+// app from /proc (EACCES): none of them says whose the file is
+const NO_ANSWER = ["ENOENT", "EMFILE", "ENFILE", "ENOMEM", "EACCES"];
 
-  it.for(NAMESPACES)(
-    "Angriff: in a user namespace $namespace, the key file of another user shows the uid of the app, and the app does not take that user's key",
-    async ({ mapping }, { skip }) => {
-      const refusal = namespaceRefusal(mapping);
-      skip(refusal !== undefined, refusal);
-      const path = await mounted(THIRD_USER, OTHER_KEY_BASE64);
-      skip(path === undefined, "cannot mount a tmpfs here");
-      // Without the refusal the start runs with the key the other user knows (456a0498), who can replace it at any time
-      expect(startIn(mapping, path as string)).toEqual({ euid: 65534, result: refusedAsUnmapped(65534, "EPERM") });
+describe.runIf(linux)("Key file that shows the uid of the app, where the system gives no answer", () => {
+  it.for(NO_ANSWER)(
+    "Angriff: without an answer (%s), a key file that shows uid 65534 like the app is refused, not taken on trust, and the refusal says why",
+    async (code) => {
+      await foreignFileShownAs(65534);
+      askingFailsWith = code;
+      const { result, code: kept, cause } = await started();
+      // Not as the file of another user, which nobody has said it is; the error of the system stays with the refusal
+      expect({ result, code: kept, cause: (cause as NodeJS.ErrnoException | undefined)?.code }).toEqual({
+        result: refusedAsUnanswered(65534, code),
+        code,
+        cause: code,
+      });
     },
   );
 
-  it.for(NAMESPACES)("in a user namespace $namespace, an app that appears as uid 65534 reads the key file that is its own", async ({ mapping }, { skip }) => {
-    const refusal = namespaceRefusal(mapping);
-    skip(refusal !== undefined, refusal);
-    const path = await mounted(OTHER_USER, KEY_BASE64);
-    skip(path === undefined, "cannot mount a tmpfs here");
-    expect(startIn(mapping, path as string)).toEqual({ euid: 65534, result: "630dcd29" });
+  it("Angriff: without an answer, a key file that shows the uid the host has set for unmapped users like the app is refused", async () => {
+    await foreignFileShownAs(4000);
+    overflowShown = "4000\n";
+    askingFailsWith = "ENOENT";
+    expect(await start()).toBe(refusedAsUnanswered(4000, "ENOENT"));
+  });
+
+  // What the host has set is not known then, so any uid may be the one of unmapped users
+  it.for([
+    { overflow: "", what: "is empty, as when it is masked" },
+    { overflow: "abc\n", what: "holds no number" },
+    { overflow: "65534 4000\n", what: "holds more than a number" },
+    { overflow: { fails: "EACCES" }, what: "cannot be read" },
+  ])(
+    "Angriff: without an answer and where /proc/sys/kernel/overflowuid $what, a key file that shows the uid of the app is refused whatever the uid",
+    async ({ overflow }) => {
+      await foreignFileShownAs(1000);
+      overflowShown = overflow;
+      askingFailsWith = "ENOENT";
+      expect(await start()).toBe(refusedAsUnanswered(1000, "ENOENT"));
+    },
+  );
+
+  it.for(
+    NO_ANSWER.flatMap((code) => [
+      { code, overflow: "65534\n", where: "a host that shows unmapped users as uid 65534" },
+      { code, overflow: { fails: "ENOENT" }, where: "a system without /proc/sys" },
+    ]),
+  )("without an answer ($code) on $where, an app with a uid of its own reads its key file: no unmapped user shows that uid", async ({ code, overflow }) => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    shown(1000, 1000);
+    overflowShown = overflow;
+    askingFailsWith = code;
+    expect({ result: await start(), asked: asked.length }).toEqual({ result: "630dcd29", asked: 2 });
+  });
+
+  // A /proc that is a folder of files, not what the system puts there: the open succeeds and says nothing
+  it("Angriff: where /proc/self/fd leads to another file than the open one, that file being the app's own is no answer", async () => {
+    const own = join(dir, "own");
+    await writeFile(own, "x\n");
+    await foreignFileShownAs(65534);
+    askingLeadsTo = own;
+    const { result, code } = await started();
+    expect({ result, code, open: openFiles() }).toEqual({ result: refusedAsUnanswered(65534, "it leads to another file"), code: undefined, open: 0 });
+    // As with every other question without an answer, the uid decides
+    shown(1000, 1000);
+    expect(await start()).toBe("456a0498");
   });
 });
