@@ -143,7 +143,8 @@ function newColumns(widest: Grid, above: Row, below: Row): boolean {
   let previous = -1;
   for (const cell of below) {
     const column = widest.column(cell);
-    if (column === previous) return true;
+    // A value in the gap after the label can fill a previously empty column.
+    if (column === previous && cell.start < widest.cells[column]!.end) return true;
     previous = column;
   }
   return false;

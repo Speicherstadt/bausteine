@@ -80,8 +80,9 @@ At uniform spacing or with smaller type below, two rows on each side must confir
 The reader compares left edges, right edges and centres. When the table header and the widest
 row above have the same number of cells, their alignment distinguishes the two grids.
 A letterhead can have more cells, for example when the page label and number are separate.
-In that case two adjacent cells below must fall in one earlier column. This keeps gaps in a
-statement from shifting the credit and balance columns when the date appears only once per day.
+In that case two adjacent cells below must fall in one earlier column and both start before
+its text ends. A value in the gap to the right can fill a previously empty column. This keeps
+the balance in place on a statement where the date appears only once per day.
 
 One column can continue after the others end. Above a table in smaller type, it can also change
 alignment, as with a centred postcode below a left-aligned street. If that postcode lines up with a
