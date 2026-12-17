@@ -15,8 +15,8 @@ import { KEY_BASE64, OTHER_USER, refusedAsForeign } from "./test-helpers.ts";
  * same on every run.
  */
 
-/** "first step": after the package's first call for the file; "first look": after it first read its content or its permissions; "before read": when it is about to read the content; "empty read": once it has read a file that holds nothing; "before create": when it is about to write a new key file */
-type Moment = "first step" | "first look" | "before read" | "empty read" | "before chmod" | "before create";
+/** "first step": after the package's first call for the file; "first look": after it first read its content or its permissions; "before read": when it is about to read the content; "empty read": once it has read a file that holds nothing; "before close": when it is about to close the file it opened; "before create": when it is about to write a new key file */
+type Moment = "first step" | "first look" | "before read" | "empty read" | "before chmod" | "before close" | "before create";
 type Call<A extends unknown[], R> = (...args: A) => Promise<R>;
 
 // Hoisted with the mock below, which is set up before anything else in this file runs
@@ -83,7 +83,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       handle.read = followedRead(handle.read.bind(handle));
       handle.stat = followed(handle.stat.bind(handle), "first look") as typeof handle.stat;
       handle.chmod = preceded(handle.chmod.bind(handle), "before chmod");
-      handle.close = counted(handle.close.bind(handle));
+      handle.close = counted(preceded(handle.close.bind(handle), "before close"));
       state.opened += 1;
       await reached("first step");
       return handle;
@@ -236,6 +236,27 @@ describe.skipIf(!posix)("Key file whose permissions change during a start", () =
     const { changed, sameFile, result } = await startWithChange("666", undefined, () => put(file, `${KEY_BASE64}\n`, "600"));
     expect({ changed, sameFile }).toEqual({ changed: true, sameFile: false });
     expect({ result: refusalOf(result), read: await modeOf(read) }).toEqual({ result: REFUSED_AS_WRITABLE, read: "666" });
+  });
+
+  // An empty file gets a moment and another look. The look that saw it open to others must not be the one that grants it.
+  it("Angriff: a key file that is still empty and that others may write to by the time it is read is refused at once: closed for them again and with a key in it, it does not get another look", async () => {
+    await put(file, "", "600");
+    let closedAgain = false;
+    const closeAgain = async () => {
+      await writeFile(file, `${OTHER_KEY_BASE64}\n`);
+      await chmod(file, 0o600);
+      closedAgain = true;
+    };
+    exchange.state.planned = {
+      moment: "before read",
+      run: async () => {
+        await chmod(file, 0o666);
+        // Once the start is done with this look, before it could take another
+        exchange.state.planned = { moment: "before close", run: closeAgain };
+      },
+    };
+    const result = await start();
+    expect({ closedAgain, result: refusalOf(result), mode: await modeOf(file) }).toEqual({ closedAgain: true, result: REFUSED_AS_WRITABLE, mode: "600" });
   });
 
   it("Angriff: a key file its group or others may write to is refused before anything is read from it: closing it by the time it would be read changes nothing", async () => {
