@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
-import { asUser, KEY_BASE64, OTHER_USER, switchRefusal } from "./test-helpers.ts";
+import { asUser, KEY_BASE64, OTHER_USER, switchRefusal, WHERE_THE_MODE_DOES_NOT_STAY } from "./test-helpers.ts";
 
 /** The code every chmod fails with, as the system would report it; undefined lets chmod through to the file system */
 let chmodFailsWith: string | undefined;
@@ -67,9 +67,6 @@ const start = (file: string): Promise<string> =>
     (error: Error) => `refused: ${error.message.replace(file, "<file>")}`,
   );
 
-/** How both refusals over permissions end: where chmod is no way out, the key comes from somewhere else */
-const WHERE_THE_MODE_DOES_NOT_STAY =
-  "Where the mode of a file does not stay as set (a file system without Unix permissions, a Kubernetes volume with fsGroup), keep the key file elsewhere, or provide the key as a secret mounted read-only or from the environment";
 const REFUSED_AS_WRITABLE = `refused: <file>: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again. ${WHERE_THE_MODE_DOES_NOT_STAY}`;
 /** The refusal of a key file that chmod left with this mode (octal) */
 const refusedAsLeftOpen = (mode: string) =>
@@ -99,10 +96,11 @@ describe("Key file that cannot be closed", () => {
     },
   );
 
-  it.skipIf(!posix).each(["EPERM", "EACCES"])(
+  // ENOTSUP and EINVAL are what a file system answers that has no such permissions and says so
+  it.skipIf(!posix).each(["EPERM", "EACCES", "ENOTSUP", "EINVAL"])(
     "Angriff: other users keep reading a key file that could be closed but is not (%s), so the start fails",
     async (code) => {
-      // On a file system that can be written, somebody can close the file. Going on would hide that the key is open.
+      // Only a read-only file system excuses an open key file. Going on would hide that the key is open.
       const file = join(dir, "secret.key");
       await openKeyFile(file);
       chmodFailsWith = code;

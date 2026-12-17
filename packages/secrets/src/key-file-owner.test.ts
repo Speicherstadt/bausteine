@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
-import { asUser, KEY_BASE64, OTHER_USER, switchRefusal } from "./test-helpers.ts";
+import { asUser, KEY_BASE64, OTHER_USER, refusedAsForeign, switchRefusal } from "./test-helpers.ts";
 
 /*
  * Whom the key file belongs to: its owner can open it to himself whatever its mode, and put a key of his own into it.
@@ -80,9 +80,6 @@ const start = (path = file): Promise<string> =>
     (error: Error) => `refused: ${error.message.replace(path, "<file>")}`,
   );
 
-/** The refusal of a key file of the user `owner`, for an app that runs as `app` */
-const refusedAsForeign = (owner: number, app: number) =>
-  `refused: <file>: the key file belongs to another user (uid ${owner}), who can replace the key in it. Make sure it still holds your key, then run ${app === 0 ? "chown root" : `chown ${app} (the user of the app) or chown root`} on the file and start again`;
 /** The key the owner of the file puts in the place of the app's; its id is 456a0498 */
 const OTHER_KEY_BASE64 = Buffer.alloc(32, 0xfb).toString("base64");
 
@@ -150,6 +147,10 @@ describe.skipIf(!posix)("Key file of root, and an app that runs as root", () => 
   const REFUSED_AS_WRITABLE = "refused: <file>: the key file can be written by its group or by others";
   const refusedAsLeftOpen = (mode: string) => `refused: <file>: chmod 600 left the key file open to its group or to others (mode 0${mode}).`;
 
+  /** How the failure to close a file of root ends, for an app that runs as `app` */
+  const ROOTS_AND_OPEN = (app: number) =>
+    `The key file belongs to root and is open to its group or to others, which only its owner can change: give the file to the user of the app (chown ${app}), or mount it read-only`;
+
   /** A key file with this mode (octal), shown to the package as the file of `owner`, for an app that runs as `app` */
   const given = async (mode: string, owner: number, app: number) => {
     await writeFile(file, `${KEY_BASE64}\n`);
@@ -200,8 +201,16 @@ describe.skipIf(!posix)("Key file of root, and an app that runs as root", () => 
   it("Angriff: a key file of root that others may read is not left open without a word by an app that runs as another user: chmod is tried, and its failure stops the start", async () => {
     await given("644", ROOT, APP);
     chmodDoes = { code: "EPERM" };
-    expect(await start()).toBe("refused: <file>: EPERM: fchmod");
+    // The system's error alone names neither the file nor a way out
+    expect(await start()).toBe(`refused: <file>: EPERM: fchmod. ${ROOTS_AND_OPEN(APP)}`);
     expect({ mode: await modeOf(file), chmodAsked }).toEqual({ mode: "644", chmodAsked: 1 });
+  });
+
+  // Not everything chmod refuses with EPERM is the file of another user: a file marked as unchangeable (chattr +i) is its owner's
+  it("a key file of the app's own user whose chmod fails with EPERM gets the system's error, without the advice to give the file to the app", async () => {
+    await given("644", APP, APP);
+    chmodDoes = { code: "EPERM" };
+    expect(await start()).toBe("refused: <file>: EPERM: fchmod");
   });
 
   it("Angriff: an app that runs as root refuses a key file that belongs to another user by the time it is read", async () => {
@@ -265,6 +274,48 @@ describe.runIf(asRoot)("Key file of another user, with chown", () => {
     expect(await asUser(OTHER_USER, () => start(created))).toBe(first);
     // The file belongs to whom the process acts as (the effective user), not to whom it was started as
     expect((await stat(created)).uid).toBe(OTHER_USER);
+  });
+
+  // What the refusal advises has to lead to a start that runs
+  it.for([
+    { mode: "644", group: "root's" },
+    { mode: "640", group: "the app's" },
+    { mode: "600", group: "root's" },
+  ])(
+    "an app that follows the advice of the refusal and gets the key file (mode $mode, group $group) for its own user starts",
+    async ({ mode, group }, { skip }) => {
+      const refusal = switchRefusal(OTHER_USER);
+      skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
+      await chmod(dir, 0o755);
+      skip(!(await reachable(OTHER_USER, dir)), "the other user cannot reach the temporary folder");
+      const gid = group === "the app's" ? OTHER_USER : 0;
+      await writeFile(file, `${KEY_BASE64}\n`);
+      await chmod(file, Number.parseInt(mode, 8));
+      await chown(file, THIRD_USER, gid);
+      // Mode 600 keeps the app from opening the file of another user at all: that is the system's refusal, not the package's
+      const first = await asUser(OTHER_USER, () => start());
+      expect(first).toBe(mode === "600" ? `refused: EACCES: permission denied, open '<file>'` : refusedAsForeign(THIRD_USER, OTHER_USER));
+      await chown(file, OTHER_USER, gid);
+      expect(await asUser(OTHER_USER, () => start())).toBe("630dcd29");
+      expect(await modeOf(file)).toBe("600");
+    },
+  );
+
+  // The other owner the package takes, root, is no way out here: on a file system that can be written, the app cannot
+  // close a file of root that it reads through its group or as one of the others, and cannot open one that is closed
+  it("an app that reads a key file of root through the rights of others, where the file can be written, is told why the file cannot be closed and what to do", async ({
+    skip,
+  }) => {
+    const refusal = switchRefusal(OTHER_USER);
+    skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
+    await chmod(dir, 0o755);
+    skip(!(await reachable(OTHER_USER, dir)), "the other user cannot reach the temporary folder");
+    await writeFile(file, `${KEY_BASE64}\n`);
+    await chmod(file, 0o644);
+    expect(await asUser(OTHER_USER, () => start())).toBe(
+      `refused: <file>: EPERM: operation not permitted, fchmod. The key file belongs to root and is open to its group or to others, which only its owner can change: give the file to the user of the app (chown ${OTHER_USER}), or mount it read-only`,
+    );
+    expect(await modeOf(file)).toBe("644");
   });
 
   it.for([

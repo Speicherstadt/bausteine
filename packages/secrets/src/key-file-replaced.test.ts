@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64, OTHER_USER } from "./test-helpers.ts";
+import { KEY_BASE64, OTHER_USER, refusedAsForeign } from "./test-helpers.ts";
 
 /*
  * The key file is replaced or changed while a start is looking at it: what the start reads, what it judges and what it
@@ -251,9 +251,7 @@ describe.skipIf(!posix)("Key file whose permissions change during a start", () =
       await put(file, `${KEY_BASE64}\n`, "600");
       const { changed, sameFile, result, mode } = await startWithChange("600", undefined, () => chown(file, OTHER_USER, OTHER_USER));
       expect({ changed, sameFile, mode }).toEqual({ changed: true, sameFile: true, mode: "600" });
-      expect(result).toBe(
-        `refused: <file>: the key file belongs to another user (uid ${OTHER_USER}), who can replace the key in it. Make sure it still holds your key, then run chown root on the file and start again`,
-      );
+      expect(result).toBe(refusedAsForeign(OTHER_USER, 0));
       expect((await stat(file)).uid).toBe(OTHER_USER);
     },
   );

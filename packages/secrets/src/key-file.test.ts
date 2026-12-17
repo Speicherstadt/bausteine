@@ -190,7 +190,8 @@ describe("Key file", () => {
   it.skipIf(!posix || process.getuid?.() === 0)("Angriff: an unreadable key file is not replaced by a new key", async () => {
     const file = join(dir, "secret.key");
     await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o000 });
-    await expect(loadKeyFile(file)).rejects.toThrow();
+    // The system's error with the path: not a file that was missing, and so not one that went missing either
+    await expect(loadKeyFile(file)).rejects.toMatchObject({ code: "EACCES", message: expect.stringContaining(file) });
     await chmod(file, 0o600);
     expect((await readFile(file, "utf8")).trim()).toBe(KEY_BASE64);
   });
@@ -200,9 +201,25 @@ describe("Key file", () => {
     const file = join(dir, "secret.key");
     await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
     await chmod(file, 0o200);
-    await expect(loadKeyFile(file)).rejects.toThrow();
+    await expect(loadKeyFile(file)).rejects.toMatchObject({ code: "EACCES", message: expect.stringContaining(file) });
     await chmod(file, 0o600);
     expect((await readFile(file, "utf8")).trim()).toBe(KEY_BASE64);
+  });
+
+  it.skipIf(!posix)("a link that leads back to itself in the place of the key file is the system's error (ELOOP), with the path", async () => {
+    const file = join(dir, "secret.key");
+    await symlink("secret.key", file);
+    await expect(loadKeyFile(file)).rejects.toMatchObject({ code: "ELOOP", message: expect.stringContaining(file) });
+  });
+
+  // To the system the file is missing when it is opened and there when it is created
+  it.skipIf(!posix)("a link that leads nowhere in the place of the key file is refused as what it is, and no key file is created where it points", async () => {
+    const file = join(dir, "secret.key");
+    await symlink(join(dir, "elsewhere", "secret.key"), file);
+    expect(await refusalOf(file)).toBe(
+      `${file}: the key file cannot be opened although it is there or was just created: a link that leads nowhere, or a file that disappeared while it was being created`,
+    );
+    await expect(stat(join(dir, "elsewhere"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("Angriff: a path that is a folder is an error, not a new key", async () => {

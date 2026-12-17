@@ -89,3 +89,12 @@ export const switchRefusal = (uid: number): string | undefined => {
     process.setegid(0);
   }
 };
+
+/** How the refusals over permissions and over the owner end: where chmod or chown is no way out, the key comes from somewhere else */
+const ELSEWHERE = "keep the key file elsewhere, or provide the key as a secret mounted read-only or from the environment";
+export const WHERE_THE_MODE_DOES_NOT_STAY = `Where the mode of a file does not stay as set (a file system without Unix permissions, a Kubernetes volume with fsGroup), ${ELSEWHERE}`;
+export const WHERE_THE_OWNER_DOES_NOT_CHANGE = `Where the owner of a file cannot be changed (a file system that sets the owner itself, a user the container does not know), ${ELSEWHERE}`;
+
+/** The refusal of a key file of the user `owner`, for an app that runs as `app`; "<file>" stands for the path */
+export const refusedAsForeign = (owner: number, app: number): string =>
+  `refused: <file>: the key file belongs to another user (uid ${owner}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${app}; where a container maps users, to the user who is ${app} inside it) and start again. ${app === 0 ? "" : "A file of root is read as well, but only from a read-only mount. "}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`;
