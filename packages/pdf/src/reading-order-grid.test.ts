@@ -71,13 +71,19 @@ it.each([
   expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", "Hamburg"]);
 });
 
-it.each([66, 126])("keeps a place name in the table out of the address when the street starts at %i pt", async (street) => {
+it.each([
+  { street: 66, date: true },
+  { street: 126, date: true },
+  { street: 66, date: false },
+  { street: 126, date: false },
+])("keeps a place name in the table out of the address (street at $street pt, date: $date)", async ({ street, date }) => {
   // The town appears only as a column label, directly under the centred postcode.
   const cells = [
+    ...(date ? [] : [cell(street === 66 ? 66 : 118, 42.76, "Beispiel GmbH"), cell(241, 42.76, "Firma")]),
     cell(street, 50, "Hafenweg 3"),
     cell(241, 50, "Mahnung"),
     cell(140.71, 57.24, "20457"),
-    cell(241, 57.24, "Datum"),
+    ...(date ? [cell(241, 57.24, "Datum")] : []),
     cell(66, 63.16, "Pos", 9),
     cell(140.71, 63.16, "Hamburg", 9),
     cell(265, 63.16, "Offen", 9),
@@ -87,9 +93,28 @@ it.each([66, 126])("keeps a place name in the table out of the address when the 
   ];
   const page = await reader().pageText(source("missing-city", textPdf([{ lines: [], cells }])), 1);
   const { blocks } = readingBlocks(page);
-  expect(blocks.map(({ rows }) => rows.length)).toEqual([2, 2]);
+  expect(blocks.map(({ rows }) => rows.length)).toEqual([date ? 2 : 3, 2]);
   expect(blocks[0]!.columns.flatMap(({ lines }) => lines.map(text))).not.toContain("Hamburg");
   expect(blocks[1]!.columns[1]!.lines.map(text)).toEqual(["Hamburg", "RE-1"]);
+});
+
+it("keeps a sparse table together when consecutive rows fill different pairs of columns", async () => {
+  const cells = [
+    cell(40, 58, "Paper"),
+    cell(140, 58, "2"),
+    cell(240, 66, "10.00"),
+    cell(340, 66, "11.90"),
+    cell(40, 72, "Ink", 9),
+    cell(240, 72, "20.00", 9),
+    cell(340, 72, "23.80", 9),
+    cell(40, 78, "Pens", 9),
+    cell(240, 78, "5.00", 9),
+    cell(340, 78, "5.95", 9),
+  ];
+  const page = await reader().pageText(source("sparse-pairs", textPdf([{ lines: [], cells }])), 1);
+  const { blocks } = readingBlocks(page);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]!.columns[3]!.lines.map(text)).toEqual(["11.90", "23.80", "5.95"]);
 });
 
 it("keeps a sparse table together when the type gets smaller and an empty column fills up", async () => {
@@ -107,4 +132,27 @@ it("keeps a sparse table together when the type gets smaller and an empty column
   const { blocks } = readingBlocks(page);
   expect(blocks).toHaveLength(1);
   expect(blocks[0]!.columns[2]!.lines.map(text)).toEqual(["12", "24", "36"]);
+});
+
+it("keeps a sparse table together when a previously filled quantity column empties", async () => {
+  const cells = [
+    cell(40, 50, "Item"),
+    cell(140, 50, "Qty"),
+    cell(240, 50, "Net"),
+    cell(340, 50, "Gross"),
+    cell(40, 58, "Paper"),
+    cell(140, 58, "2"),
+    cell(40, 66, "Ink"),
+    cell(340, 66, "11.90"),
+    cell(40, 72, "Pens", 9),
+    cell(240, 72, "20.00", 9),
+    cell(340, 72, "23.80", 9),
+    cell(40, 78, "Pencils", 9),
+    cell(240, 78, "5.00", 9),
+    cell(340, 78, "5.95", 9),
+  ];
+  const page = await reader().pageText(source("sparse-quantity", textPdf([{ lines: [], cells }])), 1);
+  const { blocks } = readingBlocks(page);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]!.columns[3]!.lines.map(text)).toEqual(["Gross", "11.90", "23.80", "5.95"]);
 });
