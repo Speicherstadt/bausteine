@@ -78,8 +78,9 @@ after a little extra space. With uniform spacing or smaller type below, a new bl
 the next grid has more columns and at least one previous column no longer aligns by its left edge,
 right edge or centre. Two rows on each side must confirm the grids. The last two lines can both
 belong to the same column after the others end. Above a table in smaller type, one column can also
-change alignment, as with a centred postcode below a left-aligned street. The first data row may
-have empty cells.
+change alignment, as with a centred postcode below a left-aligned street. If that postcode lines up
+with a table label, the two preceding rows can still show where the address ends. The first data row
+may have empty cells.
 
 A single line at uniform spacing that spans two or more cells in the row directly below could end a
 column or head the next table. `readingBlocks` keeps that line separate. If the line overlaps exactly

@@ -128,8 +128,8 @@ function fitsGrid(row: Row, grid: Row): boolean {
 
 /** Require two consistent rows on each side. Filling gaps in the existing
  * grid is not a change, and the first data row may have gaps of its own. */
-function changesGrid(above: Row, row: Row, below: Row, next: Row | undefined, smaller: boolean): boolean {
-  if (!next || below.length <= above.length || !fitsGrid(next, below)) return false;
+function changesGrid(above: Row, row: Row, below: Row, next: Row | undefined, allowShift = false): boolean {
+  if (!next || !fitsGrid(next, below)) return false;
   if (row.length === 1) {
     // The other columns may have ended before both of the last two lines.
     if (!fitsGrid(row, above)) return false;
@@ -140,7 +140,7 @@ function changesGrid(above: Row, row: Row, below: Row, next: Row | undefined, sm
     for (const [i, cell] of row.entries()) {
       if (!aligned(above[i]!, cell)) shifted++;
     }
-    if (shifted > (smaller ? 1 : 0)) return false;
+    if (shifted > (allowShift ? 1 : 0)) return false;
   }
   // A date can happen to end at the right edge of a label. Both upper rows
   // must fit the lower grid for this to be a table with previously empty cells.
@@ -164,15 +164,15 @@ function* splitRows(rows: Row[]) {
   });
   // A column may continue for several lines after all other columns have ended.
   // Remember the grid only until a break or a heading.
-  let hasColumns = false;
+  let columnCount = 0;
   let start = 0;
   let previousHeading = false;
   for (const [i, row] of rows.entries()) {
     const above = gaps[i] ? undefined : rows[i - 1];
     const below = gaps[i + 1] ? undefined : rows[i + 1];
-    if (!above) hasColumns = false;
+    if (!above) columnCount = 0;
     let continuation: { previous: Position; line: Line } | undefined;
-    if (hasColumns && above && below) {
+    if (columnCount > 1 && above && below) {
       const extra = distances[i + 1]! - distances[i]!;
       const uniform = Math.abs(extra) <= rounding;
       // Smaller type can tighten the spacing at a grid change, even without a paragraph break.
@@ -182,8 +182,14 @@ function* splitRows(rows: Row[]) {
       } else if (uniform && spans(row, below)) {
         const previous = alignedAbove(above, row, below);
         if (previous) continuation = { previous, line: row[0].line };
-      } else if ((uniform || smaller) && !gaps[i + 2] && changesGrid(above, row, below, rows[i + 2], smaller)) {
-        gaps[i + 1] = true;
+      } else if ((uniform || smaller) && below.length > columnCount && !gaps[i + 2]) {
+        const next = rows[i + 2];
+        if (changesGrid(above, row, below, next, smaller)) gaps[i + 1] = true;
+        else if (smaller && row.length === 1 && above.length > 1 && i > start + 1) {
+          // A lone postcode can line up with a label below. Check the two preceding rows
+          // of this block, requiring all their columns to agree.
+          gaps[i + 1] = changesGrid(rows[i - 2]!, above, below, next);
+        }
       }
     }
     const heading = spans(row, above) || (!gaps[i + 1] && spans(row, below));
@@ -192,8 +198,8 @@ function* splitRows(rows: Row[]) {
       start = i;
     }
     previousHeading = heading;
-    if (heading) hasColumns = false;
-    else if (row.length > 1) hasColumns = true;
+    // A sparse row does not narrow a grid already established by a wider header.
+    columnCount = heading ? 0 : Math.max(columnCount, row.length);
   }
   yield { rows: rows.slice(start), continuation: undefined };
 }
