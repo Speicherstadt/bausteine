@@ -208,10 +208,11 @@ describe("auflisten", () => {
   it("übergeht fremde Einträge in der Wurzel und Unbekanntes in den Ordnern der Hashes", async () => {
     const speicher = dateispeicher({ verzeichnis: () => dir });
     const hash = await speicher.speichern(inhalt);
-    const ordner = join(dir, hash.slice(0, 2));
+    const praefix = hash.slice(0, 2);
+    const ordner = join(dir, praefix);
     const fremd = sha256Of(new TextEncoder().encode("fremd"));
-    await mkdir(join(dir, "vorlagen", hash.slice(0, 2)), { recursive: true });
-    await writeFile(join(dir, "vorlagen", hash.slice(0, 2), hash), "Vorlage");
+    await mkdir(join(dir, "vorlagen", praefix), { recursive: true });
+    await writeFile(join(dir, "vorlagen", praefix, hash), "Vorlage");
     await writeFile(join(dir, hash), "in der Wurzel");
     await writeFile(join(dir, "ee"), "Datei mit dem Namen eines Ordners");
     for (const anderer of [hash.slice(0, 1), hash.slice(0, 3)]) {
@@ -223,11 +224,12 @@ describe("auflisten", () => {
     await mkdir(join(dir, "zz"));
     await writeFile(join(dir, "zz", `zz${hash.slice(2)}`), "kein Hex");
     await writeFile(join(ordner, "notiz.txt"), "fremd");
-    await writeFile(join(ordner, hash.toUpperCase()), "Großbuchstaben");
+    // Nur die Großschreibung zu ändern würde auf manchen Dateisystemen die gespeicherte Datei überschreiben.
+    await writeFile(join(ordner, `${praefix}${"A".repeat(62)}`), "Großbuchstaben");
     await writeFile(join(ordner, `${hash}.tmp`), "anderes Muster");
     await writeFile(join(ordner, fremd), "Name aus einem anderen Ordner");
-    await mkdir(join(ordner, `${hash.slice(0, 2)}${"0".repeat(62)}`));
-    await symlink(speicher.pfad(hash), join(ordner, `${hash.slice(0, 2)}${"1".repeat(62)}`));
+    await mkdir(join(ordner, `${praefix}${"0".repeat(62)}`));
+    await symlink(speicher.pfad(hash), join(ordner, `${praefix}${"1".repeat(62)}`));
 
     expect(await alle(speicher.auflisten())).toEqual([{ art: "datei", sha256: hash, groesse: inhalt.byteLength, geaendert: expect.any(Date) }]);
   });
