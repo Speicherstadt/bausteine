@@ -7,8 +7,8 @@ const reader = closingReaders();
 const text = (line: Line) => line.words.map((word) => word.text).join(" ");
 const cell = (x: number, y: number, text: string, size = 11) => ({ x, y, text, size });
 
-function letter(size: number, city: boolean) {
-  // Centre the address at 156 pt. The second label reaches the city but stops short of the postcode.
+function letter(size: number, city: boolean, label = "Rechnung", start = 94) {
+  // Centre the address at 156 pt. By default the second label reaches the city but stops short of the postcode.
   const cells = [
     cell(118, 50, "Beispiel GmbH"),
     cell(241, 50, "Firma"),
@@ -24,10 +24,10 @@ function letter(size: number, city: boolean) {
   return [
     ...cells,
     cell(66, header, "Pos", size),
-    cell(94, header, "Rechnung", size),
+    cell(start, header, label, size),
     cell(265, header, "Offen", size),
     cell(66, data, "1", size),
-    cell(94, data, "Rechnung RE-2026-001", size),
+    cell(start, data, "Rechnung RE-2026-001", size),
     cell(265, data, "120,00", size),
   ];
 }
@@ -164,4 +164,16 @@ it("keeps a centred address separate when a page number appears beside the compa
   const { blocks } = readingBlocks(page);
   expect(blocks.map(({ rows }) => rows.length)).toEqual([4, 2]);
   expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", "Hamburg"]);
+});
+
+it.each([true, false])("separates a table with fewer cells than the letterhead (city in address: %s)", async (city) => {
+  // With the town missing, the second label starts directly under the postcode.
+  const cells = city ? letter(11, true) : letter(11, false, "Hamburg", 140.71);
+  cells.push(cell(350, 50, "Page"), cell(410, 50, "1/1"));
+  if (city) cells.push(cell(241, 71.72, "02.10.2026"));
+  const page = await reader().pageText(source("wide-letterhead", textPdf([{ lines: [], cells }])), 1);
+  const { blocks } = readingBlocks(page);
+  expect(blocks.map(({ rows }) => rows.length)).toEqual([city ? 4 : 3, 2]);
+  expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", ...(city ? ["Hamburg"] : [])]);
+  expect(blocks[1]!.columns[1]!.lines.map(text)[0]).toBe(city ? "Rechnung" : "Hamburg");
 });
