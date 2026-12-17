@@ -75,6 +75,7 @@ it.each([
   { street: 66, date: true },
   { street: 126, date: true },
   { street: 66, date: false },
+  { street: 104, date: false },
   { street: 126, date: false },
 ])("keeps a place name in the table out of the address (street at $street pt, date: $date)", async ({ street, date }) => {
   // The town appears only as a column label, directly under the centred postcode.
@@ -155,4 +156,12 @@ it("keeps a sparse table together when a previously filled quantity column empti
   const { blocks } = readingBlocks(page);
   expect(blocks).toHaveLength(1);
   expect(blocks[0]!.columns[3]!.lines.map(text)).toEqual(["Gross", "11.90", "23.80", "5.95"]);
+});
+
+it("keeps a centred address separate when a page number appears beside the company", async () => {
+  const cells = [...letter(9, true), cell(520, 50, "1/1")];
+  const page = await reader().pageText(source("letter-with-page-number", textPdf([{ lines: [], cells }])), 1);
+  const { blocks } = readingBlocks(page);
+  expect(blocks.map(({ rows }) => rows.length)).toEqual([4, 2]);
+  expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", "Hamburg"]);
 });
