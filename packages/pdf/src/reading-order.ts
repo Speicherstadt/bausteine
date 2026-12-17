@@ -92,7 +92,7 @@ function spans(row: Row, neighbour?: Row): boolean {
 /** A column of the upper grid ends over two narrower cells of the lower one.
  * Walk the sorted rows together, including when the last row still has both columns. */
 function endsColumn(above: Row, row: Row, below: Row): boolean {
-  if (above.length < 2 || below.length < 2) return false;
+  if (below.length < 2) return false;
   // Empty cells can leave two different grids with the same number of visible cells.
   let upper = 0;
   let lower = 0;
@@ -125,14 +125,23 @@ function* splitRows(rows: Row[]) {
     const spacing = Math.max(distances[i - 1]!, distances[i + 1]!);
     return distance > 1.25 * height && distance + rounding >= 1.5 * spacing;
   });
-  // A small paragraph break is enough when the grid also changes. Keep the final line with
-  // its column instead of treating it as a heading. Ignore rounding noise in the two spacings.
-  for (let i = 1; i < rows.length - 1; i++) {
-    if (gaps[i] || gaps[i + 1] || distances[i + 1]! <= distances[i]! + rounding) continue;
-    if (endsColumn(rows[i - 1]!, rows[i]!, rows[i + 1]!)) gaps[i + 1] = true;
+  // A column may continue for several lines after all other columns have ended.
+  // Remember the grid only until a break or a heading.
+  let hasColumns = false;
+  const headings: boolean[] = [];
+  for (const [i, row] of rows.entries()) {
+    const above = gaps[i] ? undefined : rows[i - 1];
+    const below = gaps[i + 1] ? undefined : rows[i + 1];
+    if (!above) hasColumns = false;
+    // A little extra space is enough if the next grid also splits an existing column.
+    if (hasColumns && above && below && distances[i + 1]! > distances[i]! + rounding && endsColumn(above, row, below)) {
+      gaps[i + 1] = true;
+    }
+    const heading = spans(row, above) || (!gaps[i + 1] && spans(row, below));
+    headings.push(heading);
+    if (heading) hasColumns = false;
+    else if (row.length > 1) hasColumns = true;
   }
-  // Only test against neighbours in the same area. A last address line may span several columns of the table below.
-  const headings = rows.map((row, i) => (!gaps[i] && spans(row, rows[i - 1])) || (!gaps[i + 1] && spans(row, rows[i + 1])));
   let start = 0;
   for (let i = 1; i < rows.length; i++) {
     if (gaps[i] || headings[i - 1] || headings[i]) {

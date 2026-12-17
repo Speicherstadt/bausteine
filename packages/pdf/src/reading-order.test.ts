@@ -110,9 +110,10 @@ describe("a final line above a narrower table", () => {
     expect(textColumns(page).columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", "Hamburg"]);
   });
 
-  it.each([false, true])("separates a table heading from a single-column title (earlier grid: %s)", async (earlier) => {
+  it.each(["none", "gap", "heading"])("separates a table heading from a single-column title (earlier grid: %s)", async (earlier) => {
     const cells = [cell(40, 90, "Invoice"), cell(40, 106, "Outstanding items"), cell(40, 124, "1"), cell(72, 124, "Paper")];
-    if (earlier) cells.unshift(cell(40, 20, "Company"), cell(200, 20, "Phone"));
+    if (earlier === "gap") cells.unshift(cell(40, 20, "Company"), cell(200, 20, "Phone"));
+    if (earlier === "heading") cells.unshift(cell(40, 58, "Company"), cell(140, 58, "Phone"), cell(40, 74, "Details across both columns"));
     const page = await reader().pageText(source("title", textPdf([{ lines: [], cells }])), 1);
     const { blocks } = readingBlocks(page);
     expect(blocks.slice(-3).map(({ columns }) => columns.map(({ lines }) => lines.map(text)))).toEqual([
