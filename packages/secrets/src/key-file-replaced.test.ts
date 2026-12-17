@@ -22,7 +22,11 @@ type Call<A extends unknown[], R> = (...args: A) => Promise<R>;
 // Hoisted with the mock below, which is set up before anything else in this file runs
 const exchange = vi.hoisted(() => {
   /** What happens to the file at one moment of the next start; taken away once it ran */
-  const state: { planned?: { moment: Moment; run: () => Promise<void> }; opened: number; closed: number; readAtMost?: number } = { opened: 0, closed: 0 };
+  const state: { planned?: { moment: Moment; run: () => Promise<void> }; looks: number; asked: number; closed: number; readAtMost?: number } = {
+    looks: 0,
+    asked: 0,
+    closed: 0,
+  };
   const reached = async (moment: Moment) => {
     if (state.planned?.moment !== moment) return;
     const { run } = state.planned;
@@ -84,7 +88,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       handle.stat = followed(handle.stat.bind(handle), "first look") as typeof handle.stat;
       handle.chmod = preceded(handle.chmod.bind(handle), "before chmod");
       handle.close = counted(preceded(handle.close.bind(handle), "before close"));
-      state.opened += 1;
+      // What the package opens to ask the system about an open file (/proc/self/fd) is no look at the key file: whether
+      // it asks depends on who the tests run as
+      if (String(args[0]).startsWith("/proc/self/fd/")) state.asked += 1;
+      else state.looks += 1;
       await reached("first step");
       return handle;
     },
@@ -104,7 +111,7 @@ beforeEach(async () => {
   file = join(dir, "secret.key");
 });
 afterEach(async () => {
-  Object.assign(exchange.state, { planned: undefined, opened: 0, closed: 0, readAtMost: undefined });
+  Object.assign(exchange.state, { planned: undefined, looks: 0, asked: 0, closed: 0, readAtMost: undefined });
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -325,9 +332,10 @@ describe.skipIf(!posix)("Key file, once a start is done with it", () => {
     await mkdir(file);
     note(await start());
     expect(outcomes).toEqual([KEY_ID, KEY_ID, "refused", "refused", KEY_ID, "refused"]);
-    // Seven looks: one for each start and one more while the file was empty
-    const { opened, closed } = exchange.state;
-    expect({ opened, closed }).toEqual({ opened: 7, closed: 7 });
+    // Seven looks: one for each start and one more while the file was empty. Closed is every file that was opened,
+    // those the system was asked through as well.
+    const { looks, asked, closed } = exchange.state;
+    expect({ looks, closed }).toEqual({ looks: 7, closed: 7 + asked });
   });
 });
 
