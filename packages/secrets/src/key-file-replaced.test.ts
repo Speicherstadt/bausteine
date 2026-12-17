@@ -8,13 +8,14 @@ import { loadKeyFile } from "./key-file.ts";
 import { KEY_BASE64 } from "./test-helpers.ts";
 
 /*
- * The key file is replaced while a start is looking at it: what the start reads, what it judges and what it closes must
- * be one file. The package's file system calls are followed here, whether they go through the path or through an open
- * file, and the file is replaced at a fixed step, so each test shows the same on every run.
+ * The key file is replaced or changed while a start is looking at it: what the start reads, what it judges and what it
+ * closes must be one file, as it is when it is read. The package's file system calls are followed here, whether they go
+ * through the path or through an open file, and the file is replaced or changed at a fixed step, so each test shows the
+ * same on every run.
  */
 
-/** "first step": after the package's first call for the file; "first look": after it first read its content or its permissions; "before create": when it is about to write a new key file */
-type Moment = "first step" | "first look" | "before chmod" | "before create";
+/** "first step": after the package's first call for the file; "first look": after it first read its content or its permissions; "before read": when it is about to read the content; "before create": when it is about to write a new key file */
+type Moment = "first step" | "first look" | "before read" | "before chmod" | "before create";
 type Call<A extends unknown[], R> = (...args: A) => Promise<R>;
 
 // Hoisted with the mock below, which is set up before anything else in this file runs
@@ -35,10 +36,11 @@ const exchange = vi.hoisted(() => {
       for (const moment of moments) await reached(moment);
       return result;
     };
-  const beforeChmod =
-    <A extends unknown[], R>(call: Call<A, R>): Call<A, R> =>
+  /** The call, with the moment it reaches right before it is made */
+  const preceded =
+    <A extends unknown[], R>(call: Call<A, R>, moment: Moment): Call<A, R> =>
     async (...args) => {
-      await reached("before chmod");
+      await reached(moment);
       return call(...args);
     };
   /** The call that closes an open file, counted once it has */
@@ -48,26 +50,23 @@ const exchange = vi.hoisted(() => {
       await close();
       state.closed += 1;
     };
-  return { state, reached, followed, beforeChmod, counted };
+  return { state, reached, followed, preceded, counted };
 });
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
-  const { state, reached, followed, beforeChmod, counted } = exchange;
+  const { state, reached, followed, preceded, counted } = exchange;
   return {
     ...real,
-    readFile: followed(real.readFile, "first step", "first look"),
+    readFile: followed(preceded(real.readFile, "before read"), "first step", "first look"),
     stat: followed(real.stat, "first step", "first look"),
-    chmod: beforeChmod(real.chmod),
-    writeFile: async (...args: Parameters<typeof real.writeFile>) => {
-      await reached("before create");
-      return real.writeFile(...args);
-    },
+    chmod: preceded(real.chmod, "before chmod"),
+    writeFile: preceded(real.writeFile, "before create"),
     open: async (...args: Parameters<typeof real.open>) => {
       const handle = await real.open(...args);
-      handle.readFile = followed(handle.readFile.bind(handle), "first look") as typeof handle.readFile;
+      handle.readFile = followed(preceded(handle.readFile.bind(handle), "before read"), "first look") as typeof handle.readFile;
       handle.stat = followed(handle.stat.bind(handle), "first look") as typeof handle.stat;
-      handle.chmod = beforeChmod(handle.chmod.bind(handle));
+      handle.chmod = preceded(handle.chmod.bind(handle), "before chmod");
       handle.close = counted(handle.close.bind(handle));
       state.opened += 1;
       await reached("first step");
@@ -168,6 +167,72 @@ describe.skipIf(!posix)("Key file that is replaced during a start", () => {
     expect(replaced).toBe(true);
     expect(result).toBe(REFUSED_AS_WRITABLE);
     expect(await modeOf(file)).toBe("660");
+  });
+});
+
+describe.skipIf(!posix)("Key file whose permissions change during a start", () => {
+  /** One start; right before it reads the key file, the file itself gets this mode (octal) and this content, then `more` happens */
+  const startWithChange = async (mode: string, content = `${OTHER_KEY_BASE64}\n`, more?: () => Promise<void>) => {
+    const inode = (await stat(file)).ino;
+    let changed = false;
+    exchange.state.planned = {
+      moment: "before read",
+      run: async () => {
+        await chmod(file, Number.parseInt(mode, 8));
+        await writeFile(file, content);
+        await more?.();
+        changed = true;
+      },
+    };
+    const result = await start();
+    return { changed, sameFile: (await stat(file)).ino === inode, result, mode: await modeOf(file) };
+  };
+  const refusalOf = (result: string) => result.slice(0, REFUSED_AS_WRITABLE.length);
+
+  // An open file stays the same file, its permissions and its content do not stay the same: the start has judged the
+  // permissions, and whoever may change them opens the file to others before it is read
+  it.for([
+    { first: "600", second: "666", holding: "another key", content: `${OTHER_KEY_BASE64}\n` },
+    { first: "644", second: "666", holding: "another key", content: `${OTHER_KEY_BASE64}\n` },
+    { first: "600", second: "660", holding: "another key", content: `${OTHER_KEY_BASE64}\n` },
+    { first: "644", second: "660", holding: "another key", content: `${OTHER_KEY_BASE64}\n` },
+    // What others wrote does not choose the message either
+    { first: "600", second: "666", holding: "no key", content: "not a key\n" },
+  ] as const)(
+    "Angriff: a key file with mode $first that its group or others may write to (mode $second, holding $holding) by the time it is read is refused and left as it is, not closed",
+    async ({ first, second, content }) => {
+      await put(file, `${KEY_BASE64}\n`, first);
+      const { changed, sameFile, result, mode } = await startWithChange(second, content);
+      expect({ changed, sameFile }).toEqual({ changed: true, sameFile: true });
+      // Closing the file would hide that others could write to it
+      expect({ result: refusalOf(result), mode }).toEqual({ result: REFUSED_AS_WRITABLE, mode: second });
+      // What was read before the refusal goes nowhere
+      expect(result).not.toContain(content.trim());
+      expect(await readFile(file, "utf8")).toBe(content);
+    },
+  );
+
+  it("Angriff: a key file that others may write to by the time it is read is refused although a closed file has taken its place at the path: the permissions come from the file that was read", async () => {
+    await put(file, `${KEY_BASE64}\n`, "600");
+    // A second name for the file that is read, to see what becomes of it once the path names another file
+    const read = join(dir, "read.key");
+    await link(file, read);
+    const { changed, sameFile, result } = await startWithChange("666", undefined, () => put(file, `${KEY_BASE64}\n`, "600"));
+    expect({ changed, sameFile }).toEqual({ changed: true, sameFile: false });
+    expect({ result: refusalOf(result), read: await modeOf(read) }).toEqual({ result: REFUSED_AS_WRITABLE, read: "666" });
+  });
+
+  it("Angriff: a key file its group or others may write to is refused before anything is read from it: closing it by the time it would be read changes nothing", async () => {
+    await put(file, `${KEY_BASE64}\n`, "666");
+    const { changed, result, mode } = await startWithChange("600");
+    expect({ changed, result: refusalOf(result), mode }).toEqual({ changed: false, result: REFUSED_AS_WRITABLE, mode: "666" });
+  });
+
+  it("a key file with mode 600 that others may read (mode 644) by the time it is read is closed for them", async () => {
+    await put(file, `${KEY_BASE64}\n`, "600");
+    const { changed, sameFile, result, mode } = await startWithChange("644");
+    expect({ changed, sameFile }).toEqual({ changed: true, sameFile: true });
+    expect({ result, mode }).toEqual({ result: OTHER_ID, mode: "600" });
   });
 });
 
