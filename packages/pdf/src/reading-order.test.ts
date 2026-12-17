@@ -29,6 +29,66 @@ describe("a final line above a narrower table", () => {
     return address;
   }
 
+  function withHeader(count: number, city = true) {
+    const cells = letter(0, 0, { city });
+    // The table columns are 10, 60 and 25 mm wide.
+    const top = cells.at(-1)!.y;
+    for (let i = 0; i <= count; i++) {
+      const y = top + 7.24 * (i + 1);
+      cells.push(cell(40, y, i ? String(i) : "Pos"), cell(40 + mm(10), y, i ? "RE-1" : "Rechnung"), cell(40 + mm(70), y, i ? "120" : "Offen"));
+    }
+    return cells;
+  }
+
+  it.each([0, 90, 180, 270] as const)("offers a second reading at equal spacing with the table rotated %i degrees", async (rotate) => {
+    const read = reader();
+    for (const count of [1, 3]) {
+      const cells = withHeader(count);
+      const page = await read.pageText(source(String(count), textPdf([{ lines: [], cells, rotate }])), 1);
+      const original = structuredClone(page);
+      const { blocks } = readingBlocks(page);
+      expect(blocks.map(({ rows }) => rows.length)).toEqual([3, 1, count + 1]);
+      expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457"]);
+      const alternative = blocks[0]!.continuedColumn;
+      expect(alternative?.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", "Hamburg"]);
+      expect(alternative?.rotation).toBe(rotate);
+      expect(alternative?.lines.at(-1)).toBe(page.lines[6]);
+      expect(textColumns(page).columns).toEqual(blocks.flatMap((block) => block.columns));
+      expect(page).toEqual(original);
+    }
+  });
+
+  it("keeps a table header out of a column even when the postcode stops short of the second label", async () => {
+    const cells = withHeader(1, false);
+    const page = await reader().pageText(source("short", textPdf([{ lines: [], cells }])), 1);
+    // A narrower typeface leaves the postcode short of the second label.
+    for (const word of page.lines[4]!.words) word.width = 25.57;
+    const { blocks } = readingBlocks(page);
+    expect(blocks.map(({ rows }) => rows.length)).toEqual([3, 2]);
+    expect(blocks[0]!.continuedColumn).toBeUndefined();
+  });
+
+  it("keeps a single grid when two sparse rows are followed by two complete rows", async () => {
+    const cells = withHeader(1, false);
+    for (const entry of cells.slice(0, 6)) if (entry.x > 40) entry.x = 40 + mm(70);
+    const page = await reader().pageText(source("sparse", textPdf([{ lines: [], cells }])), 1);
+    const { blocks } = readingBlocks(page);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.continuedColumn).toBeUndefined();
+  });
+
+  it("does not offer a table value or a heading across both upper columns as a continuation", async () => {
+    const read = reader();
+    for (const city of [false, true]) {
+      const cells = letter(0, 2, { city });
+      if (city) cells[6]!.text = "A long heading across the two columns above";
+      const page = await read.pageText(source(String(city), textPdf([{ lines: [], cells }])), 1);
+      const { blocks } = readingBlocks(page);
+      expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457"]);
+      expect(blocks.every((block) => !block.continuedColumn)).toBe(true);
+    }
+  });
+
   it.each([0, 90, 180, 270] as const)("keeps the last line in its column at %i degrees", async (rotate) => {
     const cases = [0.1, 0.3, 0.6].flatMap((spacing) => [1, 2].map((count) => ({ spacing, count })));
     const pdf = source("letter", textPdf(cases.map(({ spacing, count }) => ({ lines: [], cells: letter(spacing, count), rotate }))));

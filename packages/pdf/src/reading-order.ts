@@ -22,6 +22,8 @@ export interface ReadingBlock {
   rows: TableRow[];
   /** Indexed by the column number of each cell in rows. */
   columns: TextColumn[];
+  /** A second reading when the next block could also finish one column of this block. */
+  continuedColumn?: TextColumn;
 }
 
 type PageDetails = Omit<PageText, "lines">;
@@ -91,8 +93,8 @@ function spans(row: Row, neighbour?: Row): boolean {
 
 /** A column of the upper grid ends over two narrower cells of the lower one.
  * Walk the sorted rows together, including when the last row still has both columns. */
-function endsColumn(above: Row, row: Row, below: Row): boolean {
-  if (below.length < 2) return false;
+function alignedAbove(above: Row, row: Row, below: Row): Position | undefined {
+  if (below.length < 2) return;
   // Empty cells can leave two different grids with the same number of visible cells.
   let upper = 0;
   let lower = 0;
@@ -105,7 +107,22 @@ function endsColumn(above: Row, row: Row, below: Row): boolean {
     // Left-, right- or centre-aligned with the previous line.
     const left = previous.start - line.start;
     const right = previous.end - line.end;
-    if (hundredths(Math.min(Math.abs(left), Math.abs(right), Math.abs((left + right) / 2))) <= INDENT) return true;
+    if (hundredths(Math.min(Math.abs(left), Math.abs(right), Math.abs((left + right) / 2))) <= INDENT) return previous;
+  }
+}
+
+/** With no extra space and no final single line, require two consistent rows on
+ * each side. Simply filling a gap in an existing grid must not split a table. */
+function changesGrid(above: Row, row: Row, below: Row, next?: Row): boolean {
+  if (!next || below.length <= row.length) return false;
+  const sameStart = (a: Position, b: Position) => hundredths(Math.abs(a.start - b.start)) <= INDENT;
+  const sameGrid = (a: Row, b: Row) => a.length === b.length && a.every((cell, i) => sameStart(cell, b[i]!));
+  if (!sameGrid(above, row) || !sameGrid(below, next)) return false;
+  // Both rows are sorted. Check whether a previous column has disappeared.
+  let lower = 0;
+  for (const cell of row) {
+    while (lower < below.length && hundredths(cell.start - below[lower]!.start) > INDENT) lower++;
+    if (lower === below.length || !sameStart(cell, below[lower]!)) return true;
   }
   return false;
 }
@@ -128,28 +145,34 @@ function* splitRows(rows: Row[]) {
   // A column may continue for several lines after all other columns have ended.
   // Remember the grid only until a break or a heading.
   let hasColumns = false;
-  const headings: boolean[] = [];
+  let start = 0;
+  let previousHeading = false;
   for (const [i, row] of rows.entries()) {
     const above = gaps[i] ? undefined : rows[i - 1];
     const below = gaps[i + 1] ? undefined : rows[i + 1];
     if (!above) hasColumns = false;
-    // A little extra space is enough if the next grid also splits an existing column.
-    if (hasColumns && above && below && distances[i + 1]! > distances[i]! + rounding && endsColumn(above, row, below)) {
-      gaps[i + 1] = true;
+    let continuation: { previous: Position; line: Line } | undefined;
+    if (hasColumns && above && below) {
+      const extra = distances[i + 1]! - distances[i]!;
+      if (extra > rounding) {
+        if (alignedAbove(above, row, below)) gaps[i + 1] = true;
+      } else if (Math.abs(extra) <= rounding) {
+        if (row.length === 1) {
+          const previous = alignedAbove(above, row, below);
+          if (previous) continuation = { previous, line: row[0].line };
+        } else if (!gaps[i + 2] && changesGrid(above, row, below, rows[i + 2])) gaps[i + 1] = true;
+      }
     }
     const heading = spans(row, above) || (!gaps[i + 1] && spans(row, below));
-    headings.push(heading);
+    if (i > 0 && (gaps[i] || previousHeading || heading)) {
+      yield { rows: rows.slice(start, i), continuation };
+      start = i;
+    }
+    previousHeading = heading;
     if (heading) hasColumns = false;
     else if (row.length > 1) hasColumns = true;
   }
-  let start = 0;
-  for (let i = 1; i < rows.length; i++) {
-    if (gaps[i] || headings[i - 1] || headings[i]) {
-      yield rows.slice(start, i);
-      start = i;
-    }
-  }
-  yield rows.slice(start);
+  yield { rows: rows.slice(start), continuation: undefined };
 }
 
 /** The common horizontal extent groups left-, right- and centre-aligned lines. A wide heading alone cannot bridge two columns. */
@@ -181,9 +204,9 @@ function* groups(lines: Line[]) {
     directions.set(line.rotation, cells);
   }
   for (const [rotation, cells] of directions) {
-    for (const rows of splitRows(groupRows(cells))) {
+    for (const { rows, continuation } of splitRows(groupRows(cells))) {
       assignColumns(rows.flat());
-      yield { rotation, rows };
+      yield { rotation, rows, continuation };
     }
   }
 }
@@ -205,7 +228,15 @@ function asColumns(rotation: LineRotation, rows: Row[]): TextColumn[] {
 
 /** Read across or down each block using its own column boundaries. */
 export function readingBlocks({ lines, ...details }: PageText): PageDetails & { blocks: ReadingBlock[] } {
-  const blocks = Array.from(groups(lines), ({ rotation, rows }) => ({ rotation, rows: asRows(rotation, rows), columns: asColumns(rotation, rows) }));
+  const blocks = Array.from(groups(lines), ({ rotation, rows, continuation }) => {
+    const columns = asColumns(rotation, rows);
+    const block: ReadingBlock = { rotation, rows: asRows(rotation, rows), columns };
+    if (continuation) {
+      const { previous, line } = continuation;
+      block.continuedColumn = { rotation, lines: [...columns[previous.column]!.lines, line] };
+    }
+    return block;
+  });
   return { ...details, blocks };
 }
 
