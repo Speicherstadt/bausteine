@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64 } from "./test-helpers.ts";
+import { KEY_BASE64, OTHER_USER } from "./test-helpers.ts";
 
 /*
  * The key file is replaced or changed while a start is looking at it: what the start reads, what it judges and what it
@@ -84,7 +84,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 /** The file system as it is, for what the tests themselves do */
-const { chmod, link, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } =
+const { chmod, chown, link, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } =
   await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
 
 const posix = process.platform !== "win32";
@@ -235,6 +235,20 @@ describe.skipIf(!posix)("Key file whose permissions change during a start", () =
     const { changed, result, mode } = await startWithChange("600");
     expect({ changed, result: refusalOf(result), mode }).toEqual({ changed: false, result: REFUSED_AS_WRITABLE, mode: "666" });
   });
+
+  // The owner of an open file does not stay the same either. Only root gives a file away, so the test needs root.
+  it.runIf(process.getuid?.() === 0)(
+    "Angriff: a key file that belongs to another user by the time it is read is refused: the owner too is the one of the file as it was read",
+    async () => {
+      await put(file, `${KEY_BASE64}\n`, "600");
+      const { changed, sameFile, result, mode } = await startWithChange("600", undefined, () => chown(file, OTHER_USER, OTHER_USER));
+      expect({ changed, sameFile, mode }).toEqual({ changed: true, sameFile: true, mode: "600" });
+      expect(result).toBe(
+        `refused: <file>: the key file belongs to another user (uid ${OTHER_USER}), who can replace the key in it. Make sure it still holds your key, then run chown root on the file and start again`,
+      );
+      expect((await stat(file)).uid).toBe(OTHER_USER);
+    },
+  );
 
   it("a key file with mode 600 that others may read (mode 644) by the time it is read is closed for them", async () => {
     await put(file, `${KEY_BASE64}\n`, "600");

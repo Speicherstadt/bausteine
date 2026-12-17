@@ -54,3 +54,38 @@ export const flipBit = (bytes: Uint8Array, index: number): Uint8Array => {
   copy[index] = (copy[index] ?? 0) ^ 0x01;
   return copy;
 };
+
+/** nobody on Linux; any user who is not root and does not own the key file would do */
+export const OTHER_USER = 65534;
+
+/** Runs as another user of the machine, with the rights of root taken away for that time */
+export const asUser = async <T>(uid: number | undefined, run: () => Promise<T>): Promise<T> => {
+  if (uid === undefined) return run();
+  process.setegid?.(uid);
+  process.seteuid?.(uid);
+  try {
+    return await run();
+  } finally {
+    process.seteuid?.(0);
+    process.setegid?.(0);
+  }
+};
+
+/**
+ * Why this process may not switch to the user and back, or undefined if it may. Being root is not enough: root without
+ * CAP_SETUID and CAP_SETGID is refused (EPERM), and so is root in a user namespace that maps no other user (EINVAL).
+ */
+export const switchRefusal = (uid: number): string | undefined => {
+  if (typeof process.seteuid !== "function" || typeof process.setegid !== "function") return "this runtime cannot switch users";
+  try {
+    process.setegid(uid);
+    process.seteuid(uid);
+    return process.geteuid?.() === uid ? undefined : "the switch did not take";
+  } catch (error) {
+    return `the switch was refused (${(error as NodeJS.ErrnoException).code})`;
+  } finally {
+    // Back to root, which needs no right; if even that fails, the tests after this one must not run as someone else
+    process.seteuid(0);
+    process.setegid(0);
+  }
+};

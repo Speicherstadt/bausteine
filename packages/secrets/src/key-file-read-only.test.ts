@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { chmod, link, mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, chown, link, mkdir, mkdtemp, open, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKeyFile } from "./key-file.ts";
-import { KEY_BASE64 } from "./test-helpers.ts";
+import { asUser, KEY_BASE64, OTHER_USER, switchRefusal } from "./test-helpers.ts";
 
 /** The code every chmod fails with, as the system would report it; undefined lets chmod through to the file system */
 let chmodFailsWith: string | undefined;
@@ -40,8 +40,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 const posix = process.platform !== "win32";
 const asRoot = posix && process.getuid?.() === 0;
-/** nobody on Linux; any user who is not root and does not own the key file would do */
-const OTHER_USER = 65534;
 let dir: string;
 
 beforeEach(async () => {
@@ -78,38 +76,6 @@ const refusedAsLeftOpen = (mode: string) =>
   `refused: <file>: chmod 600 left the key file open to its group or to others (mode 0${mode}). ${WHERE_THE_MODE_DOES_NOT_STAY}`;
 /** The key another user puts in the place of the app's; its id is 456a0498 */
 const OTHER_KEY_BASE64 = Buffer.alloc(32, 0xfb).toString("base64");
-
-/** Runs as another user of the machine, with the rights of root taken away for that time */
-const asUser = async <T>(uid: number | undefined, run: () => Promise<T>): Promise<T> => {
-  if (uid === undefined) return run();
-  process.setegid?.(uid);
-  process.seteuid?.(uid);
-  try {
-    return await run();
-  } finally {
-    process.seteuid?.(0);
-    process.setegid?.(0);
-  }
-};
-
-/**
- * Why this process may not switch to the user and back, or undefined if it may. Being root is not enough: root without
- * CAP_SETUID and CAP_SETGID is refused (EPERM), and so is root in a user namespace that maps no other user (EINVAL).
- */
-const switchRefusal = (uid: number): string | undefined => {
-  if (typeof process.seteuid !== "function" || typeof process.setegid !== "function") return "this runtime cannot switch users";
-  try {
-    process.setegid(uid);
-    process.seteuid(uid);
-    return process.geteuid?.() === uid ? undefined : "the switch did not take";
-  } catch (error) {
-    return `the switch was refused (${(error as NodeJS.ErrnoException).code})`;
-  } finally {
-    // Back to root, which needs no right; if even that fails, the tests after this one must not run as someone else
-    process.seteuid(0);
-    process.setegid(0);
-  }
-};
 
 describe("Key file that cannot be closed", () => {
   // Readable for the group or for everyone is how Kubernetes and Docker mount a secret
@@ -208,6 +174,47 @@ describe("Key file that cannot be closed", () => {
       expect((await asUser(uid, () => loadKeyFile(file))).map((key) => key.id)).toEqual(["630dcd29"]);
       // Still open: on a mount that could be written, root would have closed it and the other user would have failed
       expect(await modeOf(file)).toBe("444");
+    } finally {
+      spawnSync("umount", [mount]);
+    }
+  });
+
+  // As Kubernetes mounts a secret into a pod: the files belong to root, the path is a link to a link (secret.key ->
+  // ..data/secret.key, ..data -> a folder named by the time), and the container sees them read-only. With fsGroup the
+  // files get the group of the pod and the right to read for it (pkg/volume/volume_linux.go, roMask 0440).
+  it.runIf(asRoot).for([
+    { secret: "with defaultMode 0400 and fsGroup", mode: "440", gid: OTHER_USER },
+    { secret: "with the default mode and fsGroup", mode: "644", gid: OTHER_USER },
+    { secret: "with the default mode, without fsGroup", mode: "644", gid: 0 },
+    { secret: "with defaultMode 0444", mode: "444", gid: 0 },
+  ])("reads the key of a secret mounted as in Kubernetes ($secret: mode $mode, owned by root) as the user of the pod", async ({ mode, gid }, { skip }) => {
+    const refusal = switchRefusal(OTHER_USER);
+    skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
+    await chmod(dir, 0o755);
+    const mount = join(dir, "mount");
+    await mkdir(mount);
+    skip(spawnSync("mount", ["-t", "tmpfs", "-o", "mode=755", "tmpfs", mount]).status !== 0, "cannot mount a tmpfs here");
+    try {
+      const version = join(mount, "..2026_12_17_10_00_00.123456789");
+      const target = join(version, "secret.key");
+      const file = join(mount, "secret.key");
+      await mkdir(version);
+      await openKeyFile(target, mode);
+      await chown(target, 0, gid);
+      await symlink(basename(version), join(mount, "..data"));
+      await symlink(join("..data", "secret.key"), file);
+      expect(spawnSync("mount", ["-o", "remount,ro", mount], { encoding: "utf8" })).toMatchObject({ status: 0, stderr: "" });
+      // A switch that did not take would let the test pass with the rights of root
+      expect(await asUser(OTHER_USER, async () => process.geteuid?.())).toBe(OTHER_USER);
+      const reachable = await asUser(OTHER_USER, () => stat(file)).then(
+        () => true,
+        () => false,
+      );
+      skip(!reachable, "the other user cannot reach the temporary folder");
+      expect(await asUser(OTHER_USER, () => start(file))).toBe("630dcd29");
+      // Left as it is, and root's
+      const { mode: after, uid } = await stat(target);
+      expect({ mode: (after & 0o777).toString(8), uid }).toEqual({ mode, uid: 0 });
     } finally {
       spawnSync("umount", [mount]);
     }

@@ -1,0 +1,197 @@
+import { spawnSync } from "node:child_process";
+import { chmod, chown, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadKeyFile } from "./key-file.ts";
+import { asUser, KEY_BASE64, OTHER_USER, switchRefusal } from "./test-helpers.ts";
+
+/*
+ * Whom the key file belongs to: its owner can open it to himself whatever its mode, and put a key of his own into it.
+ * The first tests tell the package who owns the file and who the app runs as, so they run without root; the ones
+ * below them make it true, with chown and a switch of the user, and need root.
+ */
+
+/** The owner an open file reports at each look of a start, in place of its own; undefined leaves that look as it is */
+let ownersShown: (number | undefined)[] = [];
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    open: async (...args: Parameters<typeof real.open>) => {
+      const handle = await real.open(...args);
+      const stat = handle.stat.bind(handle);
+      let looks = 0;
+      handle.stat = (async () => {
+        const info = await stat();
+        const uid = ownersShown[looks++];
+        return uid === undefined ? info : Object.assign(info, { uid });
+      }) as typeof handle.stat;
+      return handle;
+    },
+  };
+});
+
+const posix = process.platform !== "win32";
+const asRoot = posix && process.getuid?.() === 0;
+/** A user who is neither root nor OTHER_USER; needs no entry in the list of users */
+const THIRD_USER = 65533;
+let dir: string;
+let file: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "secrets-"));
+  file = join(dir, "secret.key");
+});
+afterEach(async () => {
+  ownersShown = [];
+  vi.restoreAllMocks();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const modeOf = async (path: string) => ((await stat(path)).mode & 0o777).toString(8);
+
+/** One start of the app: the ids of its keys, or why the start was refused */
+const start = (path = file): Promise<string> =>
+  loadKeyFile(path).then(
+    (keys) => keys.map((key) => key.id).join(),
+    (error: Error) => `refused: ${error.message.replace(path, "<file>")}`,
+  );
+
+/** The refusal of a key file of the user `owner`, for an app that runs as `app` */
+const refusedAsForeign = (owner: number, app: number) =>
+  `refused: <file>: the key file belongs to another user (uid ${owner}), who can replace the key in it. Make sure it still holds your key, then run ${app === 0 ? "chown root" : `chown ${app} (the user of the app) or chown root`} on the file and start again`;
+/** The key the owner of the file puts in the place of the app's; its id is 456a0498 */
+const OTHER_KEY_BASE64 = Buffer.alloc(32, 0xfb).toString("base64");
+
+describe.skipIf(!posix)("Key file of another user", () => {
+  /** Whom the app is said to run as, and who else there is */
+  const [APP, STRANGER] = [1000, 1001];
+
+  it.for([
+    { mode: "600", looks: "at every look", owners: [STRANGER, STRANGER] },
+    { mode: "644", looks: "at every look", owners: [STRANGER, STRANGER] },
+    // Given away between the first look and the reading: the file is judged again as it is once it was read
+    { mode: "600", looks: "once it was read", owners: [APP, STRANGER] },
+    // The other way round: what another user owned when it was opened is not taken in, whoever owns it afterwards
+    { mode: "600", looks: "until it was read", owners: [STRANGER, APP] },
+  ])(
+    "Angriff: a key file (mode $mode) that belongs to another user $looks may hold that user's key, so it is refused and left as it is",
+    async ({ mode, owners }) => {
+      await writeFile(file, `${KEY_BASE64}\n`);
+      await chmod(file, Number.parseInt(mode, 8));
+      vi.spyOn(process, "geteuid").mockReturnValue(APP);
+      ownersShown = owners;
+      const refused = await start();
+      expect(refused).toBe(refusedAsForeign(STRANGER, APP));
+      expect(refused).not.toContain(KEY_BASE64);
+      // Not closed either: what becomes of the file is up to the operator
+      expect({ mode: await modeOf(file), content: await readFile(file, "utf8") }).toEqual({ mode, content: `${KEY_BASE64}\n` });
+    },
+  );
+
+  it("Angriff: an app that runs as root does not take the key file of another user either", async () => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    vi.spyOn(process, "geteuid").mockReturnValue(0);
+    ownersShown = [APP, APP];
+    expect(await start()).toBe(refusedAsForeign(APP, 0));
+  });
+
+  it("a key file that belongs to root is read by an app that runs as another user, as with a mounted secret", async () => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    vi.spyOn(process, "geteuid").mockReturnValue(APP);
+    ownersShown = [0, 0];
+    expect(await start()).toBe("630dcd29");
+  });
+
+  // Windows has no such owners: stat gives uid 0 for every file there, and the process has no geteuid. The test runs
+  // where files have owners and only tells the package that it is on Windows.
+  it("on Windows the owner decides nothing, like the mode", async () => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    vi.spyOn(process, "geteuid").mockReturnValue(APP);
+    ownersShown = [STRANGER, STRANGER];
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    if (!platform) throw new Error("process.platform cannot be replaced");
+    try {
+      Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+      expect(await start()).toBe("630dcd29");
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+    expect(process.platform).not.toBe("win32");
+  });
+});
+
+// The real thing: files that do belong to another user, and an app that does run as who it is said to
+describe.runIf(asRoot)("Key file of another user, with chown", () => {
+  /** Whether the user can read the file at all: where a folder above keeps him out, a test would show nothing */
+  const reachable = (uid: number, path: string) =>
+    asUser(uid, () => stat(path)).then(
+      () => true,
+      () => false,
+    );
+
+  it("Angriff: the user a key file belongs to replaces the key of an app that runs as root", async ({ skip }) => {
+    const refusal = switchRefusal(OTHER_USER);
+    skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
+    // Others must be able to pass through to the file
+    await chmod(dir, 0o755);
+    // As a container that runs as root finds a file mounted from the host: the mode is right, the owner is a host user
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    await chown(file, OTHER_USER, OTHER_USER);
+    skip(!(await reachable(OTHER_USER, file)), "the other user cannot reach the temporary folder");
+
+    const first = await start();
+    // Nothing in the mode stands in the owner's way
+    await asUser(OTHER_USER, () => writeFile(file, `${OTHER_KEY_BASE64}\n`));
+    const second = await start();
+
+    // Without the refusal the second start runs with the key the owner knows (456a0498)
+    expect({ first, second }).toEqual({ first: refusedAsForeign(OTHER_USER, 0), second: refusedAsForeign(OTHER_USER, 0) });
+    expect(await modeOf(file)).toBe("600");
+  });
+
+  it("a key file the app created itself is its own, also for an app that has given up the rights of root", async ({ skip }) => {
+    const refusal = switchRefusal(OTHER_USER);
+    skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
+    await chmod(dir, 0o755);
+    const own = join(dir, "own");
+    await mkdir(own);
+    await chown(own, OTHER_USER, OTHER_USER);
+    skip(!(await reachable(OTHER_USER, own)), "the other user cannot reach the temporary folder");
+    const created = join(own, "data", "secret.key");
+    const first = await asUser(OTHER_USER, () => start(created));
+    expect(first).toMatch(/^[0-9a-f]{8}$/);
+    expect(await asUser(OTHER_USER, () => start(created))).toBe(first);
+    // The file belongs to whom the process acts as (the effective user), not to whom it was started as
+    expect((await stat(created)).uid).toBe(OTHER_USER);
+  });
+
+  it.for([
+    { where: "a file system that can be written", readOnly: false },
+    // chmod fails there and the file is read as it is: who may read it is the operator's choice, whose key it is, is not
+    { where: "a read-only mount", readOnly: true },
+  ])("Angriff: an app that runs as one user does not take the key file of another user on $where", async ({ readOnly }, { skip }) => {
+    const refusal = switchRefusal(OTHER_USER);
+    skip(refusal !== undefined, `cannot run as another user: ${refusal}`);
+    await chmod(dir, 0o755);
+    const mount = join(dir, "mount");
+    await mkdir(mount);
+    skip(spawnSync("mount", ["-t", "tmpfs", "-o", "mode=755", "tmpfs", mount]).status !== 0, "cannot mount a tmpfs here");
+    try {
+      const mounted = join(mount, "secret.key");
+      await writeFile(mounted, `${KEY_BASE64}\n`);
+      await chmod(mounted, 0o444);
+      await chown(mounted, THIRD_USER, THIRD_USER);
+      if (readOnly) expect(spawnSync("mount", ["-o", "remount,ro", mount], { encoding: "utf8" })).toMatchObject({ status: 0, stderr: "" });
+      // A switch that did not take would let the test run with the rights of root
+      expect(await asUser(OTHER_USER, async () => process.geteuid?.())).toBe(OTHER_USER);
+      skip(!(await reachable(OTHER_USER, mounted)), "the other user cannot reach the temporary folder");
+      expect(await asUser(OTHER_USER, () => start(mounted))).toBe(refusedAsForeign(THIRD_USER, OTHER_USER));
+      expect(await modeOf(mounted)).toBe("444");
+    } finally {
+      spawnSync("umount", [mount]);
+    }
+  });
+});
