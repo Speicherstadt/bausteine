@@ -171,8 +171,10 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
 const read = async (file: string): Promise<KeyRing | undefined> => {
   let found = await look(file);
   // Creating the file and writing the key into it are two steps (loadKeyFile): an empty file is most likely another
-  // start between them and gets a moment to finish. Every look opens the file anew and judges it anew.
-  for (let waited = 0; found === "empty" && waited < WRITE_WAIT_MS; waited += WRITE_POLL_MS) {
+  // start between them and gets a moment to finish. Every look opens the file anew and judges it anew. The moment is
+  // measured by the clock, not in looks: a look takes its time, more so under load.
+  const until = performance.now() + WRITE_WAIT_MS;
+  while (found === "empty" && performance.now() < until) {
     await sleep(WRITE_POLL_MS);
     found = await look(file);
   }
