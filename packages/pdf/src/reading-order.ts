@@ -127,10 +127,26 @@ function fitsGrid(row: Row, grid: Row): boolean {
   return true;
 }
 
-/** A page label and number can make the letterhead wider than the table.
- * Only cells that fit the earlier grid count as filling gaps in it. */
-function newColumns(widest: Row, above: Row, below: Row): boolean {
-  return below.length > above.length && !fitsGrid(below, widest);
+interface Grid {
+  cells: Row;
+  column?: (cell: Position) => number;
+}
+
+function newColumns(widest: Grid, above: Row, below: Row): boolean {
+  if (below.length <= above.length) return false;
+  if (below.length >= widest.cells.length) return !fitsGrid(below, widest.cells);
+
+  // The letterhead may include a page label and number. With fewer cells below,
+  // require two of them in one earlier column. Right-aligned amounts can still
+  // occupy distinct columns under left-aligned labels in a sparse table.
+  widest.column ??= columnLookup(widest.cells, true);
+  let previous = -1;
+  for (const cell of below) {
+    const column = widest.column(cell);
+    if (column === previous) return true;
+    previous = column;
+  }
+  return false;
 }
 
 /** Require two consistent rows on each side. Filling gaps in the existing
@@ -171,7 +187,7 @@ function* splitRows(rows: Row[]) {
   });
   // A column may continue for several lines after all other columns have ended.
   // Remember the grid only until a break or a heading.
-  let widest: Row | undefined;
+  let widest: Grid | undefined;
   let start = 0;
   let previousHeading = false;
   for (const [i, row] of rows.entries()) {
@@ -208,7 +224,7 @@ function* splitRows(rows: Row[]) {
     previousHeading = heading;
     // A sparse row does not narrow a grid already established by a wider header.
     if (heading) widest = undefined;
-    else if (row.length > (widest?.length ?? 1)) widest = row;
+    else if (row.length > (widest?.cells.length ?? 1)) widest = { cells: row };
   }
   yield { rows: rows.slice(start), continuation: undefined };
 }
@@ -314,20 +330,25 @@ function matchByOverlap(labels: Position[], starts: number[]) {
   };
 }
 
+/** Index the reference row once, even when many short rows follow a wide one. */
+function columnLookup(labels: Position[], byOverlap: boolean) {
+  const starts = labels.map(({ start }) => hundredths(start));
+  const overlap = byOverlap ? matchByOverlap(labels, starts) : undefined;
+  // Allow indented labels, but never move a boundary past the midpoint of two close starts.
+  const boundaries = starts.slice(1).map((start, i) => Math.max(start - INDENT, (starts[i]! + start) / 2));
+  return (cell: Position) => overlap?.(cell) ?? columnAt(boundaries, hundredths(cell.start));
+}
+
 /** Align selected rows to a complete reference row in the same page coordinates.
  * The reference cells, in reading order, define the grid regardless of their block's column numbers. */
 export function alignTableRows(rows: readonly TableRow[], header: TableRow, options: { matchByOverlap?: boolean } = {}): TableRow[] {
   const labels = header.cells.map(({ line }) => position(line));
-  const starts = labels.map(({ start }) => hundredths(start));
-  const overlap = options.matchByOverlap ? matchByOverlap(labels, starts) : undefined;
-  // Allow indented labels, but never move a boundary past the midpoint of two close starts.
-  const boundaries = starts.slice(1).map((start, i) => Math.max(start - INDENT, (starts[i]! + start) / 2));
+  const lookup = columnLookup(labels, options.matchByOverlap ?? false);
   return rows.map((row) => {
-    if (!starts.length || row.rotation !== header.rotation) return row;
+    if (!labels.length || row.rotation !== header.rotation) return row;
     const cells: TableCell[] = [];
     for (const { line } of row.cells) {
-      const cell = position(line);
-      const column = overlap?.(cell) ?? columnAt(boundaries, hundredths(cell.start));
+      const column = lookup(position(line));
       const last = cells.at(-1);
       if (last?.column === column) {
         for (const word of line.words) last.line.words.push(word);
