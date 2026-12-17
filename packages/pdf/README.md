@@ -28,8 +28,8 @@ Use `const total = await reader.pageCount(source)` when you only need the number
 text from the first five. It counts the whole document without loading individual pages. For a preview,
 `info(source)` gives the same total and measures up to `maxPages` pages in the same call.
 
-Pages count from 1. All lengths are PDF points from the top-left corner of the page as it is displayed, after the page's
-own rotation. A line is what MuPDF reads as one line; table cells next to each other are separate lines. A scan has no
+Pages count from 1. All lengths are PDF points from the top-left corner of the page as displayed after rotation.
+MuPDF decides where lines end. It usually reports neighbouring table cells as separate lines. A scan has no
 lines. OCR is up to the app.
 
 Lines within 20° of horizontal or vertical stay in `lines`. Steeper deviations are treated as diagonal:
@@ -55,15 +55,26 @@ const { columns } = textColumns(page);
 const byColumn = columns.flatMap(column => column.lines);
 ```
 
-Use `tableRows` to read across a table. Each cell has the original `line` and a zero-based `column`. Empty cells
-are absent, so a row can have columns 0 and 2. Use `textColumns` to read down each column, for example to keep
-a centred address together. A line crossing a column boundary separates the blocks above and below it.
+Use `tableRows` to read across a table and `textColumns` to read down each column. Each cell has the original
+`line` and a zero-based `column`. Empty cells are absent, so a row can have columns 0 and 2.
 
-Both helpers work on a single `PageText` without changing the selectable lines or their word boxes. They keep
-the page size, `truncated` and any `diagonalLines` alongside the result. Each writing direction has its own grid,
-in order of first appearance. Rows use the height of the text to allow small vertical offsets. Columns use
-overlapping text extents or starts within four points. This works best with clearly separated columns. A merged
-cell, overlapping text or a new table with different widths on the same page can give ambiguous results.
+Column numbers restart in each block. Use `readingBlocks` to keep the rows and columns of each table together
+or to check a multi-line name in one column of an address above a table.
+
+```ts
+import { readingBlocks } from "@speicherstadt/pdf";
+
+const { blocks } = readingBlocks(page);
+const byBlock = blocks.map(({ columns }) =>
+  columns.map(({ lines }) => lines.map(line => line.words.map(word => word.text).join(" ")).join("\n"))
+);
+```
+
+All three helpers preserve the original lines and word boxes, page size, `truncated` and any `diagonalLines`.
+Writing directions appear in the order first encountered. Within each direction, extra space between rows and
+single lines spanning neighbouring cells separate blocks. Each block groups columns by overlapping text or
+starts within four points. Tables without a visible break, unusually wide row spacing and merged or overlapping
+cells can give ambiguous results.
 
 ### Image size and format
 

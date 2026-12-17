@@ -1,11 +1,110 @@
 import { describe, expect, it } from "vitest";
-import { type Line, type PageText, tableRows, textColumns } from "./index.ts";
+import { type Line, type PageText, readingBlocks, tableRows, textColumns } from "./index.ts";
 import { textPdf } from "./testing/pdf.ts";
 import { closingReaders, source } from "./testing/readers.ts";
 
 const reader = closingReaders();
 const text = (line: Line) => line.words.map((word) => word.text).join(" ");
 const cell = (x: number, y: number, text: string) => ({ x, y, text });
+const mm = (value: number) => (value * 72) / 25.4;
+
+describe("independent text blocks", () => {
+  it.each([8, 15])("keeps a name together above a table with number column width %i mm", async (width) => {
+    // Baseline distances of two tightly set grids, separated by one paragraph.
+    const cells = [
+      cell(40, 50, "Mustermann"),
+      cell(40 + mm(60), 50, "Firma"),
+      cell(40, 57.24, "Beratungs GmbH"),
+      cell(40 + mm(60), 57.24, "Mahnung"),
+      cell(40, 77.68, "Nr."),
+      cell(40, 84.91, "1"),
+      cell(40 + mm(width), 77.68, "Offene Rechnung"),
+      cell(40 + mm(width), 84.91, "Rechnung RE-2026-001"),
+    ];
+    const page = await reader().pageText(source("name", textPdf([{ lines: [], cells }])), 1);
+    const { columns } = textColumns(page);
+    expect(columns.map((column) => column.lines.map(text))).toEqual([
+      ["Mustermann", "Beratungs GmbH"],
+      ["Firma", "Mahnung"],
+      ["Nr.", "1"],
+      ["Offene Rechnung", "Rechnung RE-2026-001"],
+    ]);
+    const { blocks } = readingBlocks(page);
+    expect(blocks.map((block) => block.columns)).toEqual([columns.slice(0, 2), columns.slice(2)]);
+  });
+
+  it.each([0, 90, 180, 270] as const)("assigns the same columns as on separate pages at %i degrees", async (rotate) => {
+    const top = [cell(40, 50, "Product"), cell(200, 50, "Count"), cell(340, 50, "Amount"), cell(40, 70, "Paper"), cell(352, 70, "5.00")];
+    const bottom = [cell(40, 160, "No."), cell(70, 160, "Description"), cell(250, 160, "Price"), cell(40, 180, "2"), cell(254, 180, "9.50")];
+    const pdf = source("tables", textPdf([[...top, ...bottom], top, bottom].map((cells) => ({ lines: [], cells, rotate, diagonal: "DrAfT" }))));
+    const read = reader();
+    const page = await read.pageText(pdf, 1, { includeDiagonal: true });
+    const separate = [await read.pageText(pdf, 2), await read.pageText(pdf, 3)];
+    const rows = separate.flatMap((part) => tableRows(part).rows);
+    expect(rows.map((row) => row.cells.map((c) => c.column))).toEqual([
+      [0, 1, 2],
+      [0, 2],
+      [0, 1, 2],
+      [0, 2],
+    ]);
+    expect(tableRows(page).rows).toEqual(rows);
+    const original = structuredClone(page);
+    const result = readingBlocks({ ...page, truncated: true });
+    expect(result.blocks).toEqual(separate.flatMap((part) => readingBlocks(part).blocks));
+    expect(result.blocks.map((block) => block.rotation)).toEqual([rotate, rotate]);
+    expect(result.blocks[1]!.rows[0]!.cells[0]!.line).toBe(page.lines[5]);
+    expect(result.blocks[1]!.columns[0]!.lines[0]!.words[0]).toBe(page.lines[5]!.words[0]);
+    expect(result).toMatchObject({ width: page.width, height: page.height, truncated: true, diagonalLines: ["DrAfT"] });
+    expect(page).toEqual(original);
+  });
+
+  it("keeps a centred address separate from a date to its right", async () => {
+    const cells = [cell(85, 50, "20457"), cell(290, 50, "12.12.2026"), cell(78, 66, "Hamburg"), cell(78, 130, "No."), cell(108, 130, "Name")];
+    const page = await reader().pageText(source("letter", textPdf([{ lines: [], cells }])), 1);
+    const { blocks } = readingBlocks(page);
+    expect(blocks.map((block) => block.columns.map((column) => column.lines.map(text)))).toEqual([
+      [["20457", "Hamburg"], ["12.12.2026"]],
+      [["No."], ["Name"]],
+    ]);
+  });
+
+  it("recognises a heading across both columns even without extra space above or below", async () => {
+    const cells = [
+      cell(40, 50, "Item"),
+      cell(200, 50, "Amount"),
+      cell(40, 66, "Heading across both columns of the document"),
+      cell(40, 82, "No."),
+      cell(90, 82, "Name"),
+    ];
+    const page = await reader().pageText(source("heading", textPdf([{ lines: [], cells }])), 1);
+    expect(readingBlocks(page).blocks.map((block) => block.columns.length)).toEqual([2, 1, 2]);
+  });
+
+  it("recognises a heading over the last two columns of a three-column table", async () => {
+    const cells = [cell(120, 50, "Amounts including tax"), cell(40, 66, "No."), cell(120, 66, "Net"), cell(200, 66, "Gross")];
+    const page = await reader().pageText(source("amounts", textPdf([{ lines: [], cells }])), 1);
+    expect(readingBlocks(page).blocks.map((block) => block.columns.length)).toEqual([1, 3]);
+  });
+
+  it("keeps a sparse last row in the same grid after slightly more space", async () => {
+    const cells = [
+      cell(40, 50, "Item"),
+      cell(140, 50, "Count"),
+      cell(200, 50, "Amount"),
+      cell(40, 66, "Paper"),
+      cell(140, 66, "2"),
+      cell(204, 66, "5.00"),
+      cell(40, 90, "Total"),
+      cell(204, 90, "5.00"),
+    ];
+    const page = await reader().pageText(source("total", textPdf([{ lines: [], cells }])), 1);
+    expect(
+      tableRows(page)
+        .rows.at(-1)!
+        .cells.map((c) => c.column),
+    ).toEqual([0, 2]);
+  });
+});
 
 describe("reading a positioned text layer", () => {
   it.each([0, 90, 180, 270] as const)("associates values with their rows and preserves a missing middle cell at %i degrees", async (rotate) => {
@@ -103,5 +202,6 @@ describe("reading a positioned text layer", () => {
     const page: PageText = { width: 595, height: 842, lines: [], truncated: false };
     expect(tableRows(page)).toEqual({ width: 595, height: 842, rows: [], truncated: false });
     expect(textColumns(page)).toEqual({ width: 595, height: 842, columns: [], truncated: false });
+    expect(readingBlocks(page)).toEqual({ width: 595, height: 842, blocks: [], truncated: false });
   });
 });

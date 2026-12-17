@@ -1,4 +1,4 @@
 export type { PageImageOptions } from "./image-size.ts";
 export { createPdfReader, type JobOptions, PdfError, type PdfErrorCode, type PdfReader, type PdfReaderOptions, type PdfSource } from "./reader.ts";
-export { type TableCell, type TableRow, type TextColumn, tableRows, textColumns } from "./reading-order.ts";
+export { type ReadingBlock, readingBlocks, type TableCell, type TableRow, type TextColumn, tableRows, textColumns } from "./reading-order.ts";
 export type { Box, ImageType, Line, LineRotation, PageImage, PageSize, PageText, PdfInfo, SearchHit, SearchResult, Word } from "./types.ts";
