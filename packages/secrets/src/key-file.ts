@@ -63,20 +63,30 @@ const opened = async (file: string): Promise<FileHandle | undefined> => {
 };
 
 /**
- * The permissions of the file, refused if its group or others may write to it: whoever may write to the file may have
- * put a key of their own into it. Closing it would hide that, and keeps nobody out who has opened the file before or
- * reaches it through another mount of the volume. The message names the file, never what it says.
+ * The permissions of the file, refused if it belongs to another user than the app's or root, or if its group or others
+ * may write to it: whoever owns the file or may write to it may have put a key of their own into it. Root is no
+ * exception as the user of the app, and none is needed as the owner: root reads and writes every file as it is. Closing
+ * the file would hide that others could write to it, and keeps nobody out who has opened it before or reaches it through
+ * another mount of the volume. The messages name the file, never what it says.
  */
 const permissionsOf = (file: string, info: Stats): number => {
-  // Windows has no such modes: the checks are skipped there, and access to the file and to its folder is restricted
-  // with Windows ACLs, each on its own (the folder's do not decide for the file)
-  const mode = process.platform === "win32" ? 0 : info.mode;
-  if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
+  // Windows has no such owners and no such modes: the checks are skipped there, and access to the file and to its
+  // folder is restricted with Windows ACLs, each on its own (the folder's do not decide for the file)
+  if (process.platform === "win32") return 0;
+  // The user the system judges this process by when it opens a file
+  const user = process.geteuid?.();
+  if (info.uid !== 0 && info.uid !== user) {
+    const chown = user === 0 ? "chown root" : `chown ${user} (the user of the app) or chown root`;
+    throw new Error(
+      `${file}: the key file belongs to another user (uid ${info.uid}), who can replace the key in it. Make sure it still holds your key, then run ${chown} on the file and start again`,
+    );
+  }
+  if ((info.mode & GROUP_OR_OTHERS_WRITE) !== 0) {
     throw new Error(
       `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again. ${WHERE_THE_MODE_DOES_NOT_STAY}`,
     );
   }
-  return mode;
+  return info.mode;
 };
 
 /**
@@ -105,8 +115,8 @@ const keepOthersOut = async (file: string, handle: FileHandle): Promise<void> =>
 /**
  * One look at the file: its keys, "empty" while it holds none yet, or undefined if there is no file. The file is opened
  * once, and its kind, its permissions, its content and the chmod all go through that one handle: the path may name
- * another file from one call to the next, an open file stays the file it is. Its permissions and its content do not
- * stay what they were, so the permissions are read twice, before and after the content.
+ * another file from one call to the next, an open file stays the file it is. Its owner, its permissions and its content
+ * do not stay what they were, so owner and permissions are read twice, before and after the content.
  */
 const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
   const handle = await opened(file);
@@ -115,13 +125,13 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
     const info = await handle.stat();
     // A FIFO or a device gives whatever its other end says, and reading it may never end. Nothing is read from them.
     if (!info.isFile()) throw new Error(`${file}: the key file is not a regular file; nothing was read from it`);
-    // Before anything is read: what others may write is not taken in at all, and closing the file in time for the
-    // second look below would hide that they could
+    // Before anything is read: what another user owns or others may write is not taken in at all, and closing the file
+    // in time for the second look below would hide that they could
     permissionsOf(file, info);
     const content = await handle.readFile("utf8");
-    // Again, as the file is now that it was read: it may have been opened to others since the first look. Before the
-    // content counts for anything and before the file is closed, which goes by these permissions, not the earlier
-    // ones. The kind of an open file cannot change, so it is not looked at again.
+    // Again, as the file is now that it was read: it may have been given away or opened to others since the first
+    // look. Before the content counts for anything and before the file is closed, which goes by these permissions,
+    // not the earlier ones. The kind of an open file cannot change, so it is not looked at again.
     const mode = permissionsOf(file, await handle.stat());
     if (content.trim() === "") return "empty";
     const keys = keysOf(file, content);
@@ -146,8 +156,8 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
 
 /**
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
- * 0700; an existing file is read, and refused if it is not a regular file, if its group or others may write to it, if a
- * line of it is not a key or if it holds no key. Any other right of its group or others is taken away (mode 0600),
+ * 0700; an existing file is read, and refused if it is not a regular file, if it belongs to another user than the app's
+ * or root, if its group or others may write to it, if a line of it is not a key or if it holds no key. Any other right of its group or others is taken away (mode 0600),
  * except on a read-only file system, where the file is left as it is; where it cannot be taken away, the file is
  * refused.
  */
