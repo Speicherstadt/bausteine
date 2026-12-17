@@ -78,6 +78,26 @@ describe("a final line above a narrower table", () => {
     expect(blocks[1]!.rows[1]!.cells.map((cell) => cell.column)).toEqual([0, 1, 2].filter((i) => i !== column));
   });
 
+  it("keeps right-aligned amounts in their column as an empty quantity column fills up", async () => {
+    // A digit in 11 pt Helvetica measures 6.116 pt. Align all amounts on the right.
+    const cells = ["5.00", "6.00", "10.00", "18.00"].flatMap((amount, i) => {
+      const y = 50 + 16 * i;
+      const quantity = i < 2 ? [] : [cell(140, y, String(i))];
+      return [cell(40, y, i % 2 ? "Ink" : "Paper"), ...quantity, cell(200 + (5 - amount.length) * 6.116, y, amount)];
+    });
+    const page = await reader().pageText(source("right-aligned", textPdf([{ lines: [], cells }])), 1);
+    expect(tableRows(page).rows.map(({ cells }) => cells.at(-1)!.column)).toEqual([2, 2, 2, 2]);
+  });
+
+  it.each(["right", "centre"])("keeps the table out of the address when its first amount is %s-aligned", async (alignment) => {
+    const cells = withHeader(1, false);
+    // The label "Offen" is 20.79 pt wider than the single digit beneath it.
+    cells.at(-1)!.text = "0";
+    cells.at(-1)!.x += alignment === "right" ? 20.79 : 20.79 / 2;
+    const page = await reader().pageText(source("right-aligned-header", textPdf([{ lines: [], cells }])), 1);
+    expect(readingBlocks(page).blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457"]);
+  });
+
   it("keeps a single grid when two sparse rows are followed by two complete rows", async () => {
     const cells = withHeader(1, false);
     for (const entry of cells.slice(0, 6)) if (entry.x > 40) entry.x = 40 + mm(70);
