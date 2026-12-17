@@ -25,6 +25,9 @@ const FOLDER_OWNER_ONLY = 0o700;
 /** How long a start waits for another start that has created the file and not yet written the key into it */
 const WRITE_WAIT_MS = 1000;
 const WRITE_POLL_MS = 10;
+/** How both refusals over permissions end: where chmod is no way out, the key comes from somewhere else */
+const WHERE_THE_MODE_DOES_NOT_STAY =
+  "Where the mode of a file does not stay as set (a file system without Unix permissions, a Kubernetes volume with fsGroup), keep the key file elsewhere, or provide the key as a secret mounted read-only or from the environment";
 
 /** The keys of the lines. One line that is no key refuses the whole file: skipped, it would be an old key gone missing. */
 const keysOf = (file: string, content: string): KeyRing => {
@@ -70,10 +73,33 @@ const permissionsOf = (file: string, info: Stats): number => {
   const mode = process.platform === "win32" ? 0 : info.mode;
   if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
     throw new Error(
-      `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again`,
+      `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again. ${WHERE_THE_MODE_DOES_NOT_STAY}`,
     );
   }
   return mode;
+};
+
+/**
+ * Takes from the group and from others what they may do with the open file (mode 0600), and looks whether it is gone:
+ * where the mount gives every file one mode (NTFS, exFAT, FAT, CIFS without Unix extensions), chmod reports success and
+ * changes nothing, and the key would stay open without a word. Only a read-only file system (EROFS), as with a mounted
+ * secret, is accepted: who may read the file is then the operator's choice. Any other failure (EPERM, EACCES) stops
+ * the start instead of leaving the key open.
+ */
+const keepOthersOut = async (file: string, handle: FileHandle): Promise<void> => {
+  try {
+    await handle.chmod(OWNER_ONLY);
+  } catch (error) {
+    const { code, message } = error as NodeJS.ErrnoException;
+    if (code === "EROFS") return;
+    // The system's error for an open file does not say which file it is, so the path is put in front
+    throw Object.assign(new Error(`${file}: ${message}`, { cause: error }), { code });
+  }
+  const left = (await handle.stat()).mode & 0o777;
+  if ((left & GROUP_OR_OTHERS) !== 0) {
+    const mode = left.toString(8).padStart(4, "0");
+    throw new Error(`${file}: chmod 600 left the key file open to its group or to others (mode ${mode}). ${WHERE_THE_MODE_DOES_NOT_STAY}`);
+  }
 };
 
 /**
@@ -99,14 +125,7 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
     const mode = permissionsOf(file, await handle.stat());
     if (content.trim() === "") return "empty";
     const keys = keysOf(file, content);
-    if ((mode & GROUP_OR_OTHERS) !== 0) {
-      // Only a read-only file system (EROFS), as with a mounted secret, is accepted: who may read the file is then the
-      // operator's choice. Any other failure (EPERM, EACCES) stops the start instead of leaving the key open. The
-      // system's error for an open file does not say which file it is, so the path is put in front.
-      await handle.chmod(OWNER_ONLY).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "EROFS") throw Object.assign(new Error(`${file}: ${error.message}`, { cause: error }), { code: error.code });
-      });
-    }
+    if ((mode & GROUP_OR_OTHERS) !== 0) await keepOthersOut(file, handle);
     return keys;
   } finally {
     await handle.close();
@@ -129,7 +148,8 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
  * 0700; an existing file is read, and refused if it is not a regular file, if its group or others may write to it, if a
  * line of it is not a key or if it holds no key. Any other right of its group or others is taken away (mode 0600),
- * except on a read-only file system, where the file is left as it is.
+ * except on a read-only file system, where the file is left as it is; where it cannot be taken away, the file is
+ * refused.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);
