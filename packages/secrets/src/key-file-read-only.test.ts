@@ -128,7 +128,8 @@ describe("Key file that cannot be closed", () => {
       const file = join(dir, "secret.key");
       await openKeyFile(file);
       chmodFailsWith = code;
-      await expect(loadKeyFile(file)).rejects.toMatchObject({ code });
+      // The error says which file stays open, which the system's error for an open file leaves out
+      await expect(loadKeyFile(file)).rejects.toMatchObject({ code, message: expect.stringContaining(file) });
     },
   );
 

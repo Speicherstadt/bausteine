@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { constants, type FileHandle, mkdir, open, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Key, parseKey } from "./key.ts";
@@ -17,22 +17,13 @@ type KeyRing = readonly [Key, ...Key[]];
 
 const OWNER_ONLY = 0o600;
 const GROUP_OR_OTHERS_WRITE = 0o022;
+/** Any right of the group or of others */
+const GROUP_OR_OTHERS = 0o077;
 /** For the folders made here: whoever may write to the folder can delete or replace the key file, whatever its mode */
 const FOLDER_OWNER_ONLY = 0o700;
 /** How long a start waits for another start that has created the file and not yet written the key into it */
 const WRITE_WAIT_MS = 1000;
 const WRITE_POLL_MS = 10;
-
-/** The text of the file, or undefined if there is no file */
-const textOf = async (file: string): Promise<string | undefined> => {
-  try {
-    return await readFile(file, "utf8");
-  } catch (error) {
-    // Only a missing file leads to a new key; an unreadable one must not be replaced
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-};
 
 /** The keys of the lines. One line that is no key refuses the whole file: skipped, it would be an old key gone missing. */
 const keysOf = (file: string, content: string): KeyRing => {
@@ -54,41 +45,75 @@ const keysOf = (file: string, content: string): KeyRing => {
   return [current, ...old];
 };
 
+/** The file opened for reading, or undefined if there is no file */
+const opened = async (file: string): Promise<FileHandle | undefined> => {
+  try {
+    // Without O_NONBLOCK, opening a FIFO waits until somebody opens it for writing: the start would hang on whoever
+    // put one there. A regular file is read the same with or without it. Windows has no such flag (undefined).
+    return await open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  } catch (error) {
+    // Only a missing file leads to a new key; an unreadable one must not be replaced
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+};
+
+/**
+ * One look at the file: its keys, "empty" while it holds none yet, or undefined if there is no file. The file is opened
+ * once, and its kind, its permissions, its content and the chmod all go through that one handle: the path may name
+ * another file from one call to the next, an open file stays the file it is.
+ */
+const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
+  const handle = await opened(file);
+  if (!handle) return undefined;
+  try {
+    const info = await handle.stat();
+    // A FIFO or a device gives whatever its other end says, and reading it may never end. Nothing is read from them.
+    if (!info.isFile()) throw new Error(`${file}: the key file is not a regular file; nothing was read from it`);
+    // Windows has no such modes; there the folder's permissions decide
+    const mode = process.platform === "win32" ? 0 : info.mode;
+    // Before the content counts for anything and before the file is closed: whoever may write to the file may have put a
+    // key of their own into it. Closing it would hide that, and keeps nobody out who has opened the file before or
+    // reaches it through another mount of the volume. The message names the file, never what it says.
+    if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
+      throw new Error(
+        `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again`,
+      );
+    }
+    const content = await handle.readFile("utf8");
+    if (content.trim() === "") return "empty";
+    const keys = keysOf(file, content);
+    if ((mode & GROUP_OR_OTHERS) !== 0) {
+      // Only a read-only file system (EROFS), as with a mounted secret, is accepted: who may read the file is then the
+      // operator's choice. Any other failure (EPERM, EACCES) stops the start instead of leaving the key open. The
+      // system's error for an open file does not say which file it is, so the path is put in front.
+      await handle.chmod(OWNER_ONLY).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EROFS") throw Object.assign(new Error(`${file}: ${error.message}`, { cause: error }), { code: error.code });
+      });
+    }
+    return keys;
+  } finally {
+    await handle.close();
+  }
+};
+
 const read = async (file: string): Promise<KeyRing | undefined> => {
-  let content = await textOf(file);
+  let found = await look(file);
   // Creating the file and writing the key into it are two steps (loadKeyFile): an empty file is most likely another
-  // start between them and gets a moment to finish. One that stays empty is refused like any other damaged file.
-  for (let waited = 0; content?.trim() === "" && waited < WRITE_WAIT_MS; waited += WRITE_POLL_MS) {
+  // start between them and gets a moment to finish. Every look opens the file anew and judges it anew.
+  for (let waited = 0; found === "empty" && waited < WRITE_WAIT_MS; waited += WRITE_POLL_MS) {
     await sleep(WRITE_POLL_MS);
-    content = await textOf(file);
+    found = await look(file);
   }
-  if (content === undefined) return undefined;
-  // Windows has no such modes; there the folder's permissions decide
-  const mode = process.platform === "win32" ? 0 : (await stat(file)).mode;
-  // Before the content counts for anything and before the file is closed: whoever may write to the file may have put a
-  // key of their own into it. Closing it would hide that, and keeps nobody out who has opened the file before or
-  // reaches it through another mount of the volume. The message names the file, never what it says.
-  if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
-    throw new Error(
-      `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again`,
-    );
-  }
-  const keys = keysOf(file, content);
-  if ((mode & 0o077) !== 0) {
-    // Only a read-only file system (EROFS), as with a mounted secret, is accepted: who may read the file is then the
-    // operator's choice. Any other failure (EPERM, EACCES) stops the start instead of leaving the key open.
-    await chmod(file, OWNER_ONLY).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EROFS") throw error;
-    });
-  }
-  return keys;
+  // One that stays empty is refused like any other file without a key: of no content, keysOf makes that refusal
+  return found === "empty" ? keysOf(file, "") : found;
 };
 
 /**
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
- * 0700; an existing file is read, and refused if its group or others may write to it, if a line of it is not a key or
- * if it holds no key. Any other right of its group or others is taken away (mode 0600), except on a read-only file
- * system, where the file is left as it is.
+ * 0700; an existing file is read, and refused if it is not a regular file, if its group or others may write to it, if a
+ * line of it is not a key or if it holds no key. Any other right of its group or others is taken away (mode 0600),
+ * except on a read-only file system, where the file is left as it is.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);

@@ -20,7 +20,7 @@ type Call<A extends unknown[], R> = (...args: A) => Promise<R>;
 // Hoisted with the mock below, which is set up before anything else in this file runs
 const exchange = vi.hoisted(() => {
   /** What happens to the file at one moment of the next start; taken away once it ran */
-  const state: { planned?: { moment: Moment; run: () => Promise<void> } } = {};
+  const state: { planned?: { moment: Moment; run: () => Promise<void> }; opened: number; closed: number } = { opened: 0, closed: 0 };
   const reached = async (moment: Moment) => {
     if (state.planned?.moment !== moment) return;
     const { run } = state.planned;
@@ -41,12 +41,19 @@ const exchange = vi.hoisted(() => {
       await reached("before chmod");
       return call(...args);
     };
-  return { state, reached, followed, beforeChmod };
+  /** The call that closes an open file, counted once it has */
+  const counted =
+    (close: () => Promise<void>): (() => Promise<void>) =>
+    async () => {
+      await close();
+      state.closed += 1;
+    };
+  return { state, reached, followed, beforeChmod, counted };
 });
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
-  const { reached, followed, beforeChmod } = exchange;
+  const { state, reached, followed, beforeChmod, counted } = exchange;
   return {
     ...real,
     readFile: followed(real.readFile, "first step", "first look"),
@@ -57,6 +64,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       handle.readFile = followed(handle.readFile.bind(handle), "first look") as typeof handle.readFile;
       handle.stat = followed(handle.stat.bind(handle), "first look") as typeof handle.stat;
       handle.chmod = beforeChmod(handle.chmod.bind(handle));
+      handle.close = counted(handle.close.bind(handle));
+      state.opened += 1;
       await reached("first step");
       return handle;
     },
@@ -75,7 +84,7 @@ beforeEach(async () => {
   file = join(dir, "secret.key");
 });
 afterEach(async () => {
-  exchange.state.planned = undefined;
+  Object.assign(exchange.state, { planned: undefined, opened: 0, closed: 0 });
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -154,6 +163,36 @@ describe.skipIf(!posix)("Key file that is replaced during a start", () => {
     expect(replaced).toBe(true);
     expect(result).toBe(REFUSED_AS_WRITABLE);
     expect(await modeOf(file)).toBe("660");
+  });
+});
+
+describe.skipIf(!posix)("Key file, once a start is done with it", () => {
+  it("every file a start opened is closed again, whether it gave its key, was closed for others, kept the start waiting or was refused", async () => {
+    const outcomes: string[] = [];
+    const note = (result: string) => outcomes.push(result.startsWith("refused: ") ? "refused" : result);
+    for (const [content, mode] of [
+      [`${KEY_BASE64}\n`, "600"],
+      [`${KEY_BASE64}\n`, "644"],
+      [`${KEY_BASE64}\n`, "660"],
+      ["not a key", "600"],
+    ] as const) {
+      await put(file, content, mode);
+      note(await start());
+    }
+    // Still empty at the first looks, with a key at a later one: each look opens the file anew
+    await put(file, "", "600");
+    const waiting = start();
+    await sleep(50);
+    await writeFile(file, `${KEY_BASE64}\n`);
+    note(await waiting);
+    await rm(file);
+    await mkdir(file);
+    note(await start());
+    expect(outcomes).toEqual([KEY_ID, KEY_ID, "refused", "refused", KEY_ID, "refused"]);
+    const { opened, closed } = exchange.state;
+    // Seven looks at the least: one for each start and one more while the file was empty
+    expect(opened).toBeGreaterThanOrEqual(7);
+    expect({ opened, closed }).toEqual({ opened, closed: opened });
   });
 });
 
