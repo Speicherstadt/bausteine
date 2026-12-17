@@ -185,6 +185,36 @@ describe("reading a PDF", () => {
     expect((word?.y ?? 0) + (word?.height ?? 0)).toBeGreaterThan(FIRST_BASELINE);
   });
 
+  it("returns diagonal text separately on request, preserving case and page numbers", async () => {
+    const pdf = source(
+      "diagonal",
+      textPdf([
+        { lines: ["Firma"], diagonal: "Entwurf einer Zeichnung" },
+        { lines: [], diagonal: "ENTWURF" },
+        { lines: ["Rechnung"], diagonal: "Musterfirma" },
+        { lines: [] },
+      ]),
+    );
+    const read = reader();
+    const options = { includeDiagonal: true };
+    const first = await read.pageText(pdf, 1, options);
+    expect(first.diagonalLines).toEqual(["Entwurf einer Zeichnung"]);
+    expect(first.lines.map((line) => line.words.map((word) => word.text))).toEqual([["Firma"]]);
+    expect((await read.pageText(pdf, 2, options)).diagonalLines).toEqual(["ENTWURF"]);
+    expect((await read.pageText(pdf, 3, options)).diagonalLines).toEqual(["Musterfirma"]);
+    expect((await read.pageText(pdf, 4, options)).diagonalLines).toEqual([]);
+    const ordinary = await read.pageText(pdf, 1);
+    expect(ordinary.lines).toEqual(first.lines);
+    expect(ordinary).not.toHaveProperty("diagonalLines");
+  });
+
+  it("counts diagonal words against the same page limit only when requested", async () => {
+    const pdf = source("limited", textPdf([{ lines: ["Firma"], diagonal: "Zwei Worte" }]));
+    const read = reader({ maxWords: 2 });
+    expect((await read.pageText(pdf, 1)).truncated).toBe(false);
+    expect(await read.pageText(pdf, 1, { includeDiagonal: true })).toMatchObject({ diagonalLines: ["Zwei"], truncated: true });
+  });
+
   it("gives no lines for a page without text, as a scan is", async () => {
     expect(await reader().pageText(source("scan", textPdf([{ lines: [] }])), 1)).toEqual({ width: 595, height: 842, lines: [], truncated: false });
   });

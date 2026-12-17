@@ -70,7 +70,8 @@ export interface PdfReader {
   info: (source: PdfSource) => Promise<PdfInfo>;
   /** `page` counts from 1; `width` is the wanted width in pixels */
   pageImage: (source: PdfSource, page: number, width: number) => Promise<PageImage>;
-  pageText: (source: PdfSource, page: number) => Promise<PageText>;
+  /** Request diagonal lines separately when checking text that may be printed at an angle. */
+  pageText: (source: PdfSource, page: number, options?: { includeDiagonal?: boolean }) => Promise<PageText>;
   /**
    * Where `query` stands in the first `maxPages` pages, without regard to case and across line breaks. Up to 256
    * characters; one without a letter or digit finds nothing and costs no job
@@ -317,7 +318,7 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
       const image = (await run(source, { op: "image", page, width: finite(width), maxPixels })) as ImageResult;
       return { ...image, bytes: new Uint8Array(Buffer.from(image.bytes, "base64")) };
     },
-    pageText: (source, page) => run(source, { op: "text", page, maxWords }) as Promise<PageText>,
+    pageText: (source, page, options) => run(source, { op: "text", page, maxWords, includeDiagonal: options?.includeDiagonal === true }) as Promise<PageText>,
     search: async (source, query): Promise<SearchResult> => {
       if (typeof query !== "string" || query.length > MAX_QUERY) throw new RangeError(`query must be a string of at most ${MAX_QUERY} characters`);
       const trimmed = query.trim().replace(/\s+/g, " ");

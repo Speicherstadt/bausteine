@@ -67,7 +67,7 @@ function run(mupdf: typeof MuPdf, request: WorkerRequest): InfoResult | ImageRes
   if (request.op === "info") return info(doc, request.maxPages);
   if (request.op === "image") return image(mupdf, doc, request.page, request.width, request.maxPixels);
   if (request.op === "search") return search(doc, request.query, request.maxHits, request.maxPages);
-  return text(doc, request.page, request.maxWords);
+  return text(doc, request.page, request.maxWords, request.includeDiagonal);
 }
 
 function documentFor(mupdf: typeof MuPdf, request: WorkerRequest): Document {
@@ -136,13 +136,13 @@ function image(mupdf: typeof MuPdf, doc: Document, number: number, width: number
   }
 }
 
-function text(doc: Document, number: number, maxWords: number): PageText {
+function text(doc: Document, number: number, maxWords: number, includeDiagonal: boolean): PageText {
   const page = loadPage(doc, number);
   try {
     const [x0, y0, x1, y1] = page.getBounds();
     const structured = page.toStructuredText("");
     try {
-      const lines = collectLines(maxWords);
+      const lines = collectLines(maxWords, includeDiagonal);
       structured.walk({
         beginLine: (_bbox, _wmode, direction) => lines.beginLine(direction),
         onChar: (char, _origin, _font, _size, quad) => lines.char(char, quad),

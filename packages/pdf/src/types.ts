@@ -50,6 +50,8 @@ export interface Line {
 export interface PageText extends PageSize {
   /** Empty for a scan without a text layer */
   lines: Line[];
+  /** With includeDiagonal: text excluded from the selectable lines, in its original case, one space between words */
+  diagonalLines?: string[];
   /** The page has more words than `maxWords` of the reader */
   truncated: boolean;
 }

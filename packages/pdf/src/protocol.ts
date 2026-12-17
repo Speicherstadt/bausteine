@@ -13,7 +13,7 @@ export const MAX_OPEN = 2;
 export type Job =
   | { op: "info"; maxPages: number }
   | { op: "image"; page: number; width: number; maxPixels: number }
-  | { op: "text"; page: number; maxWords: number }
+  | { op: "text"; page: number; maxWords: number; includeDiagonal: boolean }
   | { op: "search"; query: string; maxHits: number; maxPages: number };
 
 export type WorkerRequest = Job & {
