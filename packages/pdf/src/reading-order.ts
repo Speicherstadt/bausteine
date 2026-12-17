@@ -130,7 +130,10 @@ function fitsGrid(row: Row, grid: Row): boolean {
  * grid is not a change, and the first data row may have gaps of its own. */
 function changesGrid(above: Row, row: Row, below: Row, next?: Row): boolean {
   if (!next || below.length <= row.length || above.length !== row.length) return false;
-  return fitsGrid(row, above) && fitsGrid(next, below) && !fitsGrid(row, below);
+  if (!fitsGrid(row, above) || !fitsGrid(next, below)) return false;
+  // A date can happen to end at the right edge of a label. Both upper rows
+  // must fit the lower grid for this to be a table with previously empty cells.
+  return !fitsGrid(row, below) || !fitsGrid(above, below);
 }
 
 /** Split before assigning columns so a narrow column in the next table cannot cut through a name above it. */
