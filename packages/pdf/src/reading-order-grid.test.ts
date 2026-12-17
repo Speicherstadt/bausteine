@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { type Line, readingBlocks } from "./index.ts";
+import { type Line, readingBlocks, tableRows } from "./index.ts";
 import { textPdf } from "./testing/pdf.ts";
 import { closingReaders, source } from "./testing/readers.ts";
 
@@ -176,4 +176,43 @@ it.each([true, false])("separates a table with fewer cells than the letterhead (
   expect(blocks.map(({ rows }) => rows.length)).toEqual([city ? 4 : 3, 2]);
   expect(blocks[0]!.columns[0]!.lines.map(text)).toEqual(["Beispiel GmbH", "Hafenweg 3", "20457", ...(city ? ["Hamburg"] : [])]);
   expect(blocks[1]!.columns[1]!.lines.map(text)[0]).toBe(city ? "Rechnung" : "Hamburg");
+});
+
+it("preserves debit and credit columns when a statement prints each date only once", async () => {
+  // Left-aligned labels, right-aligned amounts. The first three entries share a date.
+  const cells = [
+    cell(40, 50, "Date"),
+    cell(140, 50, "Description"),
+    cell(240, 50, "Debit"),
+    cell(340, 50, "Credit"),
+    cell(440, 50, "Balance"),
+    cell(40, 66, "01.03.2026"),
+    cell(140, 66, "Paper"),
+    cell(252, 66, "12.00"),
+    cell(452, 66, "200.00"),
+    cell(140, 82, "Ink"),
+    cell(252, 82, "10.00"),
+    cell(452, 82, "190.00"),
+    cell(140, 98, "Pens"),
+    cell(252, 98, "15.00"),
+    cell(452, 98, "175.00"),
+    cell(40, 114, "02.03.2026"),
+    cell(140, 114, "Refund"),
+    cell(352, 114, "10.00"),
+    cell(452, 114, "185.00"),
+    cell(40, 130, "03.03.2026"),
+    cell(140, 130, "Transfer"),
+    cell(352, 130, "50.00"),
+    cell(452, 130, "235.00"),
+  ];
+  const page = await reader().pageText(source("statement", textPdf([{ lines: [], cells }])), 1);
+  expect(tableRows(page).rows.map(({ cells }) => cells.map(({ column }) => column))).toEqual([
+    [0, 1, 2, 3, 4],
+    [0, 1, 2, 4],
+    [1, 2, 4],
+    [1, 2, 4],
+    [0, 1, 3, 4],
+    [0, 1, 3, 4],
+  ]);
+  expect(readingBlocks(page).blocks).toHaveLength(1);
 });
