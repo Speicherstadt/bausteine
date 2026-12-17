@@ -12,7 +12,7 @@ One dependency, `mupdf` (AGPL-3.0-or-later).
 ## Reading on the server
 
 ```ts
-import { createPdfReader, PdfError } from "@speicherstadt/pdf";
+import { createPdfReader } from "@speicherstadt/pdf";
 
 const reader = createPdfReader();
 // key identifies the bytes; load is called only when the worker does not hold the document
@@ -74,8 +74,20 @@ All three helpers preserve the original lines and word boxes, page size, `trunca
 Writing directions appear in the order first encountered. Within each direction, extra space between rows and
 lines spanning several cells can separate blocks. Each block groups columns by overlapping text or starts
 within four points. A final line aligned with the column above can stay with it when a narrower grid follows
-after a little extra space. With uniform spacing, an address line and a heading over the next table can
-look alike. Merged cells and overlapping text can also be ambiguous.
+after a little extra space. With uniform spacing, a new block can start when the next grid has more
+columns and at least one previous column start disappears. Two rows on each side must confirm the grids.
+
+A single line at uniform spacing can look like both the end of one column and a heading across the next
+table. `readingBlocks` keeps that line separate. When the line aligns with one column in the preceding
+multi-column block and spans at least two cells below, that block also offers a `continuedColumn`.
+It contains the original lines of the column followed by the ambiguous line. For a phrase search, try
+both readings. For ordinary text output, use just `columns` so the line appears once.
+
+```ts
+const candidates = blocks.flatMap(({ columns, continuedColumn }) =>
+  continuedColumn ? [...columns, continuedColumn] : columns
+);
+```
 
 #### One table with a shared header
 
@@ -94,7 +106,10 @@ Choose one header cell per column in reading order. Its start marks the column i
 The grid allows up to four points of header indent, capped at half the distance between adjacent starts.
 Use rows in the same page coordinates. Fragments in one cell join in reading order with their original word
 boxes. Empty columns keep their numbers. Rows with a different rotation or an empty reference stay unchanged.
-Use the default block-local columns for unrelated tables or when the labels do not mark the column starts.
+For a label indented further than four points, try `alignTableRows(data, header, { matchByOverlap: true })`.
+This compares the full extent of each cell in the writing direction with the label text. If exactly one
+label overlaps, the cell belongs to that column. Touching edges do not count. With zero or multiple matches
+the usual start-based rule applies. Keep block-local columns for unrelated tables.
 
 ### Image size and format
 
@@ -127,8 +142,23 @@ ignored. To stop the underlying I/O as well, pass the same signal to the operati
 
 ### Errors and search
 
-A failed call rejects with a `PdfError`. Its `message` is fixed and never quotes the document; `code` says what to tell
-the user:
+Use `isPdfError(error)` when two bundles share a reader. Each copy of the package has its own `PdfError`
+constructor, so `instanceof` only works with the copy that created the error.
+
+```ts
+import { isPdfError } from "@speicherstadt/pdf";
+
+try {
+  await reader.pageCount(source);
+} catch (error) {
+  if (!isPdfError(error)) throw error;
+  console.warn(error.code);
+}
+```
+
+The check recognises the original error object across copies that provide this helper and share the same
+`globalThis`. It rejects serialised or cloned errors and unrelated errors with the same name and code.
+A reader error has a fixed message that never quotes the document. Use its code to decide how to respond.
 
 | `code` | Meaning |
 |---|---|
