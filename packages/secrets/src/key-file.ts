@@ -27,9 +27,10 @@ const WRITE_WAIT_MS = 1000;
 const WRITE_POLL_MS = 10;
 /** More than a key file holds: a key is a line of 45 bytes, so 64 KiB take a ring of over a thousand keys */
 const SIZE_LIMIT = 64 * 1024;
-/** How both refusals over permissions end: where chmod is no way out, the key comes from somewhere else */
-const WHERE_THE_MODE_DOES_NOT_STAY =
-  "Where the mode of a file does not stay as set (a file system without Unix permissions, a Kubernetes volume with fsGroup), keep the key file elsewhere, or provide the key as a secret mounted read-only or from the environment";
+/** How the refusals over permissions and over the owner end: where chmod or chown is no way out, the key comes from somewhere else */
+const ELSEWHERE = "keep the key file elsewhere, or provide the key as a secret mounted read-only or from the environment";
+const WHERE_THE_MODE_DOES_NOT_STAY = `Where the mode of a file does not stay as set (a file system without Unix permissions, a Kubernetes volume with fsGroup), ${ELSEWHERE}`;
+const WHERE_THE_OWNER_DOES_NOT_CHANGE = `Where the owner of a file cannot be changed (a file system that sets the owner itself, a user the container does not know), ${ELSEWHERE}`;
 
 /** The keys of the lines. One line that is no key refuses the whole file: skipped, it would be an old key gone missing. */
 const keysOf = (file: string, content: string): KeyRing => {
@@ -51,10 +52,10 @@ const keysOf = (file: string, content: string): KeyRing => {
   return [current, ...old];
 };
 
-/** The system's error for an open file does not say which file it is, so the path is put in front */
-const named = (file: string, error: unknown): Error => {
+/** The system's error for an open file does not say which file it is, so the path is put in front; `wayOut` is what the error leaves to say */
+const named = (file: string, error: unknown, wayOut = ""): Error => {
   const { code, message } = error as NodeJS.ErrnoException;
-  return Object.assign(new Error(`${file}: ${message}`, { cause: error }), { code });
+  return Object.assign(new Error(`${file}: ${message}${wayOut}`, { cause: error }), { code });
 };
 
 /** The file opened for reading, or undefined if there is no file */
@@ -71,22 +72,25 @@ const opened = async (file: string): Promise<FileHandle | undefined> => {
 };
 
 /**
- * The permissions of the file, refused if it belongs to another user than the app's or root, or if its group or others
- * may write to it: whoever owns the file or may write to it may have put a key of their own into it. Root is no
- * exception as the user of the app, and none is needed as the owner: root reads and writes every file as it is. Closing
- * the file would hide that others could write to it, and keeps nobody out who has opened it before or reaches it through
- * another mount of the volume. The messages name the file, never what it says.
+ * The file as `info` shows it, refused if it belongs to another user than the app's or root, or if its group or others
+ * may write to it: whoever owns the file or may write to it may have put a key of their own into it. A file of root is
+ * taken because root can rewrite every file anyway, whoever owns it, and because a mounted secret is root's, as in
+ * Kubernetes. An app that runs as root gets no exception: its file has to be root's. Closing the file would hide that
+ * others could write to it, and keeps nobody out who has opened it before or reaches it through another mount of the
+ * volume. The messages name the file, never what it says. Returns the mode and the owner the file was taken with.
  */
-const permissionsOf = (file: string, info: Stats): number => {
+const judged = (file: string, info: Stats): Pick<Stats, "mode" | "uid"> => {
   // Windows has no such owners and no such modes: the checks are skipped there, and access to the file and to its
-  // folder is restricted with Windows ACLs, each on its own (the folder's do not decide for the file)
-  if (process.platform === "win32") return 0;
+  // folder is restricted with Windows ACLs, each on its own (the folder's do not decide for the file). Mode 0 leaves
+  // nothing to take away afterwards.
+  if (process.platform === "win32") return { mode: 0, uid: info.uid };
   // The user the system judges this process by when it opens a file
   const user = process.geteuid?.();
   if (info.uid !== 0 && info.uid !== user) {
-    const chown = user === 0 ? "chown root" : `chown ${user} (the user of the app) or chown root`;
+    // chown root is no advice for an app that is not root: it cannot close a file of root, nor open one that is closed
+    const roots = user === 0 ? "" : "A file of root is read as well, but only from a read-only mount. ";
     throw new Error(
-      `${file}: the key file belongs to another user (uid ${info.uid}), who can replace the key in it. Make sure it still holds your key, then run ${chown} on the file and start again`,
+      `${file}: the key file belongs to another user (uid ${info.uid}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${user}; where a container maps users, to the user who is ${user} inside it) and start again. ${roots}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`,
     );
   }
   if ((info.mode & GROUP_OR_OTHERS_WRITE) !== 0) {
@@ -94,7 +98,7 @@ const permissionsOf = (file: string, info: Stats): number => {
       `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again. ${WHERE_THE_MODE_DOES_NOT_STAY}`,
     );
   }
-  return info.mode;
+  return info;
 };
 
 /**
@@ -102,14 +106,24 @@ const permissionsOf = (file: string, info: Stats): number => {
  * where the mount gives every file one mode (NTFS, exFAT, FAT, CIFS without Unix extensions), chmod reports success and
  * changes nothing, and the key would stay open without a word. Only a read-only file system (EROFS), as with a mounted
  * secret, is accepted: who may read the file is then the operator's choice. Any other failure (EPERM, EACCES) stops
- * the start instead of leaving the key open.
+ * the start instead of leaving the key open. `owner` is whom the file belongs to.
  */
-const keepOthersOut = async (file: string, handle: FileHandle): Promise<void> => {
+const keepOthersOut = async (file: string, handle: FileHandle, owner: number): Promise<void> => {
   try {
     await handle.chmod(OWNER_ONLY);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EROFS") return;
-    throw named(file, error);
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EROFS") return;
+    const user = process.geteuid?.();
+    // Only its owner changes the mode of a file. The file of another owner that got this far is root's.
+    const roots = code === "EPERM" && owner !== user;
+    throw named(
+      file,
+      error,
+      roots
+        ? `. The key file belongs to root and is open to its group or to others, which only its owner can change: give the file to the user of the app (chown ${user}), or mount it read-only`
+        : "",
+    );
   }
   const left = (await handle.stat()).mode & 0o777;
   if ((left & GROUP_OR_OTHERS) !== 0) {
@@ -153,15 +167,15 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
     if (!info.isFile()) throw new Error(`${file}: the key file is not a regular file; nothing was read from it`);
     // Before anything is read: what another user owns or others may write is not taken in at all, and closing the file
     // in time for the second look below would hide that they could
-    permissionsOf(file, info);
+    judged(file, info);
     const content = await contentOf(file, handle);
     // Again, as the file is now that it was read: it may have been given away or opened to others since the first
     // look. Before the content counts for anything and before the file is closed, which goes by these permissions,
     // not the earlier ones. The kind of an open file cannot change, so it is not looked at again.
-    const mode = permissionsOf(file, await handle.stat());
+    const { mode, uid } = judged(file, await handle.stat());
     if (content.trim() === "") return "empty";
     const keys = keysOf(file, content);
-    if ((mode & GROUP_OR_OTHERS) !== 0) await keepOthersOut(file, handle);
+    if ((mode & GROUP_OR_OTHERS) !== 0) await keepOthersOut(file, handle, uid);
     return keys;
   } finally {
     await handle.close();
@@ -203,6 +217,11 @@ export const loadKeyFile = async (file: string): Promise<KeyRing> => {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
   const keys = await read(file);
-  if (!keys) throw new Error(`${file}: the key file disappeared while it was being created`);
+  // To the system the file was there when it was to be created and missing when it was to be opened
+  if (!keys) {
+    throw new Error(
+      `${file}: the key file cannot be opened although it is there or was just created: a link that leads nowhere, or a file that disappeared while it was being created`,
+    );
+  }
   return keys;
 };
