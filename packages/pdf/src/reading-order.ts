@@ -111,20 +111,22 @@ function alignedAbove(above: Row, row: Row, below: Row): Position | undefined {
   }
 }
 
-/** With no extra space and no final single line, require two consistent rows on
- * each side. Simply filling a gap in an existing grid must not split a table. */
-function changesGrid(above: Row, row: Row, below: Row, next?: Row): boolean {
-  if (!next || below.length <= row.length) return false;
-  const sameStart = (a: Position, b: Position) => hundredths(Math.abs(a.start - b.start)) <= INDENT;
-  const sameGrid = (a: Row, b: Row) => a.length === b.length && a.every((cell, i) => sameStart(cell, b[i]!));
-  if (!sameGrid(above, row) || !sameGrid(below, next)) return false;
-  // Both rows are sorted. Check whether a previous column has disappeared.
-  let lower = 0;
+/** Compare sorted column starts in one pass. Empty cells may skip starts. */
+function fitsGrid(row: Row, grid: Row): boolean {
+  let i = 0;
   for (const cell of row) {
-    while (lower < below.length && hundredths(cell.start - below[lower]!.start) > INDENT) lower++;
-    if (lower === below.length || !sameStart(cell, below[lower]!)) return true;
+    while (i < grid.length && hundredths(cell.start - grid[i]!.start) > INDENT) i++;
+    if (i === grid.length || hundredths(Math.abs(cell.start - grid[i]!.start)) > INDENT) return false;
+    i++;
   }
-  return false;
+  return true;
+}
+
+/** Require two consistent rows on each side. Filling gaps in the existing
+ * grid is not a change, and the first data row may have gaps of its own. */
+function changesGrid(above: Row, row: Row, below: Row, next?: Row): boolean {
+  if (!next || below.length <= row.length || above.length !== row.length) return false;
+  return fitsGrid(row, above) && fitsGrid(next, below) && !fitsGrid(row, below);
 }
 
 /** Split before assigning columns so a narrow column in the next table cannot cut through a name above it. */
