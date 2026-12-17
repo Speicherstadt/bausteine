@@ -91,6 +91,13 @@ function spans(row: Row, neighbour?: Row): boolean {
   return neighbour.filter((cell) => line.start < cell.end && line.end > cell.start).length >= 2;
 }
 
+/** Left-, right- or centre-aligned in the writing direction. */
+function aligned(previous: Position, line: Position): boolean {
+  const left = previous.start - line.start;
+  const right = previous.end - line.end;
+  return hundredths(Math.min(Math.abs(left), Math.abs(right), Math.abs((left + right) / 2))) <= INDENT;
+}
+
 /** A column of the upper grid ends over two narrower cells of the lower one.
  * Walk the sorted rows together, including when the last row still has both columns. */
 function alignedAbove(above: Row, row: Row, below: Row): Position | undefined {
@@ -104,19 +111,16 @@ function alignedAbove(above: Row, row: Row, below: Row): Position | undefined {
     const previous = above[upper];
     if (!previous || previous.start >= line.end || (above[upper + 1]?.start ?? Infinity) < line.end) continue;
     if ((below[lower + 1]?.start ?? Infinity) >= line.end) continue;
-    // Left-, right- or centre-aligned with the previous line.
-    const left = previous.start - line.start;
-    const right = previous.end - line.end;
-    if (hundredths(Math.min(Math.abs(left), Math.abs(right), Math.abs((left + right) / 2))) <= INDENT) return previous;
+    if (aligned(previous, line)) return previous;
   }
 }
 
-/** Compare sorted column starts in one pass. Empty cells may skip starts. */
+/** Compare sorted cells in one pass. Empty cells may skip starts. */
 function fitsGrid(row: Row, grid: Row): boolean {
   let i = 0;
   for (const cell of row) {
-    while (i < grid.length && hundredths(cell.start - grid[i]!.start) > INDENT) i++;
-    if (i === grid.length || hundredths(Math.abs(cell.start - grid[i]!.start)) > INDENT) return false;
+    while (i < grid.length && !aligned(grid[i]!, cell)) i++;
+    if (i === grid.length) return false;
     i++;
   }
   return true;
