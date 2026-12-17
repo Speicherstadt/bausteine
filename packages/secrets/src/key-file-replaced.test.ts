@@ -299,6 +299,13 @@ describe.skipIf(!posix)("Key file that is no file", () => {
     expect(await startInTime()).toBe("refused: <file>: the key file is not a regular file; nothing was read from it");
   });
 
+  // The second look at the permissions would not notice: it says nothing about what kind of file was opened
+  it("Angriff: a FIFO that a key file takes the place of once the start has opened it is refused all the same: the start judges what it opened", async () => {
+    expect(spawnSync("mkfifo", ["-m", "600", file]).status).toBe(0);
+    const { replaced, result } = await startWithExchange("first step", { content: `${KEY_BASE64}\n`, mode: "600" });
+    expect({ replaced, result }).toEqual({ replaced: true, result: "refused: <file>: the key file is not a regular file; nothing was read from it" });
+  });
+
   it("Angriff: a device or a folder in the place of the key file is refused as what it is", async () => {
     // A link to a device is all a user needs who cannot make a device; /dev/zero would be read without end
     await symlink("/dev/null", file);
