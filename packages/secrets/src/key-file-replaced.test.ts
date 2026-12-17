@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import type { FileHandle } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +22,7 @@ type Call<A extends unknown[], R> = (...args: A) => Promise<R>;
 // Hoisted with the mock below, which is set up before anything else in this file runs
 const exchange = vi.hoisted(() => {
   /** What happens to the file at one moment of the next start; taken away once it ran */
-  const state: { planned?: { moment: Moment; run: () => Promise<void> }; opened: number; closed: number } = { opened: 0, closed: 0 };
+  const state: { planned?: { moment: Moment; run: () => Promise<void> }; opened: number; closed: number; readAtMost?: number } = { opened: 0, closed: 0 };
   const reached = async (moment: Moment) => {
     if (state.planned?.moment !== moment) return;
     const { run } = state.planned;
@@ -43,14 +44,21 @@ const exchange = vi.hoisted(() => {
       await reached(moment);
       return call(...args);
     };
-  /** The read of an open file, with the moment it reaches once it has given nothing */
-  const readEmpty =
-    <A extends unknown[], R>(read: Call<A, R>): Call<A, R> =>
-    async (...args) => {
-      const content = await read(...args);
-      if (content === "") await reached("empty read");
-      return content;
-    };
+  /**
+   * The read of an open file, which gives at most `state.readAtMost` bytes at a time, with the moments it reaches:
+   * "before read" right before it, "empty read" once the file has given nothing, "first look" once it has returned
+   */
+  const followedRead = (read: FileHandle["read"]): FileHandle["read"] => {
+    let given = 0;
+    return (async (buffer: Uint8Array, offset: number, length: number) => {
+      await reached("before read");
+      const result = await read(buffer, offset, Math.min(length, state.readAtMost ?? length));
+      given += result.bytesRead;
+      if (given === 0) await reached("empty read");
+      await reached("first look");
+      return result;
+    }) as FileHandle["read"];
+  };
   /** The call that closes an open file, counted once it has */
   const counted =
     (close: () => Promise<void>): (() => Promise<void>) =>
@@ -58,12 +66,12 @@ const exchange = vi.hoisted(() => {
       await close();
       state.closed += 1;
     };
-  return { state, reached, followed, preceded, readEmpty, counted };
+  return { state, reached, followed, preceded, followedRead, counted };
 });
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
-  const { state, reached, followed, preceded, readEmpty, counted } = exchange;
+  const { state, reached, followed, preceded, followedRead, counted } = exchange;
   return {
     ...real,
     readFile: followed(preceded(real.readFile, "before read"), "first step", "first look"),
@@ -72,7 +80,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     writeFile: preceded(real.writeFile, "before create"),
     open: async (...args: Parameters<typeof real.open>) => {
       const handle = await real.open(...args);
-      handle.readFile = followed(readEmpty(preceded(handle.readFile.bind(handle), "before read")), "first look") as typeof handle.readFile;
+      handle.read = followedRead(handle.read.bind(handle));
       handle.stat = followed(handle.stat.bind(handle), "first look") as typeof handle.stat;
       handle.chmod = preceded(handle.chmod.bind(handle), "before chmod");
       handle.close = counted(handle.close.bind(handle));
@@ -96,7 +104,7 @@ beforeEach(async () => {
   file = join(dir, "secret.key");
 });
 afterEach(async () => {
-  Object.assign(exchange.state, { planned: undefined, opened: 0, closed: 0 });
+  Object.assign(exchange.state, { planned: undefined, opened: 0, closed: 0, readAtMost: undefined });
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -301,6 +309,15 @@ describe.skipIf(!posix)("Key file, once a start is done with it", () => {
     // Seven looks: one for each start and one more while the file was empty
     const { opened, closed } = exchange.state;
     expect({ opened, closed }).toEqual({ opened: 7, closed: 7 });
+  });
+});
+
+describe.skipIf(!posix)("Key file that is read in pieces", () => {
+  // A read gives what is there at the moment, not what was asked for, as on a network file system
+  it("a key file the system hands out seven bytes at a time is read to its end", async () => {
+    await put(file, `${OTHER_KEY_BASE64}\n\n${KEY_BASE64}\n`, "600");
+    exchange.state.readAtMost = 7;
+    expect(await start()).toBe(`${OTHER_ID},${KEY_ID}`);
   });
 });
 

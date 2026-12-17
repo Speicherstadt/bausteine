@@ -25,6 +25,8 @@ const FOLDER_OWNER_ONLY = 0o700;
 /** How long a start waits for another start that has created the file and not yet written the key into it */
 const WRITE_WAIT_MS = 1000;
 const WRITE_POLL_MS = 10;
+/** More than a key file holds: a key is a line of 45 bytes, so 64 KiB take a ring of over a thousand keys */
+const SIZE_LIMIT = 64 * 1024;
 /** How both refusals over permissions end: where chmod is no way out, the key comes from somewhere else */
 const WHERE_THE_MODE_DOES_NOT_STAY =
   "Where the mode of a file does not stay as set (a file system without Unix permissions, a Kubernetes volume with fsGroup), keep the key file elsewhere, or provide the key as a secret mounted read-only or from the environment";
@@ -47,6 +49,12 @@ const keysOf = (file: string, content: string): KeyRing => {
   const [current, ...old] = found.map((one) => one.key);
   if (!current) throw new Error(`${file}: not a key (expected 32 bytes as base64 or base64url); the file is left untouched`);
   return [current, ...old];
+};
+
+/** The system's error for an open file does not say which file it is, so the path is put in front */
+const named = (file: string, error: unknown): Error => {
+  const { code, message } = error as NodeJS.ErrnoException;
+  return Object.assign(new Error(`${file}: ${message}`, { cause: error }), { code });
 };
 
 /** The file opened for reading, or undefined if there is no file */
@@ -100,16 +108,34 @@ const keepOthersOut = async (file: string, handle: FileHandle): Promise<void> =>
   try {
     await handle.chmod(OWNER_ONLY);
   } catch (error) {
-    const { code, message } = error as NodeJS.ErrnoException;
-    if (code === "EROFS") return;
-    // The system's error for an open file does not say which file it is, so the path is put in front
-    throw Object.assign(new Error(`${file}: ${message}`, { cause: error }), { code });
+    if ((error as NodeJS.ErrnoException).code === "EROFS") return;
+    throw named(file, error);
   }
   const left = (await handle.stat()).mode & 0o777;
   if ((left & GROUP_OR_OTHERS) !== 0) {
     const mode = left.toString(8).padStart(4, "0");
     throw new Error(`${file}: chmod 600 left the key file open to its group or to others (mode ${mode}). ${WHERE_THE_MODE_DOES_NOT_STAY}`);
   }
+};
+
+/**
+ * What the open file holds, as text, read up to the limit and no further: a file of gigabytes would take the memory of
+ * the app, and the size the system reports says nothing (0 for /proc/self/pagemap, which does not end). A read gives
+ * what is there at the moment, so it is repeated until the file ends. The bytes lie in memory of their own, not in the
+ * pool of Node's small Buffers (key.ts).
+ */
+const contentOf = async (file: string, handle: FileHandle): Promise<string> => {
+  const bytes = new Uint8Array(SIZE_LIMIT + 1);
+  let length = 0;
+  while (length < bytes.length) {
+    const { bytesRead } = await handle.read(bytes, length, bytes.length - length).catch((error: unknown) => {
+      throw named(file, error);
+    });
+    if (bytesRead === 0) break;
+    length += bytesRead;
+  }
+  if (length > SIZE_LIMIT) throw new Error(`${file}: the key file is larger than 64 KiB, which no key file is; nothing of it was used`);
+  return new TextDecoder().decode(bytes.subarray(0, length));
 };
 
 /**
@@ -128,7 +154,7 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
     // Before anything is read: what another user owns or others may write is not taken in at all, and closing the file
     // in time for the second look below would hide that they could
     permissionsOf(file, info);
-    const content = await handle.readFile("utf8");
+    const content = await contentOf(file, handle);
     // Again, as the file is now that it was read: it may have been given away or opened to others since the first
     // look. Before the content counts for anything and before the file is closed, which goes by these permissions,
     // not the earlier ones. The kind of an open file cannot change, so it is not looked at again.
@@ -157,9 +183,9 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
 /**
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
  * 0700; an existing file is read, and refused if it is not a regular file, if it belongs to another user than the app's
- * or root, if its group or others may write to it, if a line of it is not a key or if it holds no key. Any other right of its group or others is taken away (mode 0600),
- * except on a read-only file system, where the file is left as it is; where it cannot be taken away, the file is
- * refused.
+ * or root, if its group or others may write to it, if it is larger than 64 KiB, if a line of it is not a key or if it
+ * holds no key. Any other right of its group or others is taken away (mode 0600), except on a read-only file system,
+ * where the file is left as it is; where it cannot be taken away, the file is refused.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);
