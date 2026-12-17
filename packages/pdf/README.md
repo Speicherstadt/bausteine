@@ -77,9 +77,10 @@ within four points. A final line aligned with the column above can stay with it 
 after a little extra space. With uniform spacing, a new block can start when the next grid has more
 columns and at least one previous column start disappears. Two rows on each side must confirm the grids.
 
-A single line at uniform spacing can look like both the end of one column and a heading across the next
-table. `readingBlocks` keeps that line separate. When the line aligns with one column in the preceding
-multi-column block and spans at least two cells below, that block also offers a `continuedColumn`.
+A single line at uniform spacing that spans two or more cells in the row directly below could end a
+column or head the next table. `readingBlocks` keeps that line separate. If the line overlaps exactly
+one cell in the row directly above and aligns with it, the preceding multi-column block also offers
+a `continuedColumn`.
 It contains the original lines of the column followed by the ambiguous line. For a phrase search, try
 both readings. For ordinary text output, use just `columns` so the line appears once.
 
