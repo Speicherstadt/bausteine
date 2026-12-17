@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -223,4 +223,58 @@ describe("Key file", () => {
   it("Angriff: a path that is a folder is an error, not a new key", async () => {
     await expect(loadKeyFile(dir)).rejects.toThrow();
   });
+});
+
+// A key is a line of 45 bytes. What is far larger is no key file, and read whole it would take the memory of the app.
+describe("Key file that is too large", () => {
+  const LIMIT = 64 * 1024;
+  const tooLarge = (file: string) => `${file}: the key file is larger than 64 KiB, which no key file is; nothing of it was used`;
+
+  it("a key file of 64 KiB is read, one byte more is refused", async () => {
+    const file = join(dir, "secret.key");
+    const keys = `${KEY_BASE64}\n`;
+    // Empty lines do not count, so the file stays a key file up to the limit
+    await writeFile(file, keys.padEnd(LIMIT, "\n"), { mode: 0o600 });
+    expect((await loadKeyFile(file)).map((key) => key.id)).toEqual(["630dcd29"]);
+    await writeFile(file, keys.padEnd(LIMIT + 1, "\n"));
+    expect(await refusalOf(file)).toBe(tooLarge(file));
+    expect(await readFile(file, "utf8")).toHaveLength(LIMIT + 1);
+  });
+
+  it.skipIf(!posix)(
+    "Angriff: a file of 256 MiB in the place of the key file is refused once 64 KiB of it are read, instead of being read into memory",
+    async () => {
+      const file = join(dir, "secret.key");
+      await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+      // Nothing but the first line is on the disk: the rest reads as zeros
+      await truncate(file, 256 * 1024 * 1024);
+      const [before, memory] = [performance.now(), process.memoryUsage().rss];
+      expect(await refusalOf(file)).toBe(tooLarge(file));
+      // Read whole, the file takes its size in memory, and as much again as text
+      const megabytes = Math.round((process.memoryUsage().rss - memory) / 1024 / 1024);
+      expect({ underOneSecond: performance.now() - before < 1000, under64Megabytes: megabytes < 64 }).toEqual({ underOneSecond: true, under64Megabytes: true });
+    },
+  );
+
+  // The size the system reports says nothing: it is 0 for this file, which gives eight bytes for every page of the
+  // address space and so does not end. A link is all it takes, and the file is the app's own, with mode 0400. The
+  // system refuses a read of it that is no multiple of eight bytes (EINVAL), such as the one for 64 KiB and one byte.
+  it.skipIf(process.platform !== "linux")(
+    "Angriff: a link to a file without end that reports no size (/proc/self/pagemap) is refused at once, with no more than 64 KiB read",
+    async ({ skip }) => {
+      const pagemap = await open("/proc/self/pagemap", "r").catch(() => undefined);
+      skip(pagemap === undefined, "cannot open /proc/self/pagemap here");
+      const { size } = (await pagemap?.stat()) ?? {};
+      await pagemap?.close();
+      const file = join(dir, "secret.key");
+      await symlink("/proc/self/pagemap", file);
+      const before = performance.now();
+      const refused = (await refusalOf(file)).replace(file, "<file>");
+      expect({ size, refused, underOneSecond: performance.now() - before < 1000 }).toEqual({
+        size: 0,
+        refused: expect.stringMatching(/^<file>: (EINVAL: .*read|the key file is larger than 64 KiB)/),
+        underOneSecond: true,
+      });
+    },
+  );
 });
