@@ -216,3 +216,38 @@ it("preserves debit and credit columns when a statement prints each date only on
   ]);
   expect(readingBlocks(page).blocks).toHaveLength(1);
 });
+
+it("keeps a statement continuation together when the first row omits the debit column", async () => {
+  // A continuation page without repeated labels: Date, Ref., Description, Debit, Credit, Balance.
+  // Three credits on the same day. Only the first has a reference. Two debits follow.
+  const cells = [
+    cell(40, 50, "01.03.2026"),
+    cell(120, 50, "TR-334"),
+    cell(200, 50, "Transfer"),
+    cell(400, 50, "12.00"),
+    cell(500, 50, "200.00"),
+    cell(200, 66, "Refund"),
+    cell(400, 66, "10.00"),
+    cell(500, 66, "210.00"),
+    cell(200, 82, "Cashback"),
+    cell(400, 82, "15.00"),
+    cell(500, 82, "225.00"),
+    cell(40, 98, "02.03.2026"),
+    cell(200, 98, "Paper"),
+    cell(300, 98, "10.00"),
+    cell(500, 98, "215.00"),
+    cell(40, 114, "03.03.2026"),
+    cell(200, 114, "Ink"),
+    cell(300, 114, "50.00"),
+    cell(500, 114, "165.00"),
+  ];
+  const page = await reader().pageText(source("statement-p2", textPdf([{ lines: [], cells }])), 1);
+  expect(tableRows(page).rows.map(({ cells }) => cells.map(({ column }) => column))).toEqual([
+    [0, 1, 2, 4, 5],
+    [2, 4, 5],
+    [2, 4, 5],
+    [0, 2, 3, 5],
+    [0, 2, 3, 5],
+  ]);
+  expect(readingBlocks(page).blocks).toHaveLength(1);
+});
