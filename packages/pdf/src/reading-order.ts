@@ -128,9 +128,16 @@ function fitsGrid(row: Row, grid: Row): boolean {
 
 /** Require two consistent rows on each side. Filling gaps in the existing
  * grid is not a change, and the first data row may have gaps of its own. */
-function changesGrid(above: Row, row: Row, below: Row, next?: Row): boolean {
-  if (!next || below.length <= row.length || above.length !== row.length) return false;
-  if (!fitsGrid(row, above) || !fitsGrid(next, below)) return false;
+function changesGrid(above: Row, row: Row, below: Row, next: Row | undefined, smaller: boolean): boolean {
+  if (!next || above.length < 2 || below.length <= above.length || !fitsGrid(next, below)) return false;
+  if (row.length === above.length) {
+    // When the type also shrinks, allow one column to change alignment, e.g. a centred postcode below a left-aligned street.
+    let shifted = 0;
+    for (const [i, cell] of row.entries()) {
+      if (!aligned(above[i]!, cell)) shifted++;
+    }
+    if (shifted > (smaller ? 1 : 0)) return false;
+  } else if (row.length !== 1 || !fitsGrid(row, above)) return false;
   // A date can happen to end at the right edge of a label. Both upper rows
   // must fit the lower grid for this to be a table with previously empty cells.
   return !fitsGrid(row, below) || !fitsGrid(above, below);
@@ -163,13 +170,16 @@ function* splitRows(rows: Row[]) {
     let continuation: { previous: Position; line: Line } | undefined;
     if (hasColumns && above && below) {
       const extra = distances[i + 1]! - distances[i]!;
-      if (extra > rounding) {
-        if (alignedAbove(above, row, below)) gaps[i + 1] = true;
-      } else if (Math.abs(extra) <= rounding) {
-        if (row.length === 1) {
-          const previous = alignedAbove(above, row, below);
-          if (previous) continuation = { previous, line: row[0].line };
-        } else if (!gaps[i + 2] && changesGrid(above, row, below, rows[i + 2])) gaps[i + 1] = true;
+      const uniform = Math.abs(extra) <= rounding;
+      // Smaller type can tighten the spacing at a grid change, even without a paragraph break.
+      const smaller = below[0].height + rounding < row[0].height;
+      if (extra > rounding && alignedAbove(above, row, below)) {
+        gaps[i + 1] = true;
+      } else if (uniform && row.length === 1) {
+        const previous = alignedAbove(above, row, below);
+        if (previous) continuation = { previous, line: row[0].line };
+      } else if ((uniform || smaller) && !gaps[i + 2] && changesGrid(above, row, below, rows[i + 2], smaller)) {
+        gaps[i + 1] = true;
       }
     }
     const heading = spans(row, above) || (!gaps[i + 1] && spans(row, below));

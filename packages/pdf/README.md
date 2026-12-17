@@ -74,9 +74,11 @@ All three helpers preserve the original lines and word boxes, page size, `trunca
 Writing directions appear in the order first encountered. Within each direction, extra space between rows and
 lines spanning several cells can separate blocks. Each block groups columns by overlapping text or starts
 within four points. A final line aligned with the column above can stay with it when a narrower grid follows
-after a little extra space. With uniform spacing, a new block can start when the next grid has more
-columns and at least one previous column no longer aligns by its left edge, right edge or centre.
-Two rows on each side must confirm the grids. The first data row may have empty cells.
+after a little extra space. With uniform spacing or smaller type below, a new block can start when
+the next grid has more columns and at least one previous column no longer aligns by its left edge,
+right edge or centre. Two rows on each side must confirm the grids. Above a table in smaller type,
+one column can end later or change alignment, as with a centred postcode below a left-aligned street.
+The first data row may have empty cells.
 
 A single line at uniform spacing that spans two or more cells in the row directly below could end a
 column or head the next table. `readingBlocks` keeps that line separate. If the line overlaps exactly
