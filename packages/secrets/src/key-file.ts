@@ -71,29 +71,80 @@ const opened = async (file: string): Promise<FileHandle | undefined> => {
   }
 };
 
-/** The uid a user namespace shows for every user it does not map: 65534 unless the host has set another */
-const unmappedUid = (): number => {
+/** The uid a user namespace shows for every user it does not map, unless the host has set another (/proc/sys/kernel/overflowuid) */
+const UNMAPPED_UID = 65534;
+
+/**
+ * Whether `uid` may be the one a user namespace shows for every user it does not map: 65534, or what the host has set
+ * in its place. Where that cannot be read although it is there (masked, as containers mask paths in /proc), any uid
+ * may be. Where it is not there at all, as without /proc, only 65534 counts: another choice of the host stays unknown,
+ * and taking every uid for it would refuse every app without /proc.
+ */
+const mayBeUnmapped = (uid: number): boolean => {
+  if (uid === UNMAPPED_UID) return true;
   try {
-    return Number.parseInt(readFileSync("/proc/sys/kernel/overflowuid", "utf8"), 10);
-  } catch {
-    return 65534;
+    const set = readFileSync("/proc/sys/kernel/overflowuid", "utf8").trim();
+    return !/^\d+$/.test(set) || Number(set) === uid;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+};
+
+/** What the system says when asked whether this process owns an open file: yes, no, or why there was no answer */
+type Ownership = "own" | "foreign" | { unanswered: string; error?: unknown };
+
+/**
+ * Asks the system whether this process owns the open file `info` is of. Linux opens a file with O_NOATIME for its owner
+ * only (open(2): EPERM for anyone else), on a read-only file system too, and it goes by the users as they are, not as a
+ * user namespace shows them. Asked through /proc/self/fd, which leads to the open file itself, whatever the path names
+ * by now; what was opened is compared with the open file, in case /proc is not what the system puts there. Any other
+ * failure says nothing about the owner: no /proc (ENOENT), no file left to open (EMFILE).
+ *
+ * A yes is no proof for a process with CAP_FOWNER, which opens the file of every user its namespace maps the way the
+ * owner does: an app that holds it and whose own user the namespace does not map takes the file of a user mapped to
+ * the uid of the unmapped ones for its own.
+ */
+const ownership = async (handle: FileHandle, info: Stats): Promise<Ownership> => {
+  let again: FileHandle;
+  try {
+    again = await open(`/proc/self/fd/${handle.fd}`, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOATIME);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === "EPERM" ? "foreign" : { unanswered: code ?? "unknown", error };
+  }
+  try {
+    const { dev, ino } = await again.stat();
+    return dev === info.dev && ino === info.ino ? "own" : { unanswered: "it leads to another file" };
+  } finally {
+    await again.close();
   }
 };
 
 /**
- * Why the system does not take this process for the owner of the open file, or undefined if it does. Linux opens a
- * file with O_NOATIME for its owner only (open(2): EPERM for anyone else), on a read-only file system too, and it goes
- * by the users as they are, not as a user namespace shows them; the rights of root (CAP_FOWNER) do not count either
- * for a file whose owner the namespace does not map. Asked through /proc/self/fd, which leads to the open file itself,
- * whatever the path names by now. Without /proc there is no answer (ENOENT), which is no yes.
+ * Refuses the open file unless it is the app's own, for a file that shows the uid the app runs as, `user`. The uid
+ * alone does not say so: a user namespace shows every user it does not map as one uid, and an app that appears as
+ * that uid sees their files as its own. So the system is asked. Its no refuses the file. Without an answer the uid
+ * decides, as it does where there is nobody to ask: the file is refused only if the uid may be that of unmapped users.
  */
-const notTheOwner = async (handle: FileHandle): Promise<string | undefined> => {
-  try {
-    await (await open(`/proc/self/fd/${handle.fd}`, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOATIME)).close();
-    return undefined;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code ?? "unknown";
+const ownOrRefused = async (file: string, handle: FileHandle, info: Stats, user: number): Promise<void> => {
+  const answer = await ownership(handle, info);
+  if (answer === "own") return;
+  if (answer === "foreign") {
+    // No chown to a uid and no word about a file of root: inside the namespace the uid names no one user, and a file
+    // of the host's root shows it as well
+    throw new Error(
+      `${file}: the key file belongs to another user, who can replace the key in it: it shows uid ${user}, the uid of the app, which a user namespace shows for every user it does not map, and the system does not take the app for its owner (/proc/self/fd: EPERM). Make sure it still holds your key, then give the file to the user the app runs as on the host, or map the owner of the file into the namespace and run the app as that user, and start again. Otherwise ${ELSEWHERE}`,
+    );
   }
+  if (!mayBeUnmapped(user)) return;
+  const { code } = (answer.error ?? {}) as NodeJS.ErrnoException;
+  throw Object.assign(
+    new Error(
+      `${file}: the key file shows uid ${user}, the uid of the app, which a user namespace may show for every user it does not map, and the system could not be asked whether the file is the app's own (/proc/self/fd: ${answer.unanswered}). Mount /proc where it is missing, or provide the key as a secret mounted read-only or from the environment`,
+      { cause: answer.error },
+    ),
+    { code },
+  );
 };
 
 /**
@@ -111,22 +162,16 @@ const judged = async (file: string, handle: FileHandle, info: Stats): Promise<Pi
   if (process.platform === "win32") return { mode: 0, uid: info.uid };
   // The user the system judges this process by when it opens a file
   const user = process.geteuid?.();
-  let owner = info.uid !== 0 && info.uid !== user ? `uid ${info.uid}` : undefined;
-  // In a user namespace the same uid stands for every user it does not map. An app that appears as that uid sees
-  // their files as its own, so the uid says nothing there and the system is asked.
-  if (process.platform === "linux" && info.uid === user && user === unmappedUid()) {
-    const refusal = await notTheOwner(handle);
-    if (refusal) {
-      owner = `shown as uid ${user}, as is every user that a user namespace does not map; asked through /proc/self/fd, the system does not take the app for its owner: ${refusal}`;
-    }
-  }
-  if (owner) {
+  if (info.uid !== 0 && info.uid !== user) {
     // chown root is no advice for an app that is not root: it cannot close a file of root, nor open one that is closed
     const roots = user === 0 ? "" : "A file of root is read as well, but only from a read-only mount. ";
     throw new Error(
-      `${file}: the key file belongs to another user (${owner}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${user}; where a container maps users, to the user who is ${user} inside it) and start again. ${roots}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`,
+      `${file}: the key file belongs to another user (uid ${info.uid}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${user}; where a container maps users, to the user who is ${user} inside it) and start again. ${roots}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`,
     );
   }
+  // Not for uid 0: who appears as root is mapped, and so is the owner of a file that shows uid 0, so the two are one
+  // user; and root is given what is asked for whoever owns the file (CAP_FOWNER), so the answer would say nothing
+  if (process.platform === "linux" && user !== undefined && user !== 0 && info.uid === user) await ownOrRefused(file, handle, info, user);
   if ((info.mode & GROUP_OR_OTHERS_WRITE) !== 0) {
     throw new Error(
       `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again. ${WHERE_THE_MODE_DOES_NOT_STAY}`,
