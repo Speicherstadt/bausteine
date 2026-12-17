@@ -65,7 +65,8 @@ const opened = async (file: string): Promise<FileHandle | undefined> => {
  * reaches it through another mount of the volume. The message names the file, never what it says.
  */
 const permissionsOf = (file: string, info: Stats): number => {
-  // Windows has no such modes; there the folder's permissions decide
+  // Windows has no such modes: the checks are skipped there, and access to the file and to its folder is restricted
+  // with Windows ACLs, each on its own (the folder's do not decide for the file)
   const mode = process.platform === "win32" ? 0 : info.mode;
   if ((mode & GROUP_OR_OTHERS_WRITE) !== 0) {
     throw new Error(

@@ -60,6 +60,8 @@ Decrypting returns a result, it does not throw:
 
 Format: `v1.<key id>.<base64url(nonce ‖ tag ‖ ciphertext)>`, key id as 8 lowercase hex digits, base64url without padding, nonce 12 bytes, tag 16 bytes, additional data `<purpose>\n<key id>`; purpose and plaintext in UTF-8. It is the format of Speicherstadt/steuerzentrale, bit for bit; a test decrypts a value written there.
 
+Text values, and with them [check values](#check-value-at-start), are encrypted with the key itself under a random 96-bit nonce: one key must not encrypt more than 2^32 of them in all (NIST SP 800-38D, section 8.3).
+
 ## Bytes
 
 ```ts
@@ -126,7 +128,7 @@ To rotate, the operator puts a new key (`openssl rand -base64 32`) on a line abo
 
 A file its group or others may write to is refused, on a read-only file system too, because whoever could write to it may have replaced the key, which closing the file would hide: the operator checks the key and closes the file (`chmod 600`). Any other right of its group or others is taken away (mode `0600`), except on a read-only file system, such as a mounted secret, where the file stays as it is. Who owns the file and who may read it there is up to the operator. Someone who already has the file open keeps writing to it after `chmod 600`, or keeps reading it after it was closed: only a file created anew is out of their reach, and after others could read it, it needs a new key too, with every value re-encrypted.
 
-Folders the package creates get mode `0700`; a folder that is already there keeps its permissions. Keeping others from writing to the folder, through another mount of the volume too, is up to the operator: whoever can write to it can replace the key file. Windows has no such modes: there the file's permissions are not checked and the folder's decide.
+Folders the package creates get mode `0700`; a folder that is already there keeps its permissions. Keeping others from writing to the folder, through another mount of the volume too, is up to the operator: whoever can write to it can replace the key file. On Windows, `loadKeyFile` skips the POSIX mode checks. Restrict access to both the key file and its parent folder using Windows ACLs.
 
 ## What it does not do
 

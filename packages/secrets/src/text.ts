@@ -11,7 +11,7 @@ import { isWellFormedText } from "./utf8.ts";
  * steuerzentrale (apps/zentrale/src/modules/geheim/verschluesseln.ts), bit for bit.
  *
  * Nonce: 96 random bits (NIST SP 800-38D, section 8.2.2). With random nonces one key must not encrypt more than 2^32
- * values (section 8.3); files go through bytes.ts, which has no such limit.
+ * values (section 8.3), check values among them (check-value.ts); files go through bytes.ts, which has no such limit.
  */
 
 const VERSION = "v1";
