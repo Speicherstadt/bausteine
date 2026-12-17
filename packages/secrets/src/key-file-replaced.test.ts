@@ -14,8 +14,8 @@ import { KEY_BASE64 } from "./test-helpers.ts";
  * same on every run.
  */
 
-/** "first step": after the package's first call for the file; "first look": after it first read its content or its permissions; "before read": when it is about to read the content; "before create": when it is about to write a new key file */
-type Moment = "first step" | "first look" | "before read" | "before chmod" | "before create";
+/** "first step": after the package's first call for the file; "first look": after it first read its content or its permissions; "before read": when it is about to read the content; "empty read": once it has read a file that holds nothing; "before create": when it is about to write a new key file */
+type Moment = "first step" | "first look" | "before read" | "empty read" | "before chmod" | "before create";
 type Call<A extends unknown[], R> = (...args: A) => Promise<R>;
 
 // Hoisted with the mock below, which is set up before anything else in this file runs
@@ -43,6 +43,14 @@ const exchange = vi.hoisted(() => {
       await reached(moment);
       return call(...args);
     };
+  /** The read of an open file, with the moment it reaches once it has given nothing */
+  const readEmpty =
+    <A extends unknown[], R>(read: Call<A, R>): Call<A, R> =>
+    async (...args) => {
+      const content = await read(...args);
+      if (content === "") await reached("empty read");
+      return content;
+    };
   /** The call that closes an open file, counted once it has */
   const counted =
     (close: () => Promise<void>): (() => Promise<void>) =>
@@ -50,12 +58,12 @@ const exchange = vi.hoisted(() => {
       await close();
       state.closed += 1;
     };
-  return { state, reached, followed, preceded, counted };
+  return { state, reached, followed, preceded, readEmpty, counted };
 });
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
-  const { state, reached, followed, preceded, counted } = exchange;
+  const { state, reached, followed, preceded, readEmpty, counted } = exchange;
   return {
     ...real,
     readFile: followed(preceded(real.readFile, "before read"), "first step", "first look"),
@@ -64,7 +72,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     writeFile: preceded(real.writeFile, "before create"),
     open: async (...args: Parameters<typeof real.open>) => {
       const handle = await real.open(...args);
-      handle.readFile = followed(preceded(handle.readFile.bind(handle), "before read"), "first look") as typeof handle.readFile;
+      handle.readFile = followed(readEmpty(preceded(handle.readFile.bind(handle), "before read")), "first look") as typeof handle.readFile;
       handle.stat = followed(handle.stat.bind(handle), "first look") as typeof handle.stat;
       handle.chmod = preceded(handle.chmod.bind(handle), "before chmod");
       handle.close = counted(handle.close.bind(handle));
@@ -259,20 +267,26 @@ describe.skipIf(!posix)("Key file, once a start is done with it", () => {
       await put(file, content, mode);
       note(await start());
     }
-    // Still empty at the first looks, with a key at a later one: each look opens the file anew
+    // Still empty at the first look, with a key at the next one: each look opens the file anew. The key is written once
+    // the start has read the empty file, not after some time, so the first look is an empty one on every run.
     await put(file, "", "600");
-    const waiting = start();
-    await sleep(50);
-    await writeFile(file, `${KEY_BASE64}\n`);
-    note(await waiting);
+    let written = false;
+    exchange.state.planned = {
+      moment: "empty read",
+      run: async () => {
+        await writeFile(file, `${KEY_BASE64}\n`);
+        written = true;
+      },
+    };
+    note(await start());
+    expect(written).toBe(true);
     await rm(file);
     await mkdir(file);
     note(await start());
     expect(outcomes).toEqual([KEY_ID, KEY_ID, "refused", "refused", KEY_ID, "refused"]);
+    // Seven looks: one for each start and one more while the file was empty
     const { opened, closed } = exchange.state;
-    // Seven looks at the least: one for each start and one more while the file was empty
-    expect(opened).toBeGreaterThanOrEqual(7);
-    expect({ opened, closed }).toEqual({ opened, closed: opened });
+    expect({ opened, closed }).toEqual({ opened: 7, closed: 7 });
   });
 });
 
