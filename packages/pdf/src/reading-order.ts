@@ -117,6 +117,7 @@ function alignedAbove(above: Row, row: Row, below: Row): Position | undefined {
 
 /** Compare sorted cells in one pass. Empty cells may skip starts. */
 function fitsGrid(row: Row, grid: Row): boolean {
+  if (row.length > grid.length) return false;
   let i = 0;
   for (const cell of row) {
     while (i < grid.length && !aligned(grid[i]!, cell)) i++;
@@ -126,11 +127,10 @@ function fitsGrid(row: Row, grid: Row): boolean {
   return true;
 }
 
-/** A page number can give a letterhead as many cells as the table below.
- * At equal counts the positions distinguish it from a sparse table filling up. */
+/** A page label and number can make the letterhead wider than the table.
+ * Only cells that fit the earlier grid count as filling gaps in it. */
 function newColumns(widest: Row, above: Row, below: Row): boolean {
-  if (below.length <= above.length || below.length < widest.length) return false;
-  return below.length > widest.length || !fitsGrid(below, widest);
+  return below.length > above.length && !fitsGrid(below, widest);
 }
 
 /** Require two consistent rows on each side. Filling gaps in the existing

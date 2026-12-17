@@ -77,9 +77,9 @@ within four points. A final line aligned with the column above can stay with it 
 after a little extra space.
 
 At uniform spacing or with smaller type below, two rows on each side must confirm a grid change.
-The reader compares left edges, right edges and centres. It checks the widest row of the block so
-that filling empty cells does not split a table. At equal column counts, the positions distinguish
-a letterhead with a page number from a table header.
+The reader compares left edges, right edges and centres with the widest row in the block.
+This keeps a table together when empty cells fill up. A letterhead can have more cells than
+the table below it, for example when the page label and number are separate.
 
 One column can continue after the others end. Above a table in smaller type, it can also change
 alignment, as with a centred postcode below a left-aligned street. If that postcode lines up with a
