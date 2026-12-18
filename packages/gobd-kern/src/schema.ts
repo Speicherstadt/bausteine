@@ -32,9 +32,8 @@ export const VERSCHLUESSELT = "enc/";
 /** Ohne `.`, damit keine Kennung `..` ist */
 export const KENNUNG = /^[a-z0-9_-]+$/;
 /**
- * Name aus `name`: in der Form eines Hashes. Er liegt wie ein Hash unverschlüsselt in einem Ordner aus seinen ersten
- * zwei Zeichen; so erreichen Liste und Entfernen auch dann nur solche Namen, wenn jemand einen Ordner gegen eine
- * Verknüpfung nach außen tauscht.
+ * Name aus `name`: in der Form eines Hashes; so erreichen Liste und Entfernen auch dann nur solche Namen, wenn jemand
+ * einen Ordner gegen eine Verknüpfung nach außen tauscht.
  */
 const INNEN = /^[0-9a-f]{64}$/;
 /** Unverschlüsselt liegt eine Datei unter ab/abcdef…, verschlüsselt ebenso unter enc/<id>/ */

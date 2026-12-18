@@ -97,8 +97,10 @@ export interface AuflistbarerDateispeicher extends Dateispeicher {
   auflisten(): AsyncIterable<Speichereintrag>;
   /**
    * Der Eintrag unter einem Namen aus `name` oder `auflisten` (Datei oder Rest), wie dort, oder `undefined`, wenn dort
-   * keine Datei liegt, auch wenn ein Ordner auf dem Weg eine Verknüpfung ist; etwa um vor dem Entfernen unter einer
-   * Sperre nachzusehen, ob sich der Eintrag seit dem Auflisten geändert hat. Ein Name außerhalb des Schemas wirft.
+   * keine Datei liegt oder ein Ordner unter dem Verzeichnis eine Verknüpfung ist, auch eine, die zur Datei führt; etwa
+   * um vor dem Entfernen unter einer Sperre nachzusehen, ob sich der Eintrag seit dem Auflisten geändert hat. Ob die
+   * Datei noch gebraucht wird, sagt das nicht: Erneut gespeichert bleibt sie unverändert. Ein Name außerhalb des
+   * Schemas wirft.
    */
   nachsehen(name: string): Promise<Speichereintrag | undefined>;
   /**
