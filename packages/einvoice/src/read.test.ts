@@ -404,6 +404,23 @@ describe("Angriff: a DOCTYPE wherever the parser reads it", () => {
   });
 
   it.each([
+    ["in the prolog behind a comment “<!-->” that a later “-->” closes", { before: `<!--> x -->\n<?a " ?>\n${DTD}\n<?b " ?>\n` }],
+    ["in the prolog behind a comment “<!--->” that a later “-->” closes", { before: `<!---> x -->\n<?a " ?>\n${DTD}\n<?b " ?>\n` }],
+    ["in the prolog behind tab and CR LF", { before: `<?a " ?>\r\n\t${DTD}\r\n<?b " ?>\r\n` }],
+  ])("rejects a DOCTYPE %s", (_where, parts) => {
+    expect(outcome(withEntity(parts))).toBe(rejected);
+  });
+
+  it("rejects a DOCTYPE in the prolog behind a byte order mark", () => {
+    expect(outcome(`\uFEFF${withEntity({ before: `<?a " ?>\n${DTD}\n<?b " ?>\n` })}`)).toBe(rejected);
+  });
+
+  it("rejects a processing instruction or comment behind white space that never ends as invalid XML, not as DOCTYPE", () => {
+    expect(outcome(`\n<?a ${"x".repeat(1000)}`)).toMatch(/^Invalid XML/);
+    expect(outcome(`\n\n<!-- ${"x".repeat(1000)}`)).toMatch(/^Invalid XML/);
+  });
+
+  it.each([
     ["with an external subset only", '<!DOCTYPE Invoice SYSTEM "invoice.dtd">'],
     ["without any subset", "<!DOCTYPE Invoice>"],
   ])("rejects a DOCTYPE %s, which declares no entity", (_what, doctype) => {
