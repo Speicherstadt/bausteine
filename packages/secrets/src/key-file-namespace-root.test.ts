@@ -3,7 +3,7 @@ import { chmod, chown, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { KEY_BASE64, OTHER_USER, refusedAsNotOwn, refusedAsUnanswered } from "./test-helpers.ts";
+import { KEY_BASE64, OTHER_USER, refusedAsNotOwn, refusedAsUnanswered, refusedForWant } from "./test-helpers.ts";
 
 /*
  * The real thing to key-file-namespace.test.ts: the app as a process of its own in a user namespace, and a file that
@@ -86,6 +86,14 @@ const mounted = async (owner: number, key: string): Promise<string | undefined> 
   return join(mount, "secret.key");
 };
 
+/** The app holds every file it may open but `free`; the package is loaded before, so that loading needs none */
+const withFilesLeft = (free: number) =>
+  "const fs = require('node:fs'); const held = [];" +
+  `import(process.env.KEY_FILE_MODULE).then(({ loadKeyFile }) => { try { for (;;) held.push(fs.openSync('/dev/null', 'r')); } catch {} for (let n = 0; n < ${free}; n++) fs.closeSync(held.pop()); return loadKeyFile(process.env.KEY_FILE); })` +
+  `.finally(() => held.forEach((fd) => fs.closeSync(fd)))${REPORT}`;
+/** `prefix`, with room for few open files, so that withFilesLeft takes little time */
+const withFewFiles = (prefix: string[]) => [...prefix, "prlimit", "--nofile=64"];
+
 /** A key file of `owner` that nobody else may read, where it can be written */
 const ownFile = async (owner: number) => {
   await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
@@ -157,21 +165,30 @@ describe.runIf(asRoot)("Key file of an app the system cannot be asked for", { ti
     expect(startBehind(prefix, file)).toEqual({ euid: THIRD_USER, result: "630dcd29" });
   });
 
-  // The app holds every file it may open but `free`; the package is loaded before, so that loading needs none
-  const withFilesLeft = (free: number) =>
-    "const fs = require('node:fs'); const held = [];" +
-    `import(process.env.KEY_FILE_MODULE).then(({ loadKeyFile }) => { try { for (;;) held.push(fs.openSync('/dev/null', 'r')); } catch {} for (let n = 0; n < ${free}; n++) fs.closeSync(held.pop()); return loadKeyFile(process.env.KEY_FILE); })` +
-    `.finally(() => held.forEach((fd) => fs.closeSync(fd)))${REPORT}`;
-  const fewFiles = [...as(OTHER_USER), "prlimit", "--nofile=64"];
-
   it("an app that runs as nobody and has no file left to open for the question is told so (EMFILE), not that its key file is another user's", async ({
     skip,
   }) => {
+    const fewFiles = withFewFiles(as(OTHER_USER));
     const refusal = startRefusal(fewFiles);
     skip(refusal !== undefined, refusal);
     await ownFile(OTHER_USER);
     // Two files: the key file and the one the system is asked through
     expect(startBehind(fewFiles, file, withFilesLeft(2))).toEqual({ euid: OTHER_USER, result: "630dcd29" });
-    expect(startBehind(fewFiles, file, withFilesLeft(1))).toEqual({ euid: OTHER_USER, result: refusedAsUnanswered(OTHER_USER, "EMFILE"), code: "EMFILE" });
+    expect(startBehind(fewFiles, file, withFilesLeft(1))).toEqual({ euid: OTHER_USER, result: refusedForWant("/proc/self/fd", "EMFILE"), code: "EMFILE" });
+  });
+});
+
+// Runs without root too, as the app of this process's user: root only lets it run as a user of its own
+describe.runIf(process.platform === "linux")("Key file of an app with a uid of its own that has no file left to open", { timeout: 60_000 }, () => {
+  it("is told so (EMFILE), not that /proc is missing: without a file left, /proc/sys/kernel/overflowuid cannot be read either", async ({ skip }) => {
+    const app = asRoot ? THIRD_USER : (process.geteuid?.() ?? 0);
+    skip(app === 0 || app === OTHER_USER, "needs an app whose uid is neither root's nor that of unmapped users");
+    const fewFiles = withFewFiles(asRoot ? as(THIRD_USER) : []);
+    const refusal = startRefusal(fewFiles);
+    skip(refusal !== undefined, refusal);
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    if (asRoot) await chown(file, THIRD_USER, THIRD_USER);
+    expect(startBehind(fewFiles, file, withFilesLeft(2))).toEqual({ euid: app, result: "630dcd29" });
+    expect(startBehind(fewFiles, file, withFilesLeft(1))).toEqual({ euid: app, result: refusedForWant("/proc/self/fd", "EMFILE"), code: "EMFILE" });
   });
 });

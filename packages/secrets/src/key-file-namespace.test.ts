@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { KEY_BASE64, loadKeyFile, refusedAsMaybeUnmappedRoot, refusedAsNotOwn, refusedAsUnanswered, startsEnded } from "./test-helpers.ts";
+import { KEY_BASE64, loadKeyFile, refusedAsMaybeUnmappedRoot, refusedAsNotOwn, refusedAsUnanswered, refusedForWant, startsEnded } from "./test-helpers.ts";
 
 /*
  * A user namespace, as a container without root has one, shows every user it does not map as one uid (65534 unless
@@ -240,6 +240,8 @@ describe.runIf(linux)("Key file that shows uid 0, where users a user namespace d
 // No /proc (ENOENT), no file left to open (EMFILE, ENFILE), no memory (ENOMEM), a rule of the system that keeps the
 // app from /proc (EACCES): none of them says whose the file is
 const NO_ANSWER = ["ENOENT", "EMFILE", "ENFILE", "ENOMEM", "EACCES"];
+/** The answers of a system that has no file left to open or no memory to spare at the moment */
+const SHORT_OF = ["EMFILE", "ENFILE", "ENOMEM"];
 
 describe.runIf(linux)("Key file that shows the uid of the app, where the system gives no answer", () => {
   it.for(NO_ANSWER)(
@@ -297,6 +299,35 @@ describe.runIf(linux)("Key file that shows the uid of the app, where the system 
     askingFailsWith = code;
     expect({ result: await start(), asked: asked.length }).toEqual({ result: "630dcd29", asked: 2 });
   });
+
+  // Without a file left to open, /proc/sys/kernel/overflowuid cannot be read either: what decides without an answer
+  // is not there. The start fails, and the refusal says what is missing, not that /proc is.
+  it.for(SHORT_OF)(
+    "without an answer for want of files or memory (%s), the start fails and says why, also for an app with a uid of its own",
+    async (code) => {
+      await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+      shown(1000, 1000);
+      overflowShown = "65534\n";
+      askingFailsWith = code;
+      const { result, code: kept, cause } = await started();
+      expect({ result, code: kept, cause: (cause as NodeJS.ErrnoException | undefined)?.code }).toEqual({
+        result: refusedForWant("/proc/self/fd", code),
+        code,
+        cause: code,
+      });
+    },
+  );
+
+  it.for(SHORT_OF)(
+    "where /proc/sys/kernel/overflowuid cannot be read for want of files or memory (%s), an app that is not root fails the start at a key file of root and says why",
+    async (code) => {
+      await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+      shown(0, 1001);
+      overflowShown = { fails: code };
+      const { result, code: kept } = await started();
+      expect({ result, code: kept }).toEqual({ result: refusedForWant("/proc/sys/kernel/overflowuid", code), code });
+    },
+  );
 
   // A /proc that is a folder of files, not what the system puts there: the open succeeds and says nothing
   it("Angriff: where /proc/self/fd leads to another file than the open one, that file being the app's own is no answer", async () => {
