@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -81,8 +81,12 @@ describe("dateispeicher verschlüsselt, Ordner nach dem Auflisten getauscht", ()
     const liste = await alle(speicher().auflisten());
     expect(namen(liste)).toEqual([name]);
 
-    // Draußen eine Datei, die wie die verwaiste heißt, etwa die eines anderen Speichers
-    await writeFile(join(aussen, name.slice(-64)), "Datei eines anderen Speichers");
+    // Draußen eine Datei, die wie die verwaiste heißt, mit derselben Größe und Zeit, etwa die eines anderen Speichers:
+    // Ohne den Blick auf die Ordner hielte das Aufräumen sie für die verwaiste
+    const [eintrag] = liste as [Speichereintrag];
+    const draussen = join(aussen, name.slice(-64));
+    await copyFile(speicher().pfad(verwaist), draussen);
+    await utimes(draussen, eintrag.geaendert, eintrag.geaendert);
     const ordner = dirname(speicher().pfad(verwaist));
     await rename(ordner, `${ordner}-weg`);
     await symlink(aussen, ordner);
@@ -90,7 +94,6 @@ describe("dateispeicher verschlüsselt, Ordner nach dem Auflisten getauscht", ()
     expect(await speicher().nachsehen(name)).toBeUndefined();
     await verwaisteNachsehenUndEntfernen(liste, new Set());
     expect((await readdir(aussen)).sort()).toEqual(["authorized_keys", name.slice(-64)].sort());
-    expect(await readFile(join(aussen, name.slice(-64)), "utf8")).toBe("Datei eines anderen Speichers");
   });
 
   it("Angriff: ein nach dem Auflisten gegen eine Verknüpfung getauschtes enc/<id> lässt dateiEntfernen keine Datei außerhalb löschen", async () => {
@@ -101,11 +104,16 @@ describe("dateispeicher verschlüsselt, Ordner nach dem Auflisten getauscht", ()
 
     await rename(join(wurzel, "enc", "t1"), join(wurzel, "enc", "t1-weg"));
     await symlink(aussen, join(wurzel, "enc", "t1"));
+    // Draußen liegt unter dem Namen eine Datei: Wer der Verknüpfung folgte, fände sie
+    const [fach, hmac] = speicher().name(hash).split("/").slice(2) as [string, string];
+    await mkdir(join(aussen, fach));
+    await copyFile(join(wurzel, "enc", "t1-weg", fach, hmac), join(aussen, fach, hmac));
 
     expect(await speicher().nachsehen(speicher().name(hash))).toBeUndefined();
     await verwaisteEntfernen(liste, new Set([speicher().name(hash)]));
     await expect(speicher().dateiEntfernen("enc/t1/authorized_keys")).rejects.toThrow("Ungültiger Name einer Datei");
-    expect(await readdir(aussen)).toEqual(["authorized_keys"]);
+    expect((await readdir(aussen)).sort()).toEqual(["authorized_keys", fach].sort());
+    expect(await readdir(join(aussen, fach))).toEqual([hmac]);
   });
 
   it("Angriff: dateiEntfernen und restEntfernen entfernen keinen Ordner samt Inhalt unter einem gültigen Namen", async () => {
