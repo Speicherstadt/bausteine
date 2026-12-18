@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib";
 import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { COUNTRY_CODES, ciiXml, embedFacturX, extractFacturXXml, type Invoice, type Party, parseEInvoiceXml, readEInvoice, ublXml } from "./index.ts";
@@ -203,6 +204,13 @@ async function pdfWithXmp(): Promise<Uint8Array> {
   return pdf.save();
 }
 
+/** Just enough PDF for extractFacturXXml: the attachment stream, `eol` before endstream, its length in object `lengthObject` after it */
+function pdfWithIndirectLength(lengthObject: number, body: Uint8Array, filter: string, eol = "\n"): Buffer {
+  const head = `%PDF-1.7\n5 0 obj\n<< /Type /EmbeddedFile /Subtype /text#2Fxml${filter} /Length ${lengthObject} 0 R >>\nstream\n`;
+  const tail = `${eol}endstream\nendobj\n${lengthObject} 0 obj\n${body.length}\nendobj\n%%EOF\n`;
+  return Buffer.concat([Buffer.from(head, "latin1"), body, Buffer.from(tail, "latin1")]);
+}
+
 describe("Factur-X in PDF", () => {
   it("does not request DisplayDocTitle on a PDF without document title", async () => {
     const pdf = await embedFacturX(await pdfWithXmp(), ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
@@ -223,6 +231,24 @@ describe("Factur-X in PDF", () => {
     const visual = await pdfWithXmp();
     const xml = ciiXml(invoice, "factur-x");
     expect(await embedFacturX(visual, xml, "2026-11-30")).toEqual(await embedFacturX(visual, xml, "2026-11-30"));
+  });
+
+  // A PDF writer may give the stream length as an indirect object written after the stream (ISO 32000-1, 7.3.10, example 3)
+  it.each([7, 12, 123])("extracts up to endstream when the length is an indirect object (/Length %i 0 R)", (object) => {
+    const xml = ciiXml(invoice, "factur-x");
+    expect(extractFacturXXml(pdfWithIndirectLength(object, new TextEncoder().encode(xml), ""))).toBe(xml);
+    expect(extractFacturXXml(pdfWithIndirectLength(object, deflateSync(xml), " /Filter /FlateDecode"))).toBe(xml);
+  });
+
+  // Only the one end-of-line marker before endstream is not part of the data (ISO 32000-1, 7.3.8.1)
+  it.each(["\n", "\r\n", "\r"])("keeps the XML's own trailing newline without a direct length (EOL %j)", (eol) => {
+    const xml = `${ciiXml(invoice, "factur-x")}\n`;
+    expect(extractFacturXXml(pdfWithIndirectLength(12, new TextEncoder().encode(xml), "", eol))).toBe(xml);
+  });
+
+  it("returns null when endstream is missing and the length is indirect", () => {
+    const pdf = pdfWithIndirectLength(12, new TextEncoder().encode(ciiXml(invoice, "factur-x")), "");
+    expect(extractFacturXXml(pdf.subarray(0, pdf.indexOf("endstream")))).toBeNull();
   });
 
   it("rejects a PDF without XMP; returns null without attachment", async () => {
