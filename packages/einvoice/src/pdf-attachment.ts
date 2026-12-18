@@ -240,13 +240,21 @@ const UCS4_MARKS = [
 interface Unit {
   size: number;
   at: number;
+  /** UCS-4 only: the most and second most significant byte of a unit */
+  high?: [number, number];
 }
 
 /** How an ASCII character is laid out: in units of `size` bytes, at byte `at`, the other bytes zero */
 const UTF8: Unit = { size: 1, at: 0 };
 const UTF16: Record<string, Unit> = { "utf-16be": { size: 2, at: 1 }, "utf-16le": { size: 2, at: 0 } };
-/** UTF-8, both orders of UTF-16 and UCS-4 in the orders 1234, 4321, 2143 and 3412 */
-const DETECTED: Unit[] = [UTF8, ...Object.values(UTF16), ...[3, 0, 2, 1].map((at) => ({ size: 4, at }))];
+/** UCS-4 in the orders 1234, 4321, 2143 and 3412 */
+const UCS4: Unit[] = [
+  { size: 4, at: 3, high: [0, 1] },
+  { size: 4, at: 0, high: [3, 2] },
+  { size: 4, at: 2, high: [1, 0] },
+  { size: 4, at: 1, high: [2, 3] },
+];
+const DETECTED: Unit[] = [UTF8, ...Object.values(UTF16), ...UCS4];
 
 const XML_SPACE = new Set([0x20, 0x09, 0x0d, 0x0a]);
 
@@ -266,14 +274,22 @@ export function mayBeXml(bytes: Uint8Array): boolean {
   return units.some((unit) => startsWithTag(rest, unit));
 }
 
-function startsWithTag(bytes: Uint8Array, { size, at }: Unit): boolean {
+function startsWithTag(bytes: Uint8Array, { size, at, high }: Unit): boolean {
   for (let unit = 0; unit + size <= bytes.length; unit += size) {
     for (let i = 0; i < size; i++) if (i !== at && bytes[unit + i] !== 0) return false;
     const char = bytes[unit + at] ?? 0;
-    if (char === 0x3c) return true;
+    if (char === 0x3c) return !high || isCharacter(bytes.subarray(unit + size, unit + 2 * size), high);
     if (!XML_SPACE.has(char)) return false;
   }
   return false;
+}
+
+/**
+ * Whether the UCS-4 unit behind "<" is a character, at most U+10FFFF (§2.2). A video or HEIC photo whose first box is
+ * 60 bytes long starts with 00 00 00 3C and its type ("ftyp") behind; no parser reads that as a document.
+ */
+function isCharacter(unit: Uint8Array, [first, second]: [number, number]): boolean {
+  return (unit[first] ?? 0) === 0 && (unit[second] ?? 0) <= 0x10;
 }
 
 /**
