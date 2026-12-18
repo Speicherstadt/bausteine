@@ -33,13 +33,23 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
     expect(await speicher().pruefen(hash)).toBe("beschädigt");
   });
 
-  it("überschreibt ein vorhandenes Objekt nicht, auch ein beschädigtes", async () => {
+  it("ersetzt ein beschädigtes Objekt beim erneuten Speichern, wie das Dateisystem", async () => {
     const inhalt = neuerInhalt();
     const hash = await speicher().speichern(inhalt);
-    const faelschung = neuerInhalt("Fälschung");
-    await vorbei(s3, speicher().name(hash), faelschung);
+    await vorbei(s3, speicher().name(hash), neuerInhalt("Fälschung"));
     expect(await speicher().speichern(inhalt)).toBe(hash);
-    expect(await vorbei(s3, speicher().name(hash))).toEqual(faelschung);
+    expect(await vorbei(s3, speicher().name(hash))).toEqual(inhalt);
+  });
+
+  it("Angriff: ein vorab unter den Namen gelegtes falsches Objekt lässt speichern nicht ohne die echte Datei Erfolg melden", async () => {
+    const app = speicher();
+    const echt = neuerInhalt("Rechnung");
+    const hash = sha256Of(echt);
+    // Wer im Bucket schreiben darf und den Inhalt kennt, legt vor der App etwas anderes unter den Namen
+    await vorbei(s3, app.name(hash), neuerInhalt("Fälschung"));
+    const gespeichert = await app.speichern(echt).catch(() => undefined);
+    // Sicher ist beides: speichern meldet einen Fehler, oder danach liegt die echte Datei im Bucket
+    if (gespeichert) expect(new Uint8Array(await app.laden(hash))).toEqual(echt);
   });
 
   it("meldet eine fehlende Datei wie das Dateisystem (ENOENT) und prüft sie als „fehlt“", async () => {
@@ -213,6 +223,16 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
       const fremd = objektspeicher({ ...s3, bezeichnung: "Belegdatei", verschluesselung: { ...anderer, name: schluessel.name } });
       await expect(fremd.laden(hash)).rejects.toThrow(`Belegdatei ${hash} ist beschädigt`);
       expect(await fremd.pruefen(hash)).toBe("beschädigt");
+    });
+
+    it("Angriff: erneutes Speichern meldet keinen Erfolg, solange unter dem Namen ein fremdes Objekt liegt", async () => {
+      const inhalt = neuerInhalt();
+      const hash = await geheim().speichern(inhalt);
+      const anderes = await geheim().speichern(neuerInhalt());
+      await vorbei(s3, geheim().name(hash), await vorbei(s3, geheim().name(anderes)));
+      const app = geheim();
+      const gespeichert = await app.speichern(inhalt).catch(() => undefined);
+      if (gespeichert) expect(new Uint8Array(await app.laden(hash))).toEqual(inhalt);
     });
 
     it("Angriff: auch verschlüsselt lassen sich Namen außerhalb von enc/<name> weder nachsehen noch entfernen", async () => {

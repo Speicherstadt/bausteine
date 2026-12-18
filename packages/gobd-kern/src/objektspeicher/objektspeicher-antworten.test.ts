@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { sha256Of } from "../dateispeicher.ts";
+import { PRUEFTEXT } from "./bucket.ts";
 import { type Objekteintrag, objektspeicher } from "./index.ts";
 
 // Antworten, die Garage nicht gibt (bedingtes Schreiben, Versionierung) oder die sich schlecht herbeiführen lassen,
@@ -60,6 +61,52 @@ describe("objektspeicher, Antworten des Dienstes", () => {
     expect(puts[1]?.kopf.get("content-md5")).toMatch(/^[A-Za-z0-9+/]{22}==$/);
   });
 
+  it("lehnt beim Zugang einen Dienst ab, der etwas anderes als das Prüfobjekt liefert (etwa ein Proxy, der auf alles 200 sagt)", async () => {
+    const { speicher } = dienst(() => new Response("<html>Willkommen</html>"));
+    await expect(speicher.zugangPruefen()).rejects.toThrow("Zugang zum Bucket belege prüfen: der Dienst liefert unter gobd-kern-zugang etwas anderes");
+  });
+
+  it.each([
+    ["inhalt", (speicher: ReturnType<typeof dienst>["speicher"]) => speicher.inhalt()],
+    [
+      "auflisten",
+      async (speicher: ReturnType<typeof dienst>["speicher"]) => {
+        for await (const _ of speicher.auflisten());
+      },
+    ],
+  ])("Angriff: %s fragt nicht endlos weiter, wenn der Dienst immer dasselbe Fortsetzungstoken nennt", async (_methode, aufruf) => {
+    let seiten = 0;
+    const { speicher } = dienst(() => {
+      seiten++;
+      if (seiten > 100) throw new Error("Test bricht nach 100 Seiten ab");
+      return xml(
+        `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>immer-dasselbe</NextContinuationToken><Contents><Key>${hash.slice(0, 2)}/${hash}</Key><Size>17</Size></Contents></ListBucketResult>`,
+      );
+    });
+    const ende = await aufruf(speicher).then(
+      () => "fertig",
+      (error: Error) => error.message,
+    );
+    expect(ende).not.toContain("Test bricht");
+    expect(seiten).toBeLessThan(10);
+  });
+
+  it.each([
+    ["auflisten, Liste", "<Contents ", 200, (speicher: ReturnType<typeof dienst>["speicher"]) => speicher.auflisten()[Symbol.asyncIterator]().next()],
+    ["inhalt, Liste", "<CommonPrefixes ", 200, (speicher: ReturnType<typeof dienst>["speicher"]) => speicher.inhalt()],
+    ["laden, Fehlerantwort", "<Code ", 500, (speicher: ReturnType<typeof dienst>["speicher"]) => speicher.laden(hash)],
+  ])(
+    "Angriff: %s aus 300 KB offener Tags ist in unter einer Sekunde gelesen, statt den Prozess zu blockieren",
+    async (_fall, tag, status, aufruf) => {
+      // 300 KB: so groß wie eine echte Seite mit 1000 Schlüsseln
+      const { speicher } = dienst(() => xml(`<ListBucketResult>${tag.repeat(300_000 / tag.length)}`, status));
+      const beginn = performance.now();
+      await (aufruf(speicher) as Promise<unknown>).catch(() => undefined);
+      expect(performance.now() - beginn).toBeLessThan(1000);
+    },
+    120_000,
+  );
+
   it("schreibt bedingt, wenn HEAD nicht 404 sagt (AWS ohne s3:ListBucket: 403), und nennt den Grund aus dem PUT", async () => {
     const erlaubt = dienst(({ methode }) => (methode === "HEAD" ? new Response(null, { status: 403 }) : new Response(null)));
     expect(await erlaubt.speicher.speichern(inhalt)).toBe(hash);
@@ -86,17 +133,24 @@ describe("objektspeicher, Antworten des Dienstes", () => {
 
   it("prüft den Zugang mit bedingtem Schreiben und nimmt 412 (Prüfobjekt liegt schon) als Erfolg", async () => {
     const { speicher, gesehen } = dienst(({ methode }) =>
-      methode === "PUT" ? xml("<Error><Code>PreconditionFailed</Code></Error>", 412) : new Response("Prüfobjekt"),
+      methode === "PUT" ? xml("<Error><Code>PreconditionFailed</Code></Error>", 412) : new Response(PRUEFTEXT),
     );
     await expect(speicher.zugangPruefen()).resolves.toBeUndefined();
     expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["PUT", "GET"]);
     expect(gesehen[0]?.kopf.get("if-none-match")).toBe("*");
   });
 
-  it("schreibt nicht, wenn das Objekt schon da ist", async () => {
-    const { speicher, gesehen } = dienst(() => new Response(null));
+  it("schreibt nicht, wenn das Objekt schon unbeschädigt da ist", async () => {
+    const { speicher, gesehen } = dienst(() => new Response(inhalt));
     expect(await speicher.speichern(inhalt)).toBe(hash);
-    expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD"]);
+    expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD", "GET"]);
+  });
+
+  it("ersetzt ein vorhandenes beschädigtes Objekt, ohne If-None-Match", async () => {
+    const { speicher, gesehen } = dienst(({ methode }) => (methode === "GET" ? new Response("Fälschung") : new Response(null)));
+    expect(await speicher.speichern(inhalt)).toBe(hash);
+    expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD", "GET", "PUT"]);
+    expect(gesehen[2]?.kopf.get("if-none-match")).toBeNull();
   });
 
   it("nimmt 412 (zwischen HEAD und PUT geschrieben) als gespeichert und versucht es nach 409 erneut", async () => {

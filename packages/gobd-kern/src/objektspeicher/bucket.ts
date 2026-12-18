@@ -5,6 +5,8 @@ import { xmlAbschnitte, xmlWert } from "./xml.ts";
 
 /** Prüfobjekt von `zugangPruefen`; außerhalb beider Schemata, `auflisten` übergeht es */
 const PRUEFOBJEKT = "gobd-kern-zugang";
+/** Inhalt des Prüfobjekts; liegt so schon in Buckets, also nie ändern */
+export const PRUEFTEXT = "Prüfobjekt von gobd-kern: Schreiben und Lesen im Bucket gehen.\n";
 
 /** Die Seiten von ListObjectsV2 als XML */
 async function* seiten(k: Kontext, query: [string, string][]): AsyncGenerator<string> {
@@ -55,7 +57,7 @@ export async function nachsehen(k: Kontext, objekt: string): Promise<Objekteintr
 
 export async function zugangPruefen(k: Kontext): Promise<void> {
   const was = `Zugang zum Bucket ${k.ziel.bucket} prüfen`;
-  const inhalt = new TextEncoder().encode("Prüfobjekt von gobd-kern: Schreiben und Lesen im Bucket gehen.\n");
+  const inhalt = new TextEncoder().encode(PRUEFTEXT);
   const kopf = { "if-none-match": "*", "content-type": "text/plain; charset=utf-8" };
   const geschrieben = await k.aufruf({ methode: "PUT", name: PRUEFOBJEKT, inhalt, kopf });
   if (!geschrieben.ok && geschrieben.status !== 412) throw await s3Fehler(geschrieben, was, k.ziel);
