@@ -45,7 +45,7 @@ describe("nachsehen", () => {
     ] as const) {
       await dateiUndRest(wer);
       const liste = await alle(wer.auflisten());
-      expect(liste.map((eintrag) => eintrag.art).sort()).toEqual([art, "rest"]);
+      expect(liste.map((eintrag) => eintrag.art).sort()).toEqual([art, "rest"].sort());
       for (const eintrag of liste) expect(await wer.nachsehen(nameVon(wer, eintrag)), nameVon(wer, eintrag)).toEqual(eintrag);
     }
   });

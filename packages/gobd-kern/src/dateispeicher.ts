@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { ablage } from "./dateisystem/ablage.ts";
-import { auflisten, inhalt } from "./dateisystem/auflisten.ts";
+import { auflisten, inhalt, nachsehen } from "./dateisystem/auflisten.ts";
 import { laden, pruefen, speichern } from "./dateisystem/dateien.ts";
 import { pruefenAlleMit } from "./pruefen-alle.ts";
 import type { Verschluesselung } from "./schema.ts";
@@ -13,7 +13,7 @@ export interface DateispeicherOptionen {
   verzeichnis: () => string;
   /** Wort für eine Datei in Fehlermeldungen, etwa „Belegdatei“ */
   bezeichnung?: string;
-  /** Ohne Angabe liegt jede Datei Byte für Byte unter ihrem SHA-256; mit ihr verschlüsselt unter enc/<id>/… */
+  /** Ohne Angabe liegt jede Datei Byte für Byte unter ihrem SHA-256; mit ihr verschlüsselt unter enc/<id>/ab/… */
   verschluesselung?: Verschluesselung;
 }
 
@@ -40,7 +40,7 @@ export interface PruefenAlleErgebnis {
  * Ein Eintrag beim Auflisten: eine gespeicherte Datei oder ein Rest, den `speichern` nach einem Abbruch zwischen
  * Schreiben und Umbenennen hinterlassen hat. Eine verschlüsselte Datei steht unter ihrem Namen (`enc/<id>/…`), denn
  * der Hash steht nicht darin; den Namen zu einem Hash nennt `name`. Der Name eines Rests ist unverschlüsselt
- * `<hash>.<12 hex>.tmp`, verschlüsselt `enc/<id>/….<12 hex>.tmp`. Der Bucket hat eigene Einträge (`Objekteintrag` in
+ * `<hash>.<12 hex>.tmp` (ohne Ordner), verschlüsselt `enc/<id>/ab/….<12 hex>.tmp`. Der Bucket hat eigene Einträge (`Objekteintrag` in
  * `./objektspeicher`).
  */
 export type Speichereintrag =
@@ -75,7 +75,7 @@ export interface Speicher {
 
 export interface Dateispeicher extends Speicher {
   /**
-   * Pfad der Datei zu einem Hash: <verzeichnis>/ab/abcdef… oder, verschlüsselt, <verzeichnis>/enc/<id>/…; dort liegt
+   * Pfad der Datei zu einem Hash: <verzeichnis>/ab/abcdef… oder, verschlüsselt, <verzeichnis>/enc/<id>/ab/…; dort liegt
    * dann das Chiffrat, den Inhalt liefert nur `laden`
    */
   pfad(sha256: string): string;
@@ -86,15 +86,21 @@ export interface Dateispeicher extends Speicher {
  * ohne Änderung weiter passt und das Auflisten ergänzt, wenn sie es braucht.
  */
 export interface AuflistbarerDateispeicher extends Dateispeicher {
-  /** Name der Datei zu einem Hash, relativ zum Verzeichnis und wie im Bucket: ab/abcdef… oder enc/<id>/… */
+  /** Name der Datei zu einem Hash, relativ zum Verzeichnis und wie im Bucket: ab/abcdef… oder enc/<id>/ab/… */
   name(sha256: string): string;
   /**
-   * Listet den Speicher gestreamt auf, in keiner festen Reihenfolge, nur das eigene Schema: unverschlüsselt die Ordner
-   * der Hashes, verschlüsselt die Dateien direkt unter enc/<id>/ des eigenen Schlüssels. Fremde Einträge in der Wurzel und Unbekanntes darunter
-   * (andere Namen, Verknüpfungen, die Dateien anderer Schlüssel) übergeht sie; was während des Laufs verschwindet, fehlt
-   * in der Liste, ohne Fehler.
+   * Listet den Speicher gestreamt auf, in keiner festen Reihenfolge, nur das eigene Schema: die Ordner aus zwei
+   * Hex-Zeichen, unverschlüsselt unter dem Verzeichnis, verschlüsselt unter enc/<id>/ des eigenen Schlüssels. Fremde
+   * Einträge und Unbekanntes darunter (andere Namen, Verknüpfungen, die Dateien anderer Schlüssel) übergeht sie; was
+   * während des Laufs verschwindet, fehlt in der Liste, ohne Fehler.
    */
   auflisten(): AsyncIterable<Speichereintrag>;
+  /**
+   * Der Eintrag unter einem Namen aus `name` oder `auflisten` (Datei oder Rest), wie dort, oder `undefined`, wenn dort
+   * keine Datei liegt, auch wenn ein Ordner auf dem Weg eine Verknüpfung ist; etwa um vor dem Entfernen unter einer
+   * Sperre nachzusehen, ob sich der Eintrag seit dem Auflisten geändert hat. Ein Name außerhalb des Schemas wirft.
+   */
+  nachsehen(name: string): Promise<Speichereintrag | undefined>;
   /**
    * Entfernt eine Datei unter ihrem Namen aus `name` oder `auflisten`, nur im eigenen Schema; eine fehlende ist kein
    * Fehler. Verschlüsselt der Weg für eine Datei, deren Hash die App nicht kennt.
@@ -131,6 +137,7 @@ export function dateispeicher(optionen: DateispeicherOptionen): AuflistbarerDate
     dateiEntfernen: async (name) => rm(a.dateiPfad(name), { force: true }),
     restEntfernen: async (name) => rm(a.restPfad(name), { force: true }),
     auflisten: () => auflisten(a),
+    nachsehen: (name) => nachsehen(a, name),
     inhalt: () => inhalt(a),
   };
 }

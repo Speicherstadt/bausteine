@@ -1,7 +1,8 @@
 /*
  * Namen der Dateien, gleich im Dateisystem (relativ zum Verzeichnis) und im Bucket: unverschlüsselt `ab/abcdef…`,
- * verschlüsselt `enc/<id>/<name>`. Eine Datei lässt sich so zwischen beiden kopieren, ohne sie zu öffnen; verschlüsselt
- * steht der Name in den authentifizierten Daten und passt nur unter ihm.
+ * verschlüsselt `enc/<id>/ab/abcdef…` mit dem Namen aus `name`, beide in Ordnern aus ihren ersten zwei Zeichen. Eine
+ * Datei lässt sich so zwischen beiden kopieren, ohne sie zu öffnen; verschlüsselt steht der Name in den
+ * authentifizierten Daten und passt nur unter ihm.
  */
 
 /**
@@ -20,7 +21,7 @@ export interface Verschluesselung {
    * abgeleiteten Schlüssel
    */
   name(sha256: string): string;
-  /** `name` ist der ganze Name, `enc/<id>/…`: Er gehört in die authentifizierten Daten */
+  /** `name` ist der ganze Name, `enc/<id>/ab/abcdef…`: Er gehört in die authentifizierten Daten */
   verschluesseln(klartext: Uint8Array, name: string): Uint8Array;
   /** Der Klartext, oder `undefined`, wenn sich die Datei nicht öffnen lässt (verändert, verschoben, anderer Schlüssel) */
   entschluesseln(chiffrat: Uint8Array, name: string): Uint8Array | undefined;
@@ -31,11 +32,12 @@ export const VERSCHLUESSELT = "enc/";
 /** Ohne `.`, damit keine Kennung `..` ist */
 export const KENNUNG = /^[a-z0-9_-]+$/;
 /**
- * Name hinter `enc/<id>/`: in der Form eines Hashes, ohne Unterordner. So erreichen Liste und Entfernen auch dann nur
- * solche Namen, wenn jemand einen Ordner gegen eine Verknüpfung nach außen tauscht, wie unverschlüsselt.
+ * Name aus `name`: in der Form eines Hashes. Er liegt wie ein Hash unverschlüsselt in einem Ordner aus seinen ersten
+ * zwei Zeichen; so erreichen Liste und Entfernen auch dann nur solche Namen, wenn jemand einen Ordner gegen eine
+ * Verknüpfung nach außen tauscht.
  */
 const INNEN = /^[0-9a-f]{64}$/;
-/** Unverschlüsselt liegt eine Datei unter ab/abcdef… */
+/** Unverschlüsselt liegt eine Datei unter ab/abcdef…, verschlüsselt ebenso unter enc/<id>/ */
 export const KLAR = /^([0-9a-f]{2})\/\1[0-9a-f]{62}$/;
 const HASH = /^[0-9a-f]{64}$/;
 
@@ -45,19 +47,19 @@ export function kennung(verschluesselung: Verschluesselung): string {
   return verschluesselung.id;
 }
 
-/** Name der Datei zu einem Hash: ab/abcdef… oder, verschlüsselt, enc/<id>/<name> */
+/** Name der Datei zu einem Hash: ab/abcdef… oder, verschlüsselt, enc/<id>/ab/abcdef… mit dem Namen aus `name` */
 export function dateiname(sha256: string, verschluesselung?: Verschluesselung): string {
   if (!HASH.test(sha256)) throw new Error("Ungültiger Hash");
   if (!verschluesselung) return `${sha256.slice(0, 2)}/${sha256}`;
   const id = kennung(verschluesselung);
   const innen = verschluesselung.name(sha256);
   if (!INNEN.test(innen)) throw new Error("Ungültiger Name aus der Verschlüsselung");
-  return `${VERSCHLUESSELT}${id}/${innen}`;
+  return `${VERSCHLUESSELT}${id}/${innen.slice(0, 2)}/${innen}`;
 }
 
-/** Ob ein Name zum Schema gehört: unverschlüsselt ab/abcdef…, verschlüsselt enc/<id>/… nur dieses Schlüssels */
+/** Ob ein Name zum Schema gehört: unverschlüsselt ab/abcdef…, verschlüsselt enc/<id>/ab/abcdef… nur dieses Schlüssels */
 export function imSchema(name: string, verschluesselung?: Verschluesselung): boolean {
   if (!verschluesselung) return KLAR.test(name);
   const praefix = `${VERSCHLUESSELT}${verschluesselung.id}/`;
-  return KENNUNG.test(verschluesselung.id) && name.startsWith(praefix) && INNEN.test(name.slice(praefix.length));
+  return KENNUNG.test(verschluesselung.id) && name.startsWith(praefix) && KLAR.test(name.slice(praefix.length));
 }

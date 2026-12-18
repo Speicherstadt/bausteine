@@ -1,17 +1,17 @@
-import type { Dirent } from "node:fs";
+import type { Dirent, Stats } from "node:fs";
 import { lstat, opendir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import type { Speichereintrag } from "../dateispeicher.ts";
-import { KENNUNG, kennung } from "../schema.ts";
+import { imSchema, KENNUNG, kennung } from "../schema.ts";
 import { type Ablage, REST } from "./ablage.ts";
 
 const HASH = /^[0-9a-f]{64}$/;
 const ORDNER = /^[0-9a-f]{2}$/;
 
 /**
- * Die Dateien und Reste des eigenen Schemas. Unverschlüsselt die Ordner mit zwei Hex-Zeichen und darin nur Namen, die
- * zum Ordner passen; verschlüsselt die Dateien direkt unter enc/<id>/ des eigenen Schlüssels, ohne Unterordner. Alle
- * Namen haben die Form eines Hashes. Verknüpfungen folgt sie nicht, auch nicht an enc oder enc/<id> selbst.
+ * Die Dateien und Reste des eigenen Schemas: in Ordnern mit zwei Hex-Zeichen nur Namen, die zum Ordner passen und die
+ * Form eines Hashes haben, unverschlüsselt unter der Wurzel, verschlüsselt unter enc/<id>/ des eigenen Schlüssels.
+ * Verknüpfungen folgt sie nicht, auch nicht an enc oder enc/<id> selbst.
  */
 export async function* auflisten(a: Ablage): AsyncGenerator<Speichereintrag> {
   const wurzel = a.wurzel();
@@ -23,30 +23,57 @@ export async function* auflisten(a: Ablage): AsyncGenerator<Speichereintrag> {
   if ((await echterOrdner(join(wurzel, "enc"))) && (await echterOrdner(join(wurzel, "enc", id)))) yield* verschluesselte(wurzel, id);
 }
 
-async function* klareEintraege(wurzel: string): AsyncGenerator<Speichereintrag> {
-  for await (const ordner of eintraege(wurzel)) {
+interface Fund {
+  ordner: string;
+  datei: string;
+  art: "hash" | "rest";
+  info: Stats;
+}
+
+/** Dateien in den Ordnern aus zwei Hex-Zeichen unter `basis`, nur Namen, die zum Ordner passen; Hash oder Rest */
+async function* inOrdnern(basis: string): AsyncGenerator<Fund> {
+  for await (const ordner of eintraege(basis)) {
     if (!ordner.isDirectory() || !ORDNER.test(ordner.name)) continue;
-    for await (const datei of eintraege(join(wurzel, ordner.name))) {
+    for await (const datei of eintraege(join(basis, ordner.name))) {
       if (!datei.name.startsWith(ordner.name)) continue;
-      const art = HASH.test(datei.name) ? "datei" : REST.test(datei.name) ? "rest" : null;
+      const art = HASH.test(datei.name) ? "hash" : REST.test(datei.name) ? "rest" : null;
       if (!art) continue;
-      const info = await lstat(join(wurzel, ordner.name, datei.name)).catch(ohneFehlend);
-      if (!info?.isFile()) continue;
-      const angaben = { groesse: info.size, geaendert: info.mtime };
-      yield art === "datei" ? { art, sha256: datei.name, ...angaben } : { art, name: datei.name, ...angaben };
+      const info = await lstat(join(basis, ordner.name, datei.name)).catch(ohneFehlend);
+      if (info?.isFile()) yield { ordner: ordner.name, datei: datei.name, art, info };
     }
   }
 }
 
-/** Dateien und Reste direkt unter enc/<id>/; Unterordner und andere Namen übergeht sie */
-async function* verschluesselte(wurzel: string, id: string): AsyncGenerator<Speichereintrag> {
-  const ordner = join(wurzel, "enc", id);
-  for await (const eintrag of eintraege(ordner)) {
-    const art = HASH.test(eintrag.name) ? "verschluesselt" : REST.test(eintrag.name) ? "rest" : null;
-    if (!art) continue;
-    const info = await lstat(join(ordner, eintrag.name)).catch(ohneFehlend);
-    if (info?.isFile()) yield { art, name: `enc/${id}/${eintrag.name}`, groesse: info.size, geaendert: info.mtime };
+async function* klareEintraege(wurzel: string): AsyncGenerator<Speichereintrag> {
+  for await (const { datei, art, info } of inOrdnern(wurzel)) {
+    const angaben = { groesse: info.size, geaendert: info.mtime };
+    yield art === "hash" ? { art: "datei", sha256: datei, ...angaben } : { art: "rest", name: datei, ...angaben };
   }
+}
+
+async function* verschluesselte(wurzel: string, id: string): AsyncGenerator<Speichereintrag> {
+  for await (const { ordner, datei, art, info } of inOrdnern(join(wurzel, "enc", id))) {
+    const name = `enc/${id}/${ordner}/${datei}`;
+    yield { art: art === "hash" ? "verschluesselt" : "rest", name, groesse: info.size, geaendert: info.mtime };
+  }
+}
+
+/**
+ * Der Eintrag unter einem Namen aus `name` oder `auflisten`, wie dort, oder `undefined`, wenn dort keine Datei liegt.
+ * Ist ein Ordner zwischen Wurzel und Datei eine Verknüpfung, etwa nach dem Auflisten getauscht, liegt dort keine.
+ */
+export async function nachsehen(a: Ablage, name: string): Promise<Speichereintrag | undefined> {
+  const datei = imSchema(name, a.verschluesselung);
+  if (!datei && !a.istRest(name)) throw new Error("Ungültiger Name einer Datei oder eines Rests");
+  const pfad = datei ? a.dateiPfad(name) : a.restPfad(name);
+  const wurzel = a.wurzel();
+  const teile = relative(wurzel, dirname(pfad)).split(sep);
+  for (const [i] of teile.entries()) if (!(await echterOrdner(join(wurzel, ...teile.slice(0, i + 1))))) return undefined;
+  const info = await lstat(pfad).catch(ohneFehlend);
+  if (!info?.isFile()) return undefined;
+  const angaben = { groesse: info.size, geaendert: info.mtime };
+  if (!datei) return { art: "rest", name, ...angaben };
+  return a.verschluesselung ? { art: "verschluesselt", name, ...angaben } : { art: "datei", sha256: name.slice(3), ...angaben };
 }
 
 /** Ob unverschlüsselte Dateien liegen und unter welchen Schlüsseln verschlüsselte; je Teil bis zum ersten Eintrag */
