@@ -74,19 +74,42 @@ const opened = async (file: string): Promise<FileHandle | undefined> => {
 /** The uid a user namespace shows for every user it does not map, unless the host has set another (/proc/sys/kernel/overflowuid) */
 const UNMAPPED_UID = 65534;
 
+/** The errors of a system that has no file left to open (EMFILE, ENFILE) or no memory to spare (ENOMEM) at the moment */
+const SHORT_OF = new Set(["EMFILE", "ENFILE", "ENOMEM"]);
+
+/**
+ * The refusal where the owner of the file could not be told for want of files or memory: `where` failed with `error`.
+ * What decides without an answer cannot be read then either, so the start fails, and says why rather than that /proc
+ * is missing. Not taken as a yes: another user can use up the files of the whole system (ENFILE).
+ */
+const forWant = (file: string, where: string, error: unknown): Error => {
+  const { code } = error as NodeJS.ErrnoException;
+  return Object.assign(
+    new Error(
+      `${file}: the app had no file left to open or no memory to spare (${where}: ${code}), so it could not tell whose the key file is. Start it again once it has`,
+      { cause: error },
+    ),
+    { code },
+  );
+};
+
 /**
  * Whether `uid` may be the one a user namespace shows for every user it does not map: 65534, or what the host has set
  * in its place. Where that cannot be read although it is there (masked, as containers mask paths in /proc), any uid
  * may be. Where it is not there at all, as without /proc, only 65534 counts: another choice of the host stays unknown,
- * and taking every uid for it would refuse every app without /proc.
+ * and taking every uid for it would refuse every app without /proc. Without a file or memory to read it, the start
+ * fails for that reason (forWant).
  */
-const mayBeUnmapped = (uid: number): boolean => {
+const mayBeUnmapped = (file: string, uid: number): boolean => {
   if (uid === UNMAPPED_UID) return true;
+  const overflow = "/proc/sys/kernel/overflowuid";
   try {
-    const set = readFileSync("/proc/sys/kernel/overflowuid", "utf8").trim();
+    const set = readFileSync(overflow, "utf8").trim();
     return !/^\d+$/.test(set) || Number(set) === uid;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+    const { code = "" } = error as NodeJS.ErrnoException;
+    if (SHORT_OF.has(code)) throw forWant(file, overflow, error);
+    return code !== "ENOENT";
   }
 };
 
@@ -126,6 +149,7 @@ const ownership = async (handle: FileHandle, info: Stats): Promise<Ownership> =>
  * alone does not say so: a user namespace shows every user it does not map as one uid, and an app that appears as
  * that uid sees their files as its own. So the system is asked. Its no refuses the file. Without an answer the uid
  * decides, as it does where there is nobody to ask: the file is refused only if the uid may be that of unmapped users.
+ * Without an answer for want of files or memory, the start fails (forWant).
  */
 const ownOrRefused = async (file: string, handle: FileHandle, info: Stats, user: number): Promise<void> => {
   const answer = await ownership(handle, info);
@@ -137,8 +161,9 @@ const ownOrRefused = async (file: string, handle: FileHandle, info: Stats, user:
       `${file}: the key file belongs to another user, who can replace the key in it: it shows uid ${user}, the uid of the app, which a user namespace shows for every user it does not map, and the system does not take the app for its owner (/proc/self/fd: EPERM). Make sure it still holds your key, then give the file to the user the app runs as on the host, or map the owner of the file into the namespace and run the app as that user, and start again. Otherwise ${ELSEWHERE}`,
     );
   }
-  if (!mayBeUnmapped(user)) return;
   const { code } = (answer.error ?? {}) as NodeJS.ErrnoException;
+  if (code !== undefined && SHORT_OF.has(code)) throw forWant(file, "/proc/self/fd", answer.error);
+  if (!mayBeUnmapped(file, user)) return;
   throw Object.assign(
     new Error(
       `${file}: the key file shows uid ${user}, the uid of the app, which a user namespace may show for every user it does not map, and the system could not be asked whether the file is the app's own (/proc/self/fd: ${answer.unanswered}). Mount /proc where it is missing, or provide the key as a secret mounted read-only or from the environment`,
@@ -175,7 +200,7 @@ const judged = async (file: string, handle: FileHandle, info: Stats): Promise<Pi
     // For root as for any other app: uid 0 is that of unmapped users too where the host has set it so
     if (info.uid === user) await ownOrRefused(file, handle, info, user);
     // An app that is not root cannot ask about a file of root, the system says no either way (EPERM): the uid has to decide
-    else if (mayBeUnmapped(0)) {
+    else if (mayBeUnmapped(file, 0)) {
       throw new Error(
         `${file}: the key file shows uid 0, which a user namespace may show for every user it does not map as well as for root (/proc/sys/kernel/overflowuid names 0, or nothing that can be read as a uid), and an app that is not root cannot ask the system whether the file is root's. Give the file to the user of the app (chown ${user}) and start again, or provide the key from the environment`,
       );

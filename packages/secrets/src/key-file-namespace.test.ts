@@ -237,9 +237,9 @@ describe.runIf(linux)("Key file that shows uid 0, where users a user namespace d
   );
 });
 
-// No /proc (ENOENT), no file left to open (EMFILE, ENFILE), no memory (ENOMEM), a rule of the system that keeps the
-// app from /proc (EACCES): none of them says whose the file is
-const NO_ANSWER = ["ENOENT", "EMFILE", "ENFILE", "ENOMEM", "EACCES"];
+// No /proc (ENOENT), a rule of the system that keeps the app from /proc (EACCES): neither says whose the file is. Without
+// a file or memory to spare (SHORT_OF below), nothing can be read that decides in place of an answer.
+const NO_ANSWER = ["ENOENT", "EACCES"];
 /** The answers of a system that has no file left to open or no memory to spare at the moment */
 const SHORT_OF = ["EMFILE", "ENFILE", "ENOMEM"];
 
@@ -302,21 +302,18 @@ describe.runIf(linux)("Key file that shows the uid of the app, where the system 
 
   // Without a file left to open, /proc/sys/kernel/overflowuid cannot be read either: what decides without an answer
   // is not there. The start fails, and the refusal says what is missing, not that /proc is.
-  it.for(SHORT_OF)(
-    "without an answer for want of files or memory (%s), the start fails and says why, also for an app with a uid of its own",
-    async (code) => {
-      await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
-      shown(1000, 1000);
-      overflowShown = "65534\n";
-      askingFailsWith = code;
-      const { result, code: kept, cause } = await started();
-      expect({ result, code: kept, cause: (cause as NodeJS.ErrnoException | undefined)?.code }).toEqual({
-        result: refusedForWant("/proc/self/fd", code),
-        code,
-        cause: code,
-      });
-    },
-  );
+  it.for(SHORT_OF)("without an answer for want of files or memory (%s), the start fails and says why, also for an app with a uid of its own", async (code) => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    shown(1000, 1000);
+    overflowShown = "65534\n";
+    askingFailsWith = code;
+    const { result, code: kept, cause } = await started();
+    expect({ result, code: kept, cause: (cause as NodeJS.ErrnoException | undefined)?.code }).toEqual({
+      result: refusedForWant("/proc/self/fd", code),
+      code,
+      cause: code,
+    });
+  });
 
   it.for(SHORT_OF)(
     "where /proc/sys/kernel/overflowuid cannot be read for want of files or memory (%s), an app that is not root fails the start at a key file of root and says why",
