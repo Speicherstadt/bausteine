@@ -25,9 +25,14 @@ export async function speichern(k: Kontext, bytes: Uint8Array): Promise<string> 
   // Reference, HeadObject, „Permissions“.
   const vorhanden = await k.aufruf({ methode: "HEAD", name: objekt });
   await verwerfen(vorhanden);
-  if (vorhanden.ok) return sha256;
+  // Liegt schon eines, wird es wie im Dateisystem gelesen und geprüft: Ein beschädigtes oder fremdes Objekt unter dem
+  // Namen darf keinen Erfolg melden, es wird ersetzt (mit Versionierung bleibt es als älterer Stand). Ein voller Abruf
+  // kostet das nur bei einer Dublette, nicht je Upload.
+  const befund = vorhanden.ok ? await befundVon(k, sha256, was) : "fehlt";
+  if (befund === "ok") return sha256;
   const inhalt = k.verschluesselung ? k.verschluesselung.verschluesseln(bytes, objekt) : bytes;
-  const kopf = { "if-none-match": "*", "content-type": "application/octet-stream" };
+  const bedingt: Record<string, string> = befund === "fehlt" ? { "if-none-match": "*" } : {};
+  const kopf = { ...bedingt, "content-type": "application/octet-stream" };
   for (let versuch = 1; ; versuch++) {
     const antwort = await k.aufruf({ methode: "PUT", name: objekt, inhalt, kopf });
     // 412: Ein anderes bedingtes Schreiben auf denselben Namen war zuerst fertig, die Datei liegt. 409: Ein Löschen
@@ -53,9 +58,11 @@ export async function laden(k: Kontext, sha256: string): Promise<Buffer> {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-export async function pruefen(k: Kontext, sha256: string): Promise<"ok" | "fehlt" | "beschädigt"> {
+export const pruefen = (k: Kontext, sha256: string) => befundVon(k, sha256, `${k.bezeichnung} ${sha256} prüfen`);
+
+async function befundVon(k: Kontext, sha256: string, was: string): Promise<"ok" | "fehlt" | "beschädigt"> {
   const objekt = k.name(sha256);
-  const antwort = await holen(k, objekt, `${k.bezeichnung} ${sha256} prüfen`);
+  const antwort = await holen(k, objekt, was);
   if (!antwort) return "fehlt";
   if (k.verschluesselung) {
     const bytes = klartext(k, new Uint8Array(await antwort.arrayBuffer()), objekt);

@@ -8,16 +8,23 @@ const PRUEFOBJEKT = "gobd-kern-zugang";
 /** Inhalt des Prüfobjekts; liegt so schon in Buckets, also nie ändern */
 export const PRUEFTEXT = "Prüfobjekt von gobd-kern: Schreiben und Lesen im Bucket gehen.\n";
 
-/** Die Seiten von ListObjectsV2 als XML */
+/**
+ * Die Seiten von ListObjectsV2 als XML. Nennt der Dienst ein Fortsetzungstoken zum zweiten Mal, wirft sie, statt ohne
+ * Ende weiterzufragen.
+ */
 async function* seiten(k: Kontext, query: [string, string][]): AsyncGenerator<string> {
+  const was = `Bucket ${k.ziel.bucket} auflisten`;
+  const gesehen = new Set<string>();
   let weiter: string | undefined;
   do {
     const fortsetzung: [string, string][] = weiter ? [["continuation-token", weiter]] : [];
     const antwort = await k.aufruf({ methode: "GET", query: [["list-type", "2"], ...query, ...fortsetzung] });
-    if (!antwort.ok) throw await s3Fehler(antwort, `Bucket ${k.ziel.bucket} auflisten`, k.ziel);
+    if (!antwort.ok) throw await s3Fehler(antwort, was, k.ziel);
     const text = await antwort.text();
     yield text;
     weiter = xmlWert(text, "IsTruncated") === "true" ? xmlWert(text, "NextContinuationToken") : undefined;
+    if (weiter !== undefined && gesehen.has(weiter)) throw new Error(`${was}: der Dienst nennt dasselbe Fortsetzungstoken noch einmal`);
+    if (weiter !== undefined) gesehen.add(weiter);
   } while (weiter);
 }
 
@@ -64,7 +71,8 @@ export async function zugangPruefen(k: Kontext): Promise<void> {
   await verwerfen(geschrieben);
   const gelesen = await k.aufruf({ methode: "GET", name: PRUEFOBJEKT });
   if (!gelesen.ok) throw await s3Fehler(gelesen, was, k.ziel);
-  await verwerfen(gelesen);
+  // Ein Dienst, der auf alles 200 sagt (etwa ein falsch eingetragener Proxy), bestünde die Prüfung sonst
+  if ((await gelesen.text()) !== PRUEFTEXT) throw new Error(`${was}: der Dienst liefert unter ${PRUEFOBJEKT} etwas anderes als das Prüfobjekt`);
 }
 
 export async function versionierung(k: Kontext): Promise<"an" | "ausgesetzt" | "aus"> {

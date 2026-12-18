@@ -53,7 +53,8 @@ describe("objektspeicher, Antworten des Dienstes", () => {
 
   it("schickt beim Schreiben Content-MD5 mit, wie es AWS für Buckets mit Object Lock verlangt", async () => {
     const md5 = createHash("md5").update(inhalt).digest("base64");
-    const { speicher, gesehen } = dienst(({ methode }) => (methode === "HEAD" ? new Response(null, { status: 404 }) : new Response(null)));
+    const antworten = { HEAD: () => new Response(null, { status: 404 }), GET: () => new Response(PRUEFTEXT), PUT: () => new Response(null) };
+    const { speicher, gesehen } = dienst(({ methode }) => antworten[methode as keyof typeof antworten]());
     await speicher.speichern(inhalt);
     await speicher.zugangPruefen();
     const puts = gesehen.filter((anfrage) => anfrage.methode === "PUT");

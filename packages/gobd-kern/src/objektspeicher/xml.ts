@@ -14,10 +14,29 @@ export function entschluesselnXml(text: string): string {
   });
 }
 
-/** Alle Abschnitte `<name>…</name>` (oder `<name xmlns="…">…</name>`), ohne die Tags, in der Reihenfolge des Texts */
+/**
+ * Alle Abschnitte `<name>…</name>` (oder `<name xmlns="…">…</name>`), ohne die Tags, in der Reihenfolge des Texts. Mit
+ * `indexOf` statt eines regulären Ausdrucks: Der braucht bei vielen offenen Tags ohne Ende quadratisch Zeit, und eine
+ * Antwort des Dienstes von 300 KB hielte den Prozess Sekunden an. Fehlt ein Ende, ist der Rest kein Abschnitt.
+ */
 export function xmlAbschnitte(text: string, name: string): string[] {
-  const muster = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "g");
-  return [...text.matchAll(muster)].map((treffer) => treffer[1] ?? "");
+  const auf = `<${name}`;
+  const zu = `</${name}>`;
+  const abschnitte: string[] = [];
+  for (let ab = text.indexOf(auf); ab >= 0; ) {
+    const nach = ab + auf.length;
+    // <name> oder <name …>, nicht <nameLaenger>
+    if (text[nach] !== ">" && !/\s/.test(text[nach] ?? "")) {
+      ab = text.indexOf(auf, nach);
+      continue;
+    }
+    const kopfEnde = text.indexOf(">", nach);
+    const ende = kopfEnde < 0 ? -1 : text.indexOf(zu, kopfEnde + 1);
+    if (ende < 0) break;
+    abschnitte.push(text.slice(kopfEnde + 1, ende));
+    ab = text.indexOf(auf, ende + zu.length);
+  }
+  return abschnitte;
 }
 
 /** Der Text des ersten Elements `name`, entschlüsselt; fehlt es, `undefined` */
