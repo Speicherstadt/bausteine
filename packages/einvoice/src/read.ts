@@ -17,6 +17,39 @@ export type * from "./read-types.ts";
 /** Result of tryParseEInvoiceXml: parsed invoice or error message */
 export type EInvoiceReadResult = { ok: true; value: IncomingInvoice } | { ok: false; error: string };
 
+/** The entities XML predefines (XML 1.0, 5th edition, §4.6); e-invoices declare no others */
+const XML_ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
+
+/** Characters XML allows (XML 1.0, §2.2, production [2]) */
+function isXmlChar(code: number): boolean {
+  return (
+    code === 0x9 ||
+    code === 0xa ||
+    code === 0xd ||
+    (code >= 0x20 && code <= 0xd7ff) ||
+    (code >= 0xe000 && code <= 0xfffd) ||
+    (code >= 0x10000 && code <= 0x10ffff)
+  );
+}
+
+/**
+ * Resolves the five predefined entities and character references (XML 1.0, §4.1, production [66]). A reference to a
+ * character XML does not allow is dropped, one beyond Unicode stays as written, like fast-xml-parser's own decoder did.
+ * Names XML does not define (&nbsp;, &euro;) stay as written: without a DTD they are not XML.
+ */
+function decodeEntities(text: string): string {
+  if (!text.includes("&")) return text;
+  return text.replace(
+    /&(?:#x([0-9a-fA-F]+)|#([0-9]+)|(lt|gt|amp|quot|apos));/g,
+    (whole, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
+      if (name) return XML_ENTITIES[name] ?? whole;
+      const code = hex === undefined ? Number(dec) : Number.parseInt(hex, 16);
+      if (code > 0x10ffff) return whole;
+      return isXmlChar(code) ? String.fromCodePoint(code) : "";
+    },
+  );
+}
+
 const parser = new XMLParser({
   removeNSPrefix: true,
   ignoreAttributes: false,
@@ -26,35 +59,20 @@ const parser = new XMLParser({
   ignoreDeclaration: true,
   ignorePiTags: true,
   trimValues: true,
-  // also decodes numeric character references (&#252;)
-  htmlEntities: true,
+  // EN 16931 e-invoices never use DTDs. The parser hands the entities of every <!DOCTYPE> it reads to addInputEntities,
+  // wherever it stands, also inside an element (fast-xml-parser 5.12.1, OrderedObjParser.js, parseXml). Refusing there
+  // stops internal entity expansion (OWASP XXE). A check of the text before parsing read processing instructions,
+  // attribute values and sections like "<![x" differently from the parser and let DOCTYPEs through.
+  entityDecoder: {
+    decode: decodeEntities,
+    addInputEntities: () => {
+      throw new EInvoiceParseError("XML with DOCTYPE declaration is not allowed");
+    },
+    setExternalEntities: () => {},
+    reset: () => {},
+    setXmlVersion: () => {},
+  },
 });
-
-/**
- * Removes CDATA sections and comments in one pass, in document order: whichever opening comes first ends at its own
- * closing, so a "<![CDATA[" inside a comment cannot swallow the markup after the comment (a DOCTYPE hid there). Uses
- * indexOf, not a regular expression with a lazy `[\s\S]*?`, which takes quadratic time for many openings without an
- * end (400 KB took seconds). An opening without an end removes the rest.
- */
-function withoutCdataAndComments(xml: string): string {
-  const kept: string[] = [];
-  let at = 0;
-  let comment = xml.indexOf("<!--");
-  let cdata = xml.indexOf("<![CDATA[");
-  while (comment >= 0 || cdata >= 0) {
-    const isComment = cdata < 0 || (comment >= 0 && comment < cdata);
-    const [start, open, close] = isComment ? [comment, "<!--", "-->"] : [cdata, "<![CDATA[", "]]>"];
-    kept.push(xml.slice(at, start));
-    const end = xml.indexOf(close, start + open.length);
-    if (end < 0) return kept.join("");
-    at = end + close.length;
-    // Search again only behind the end, so every part of the text is searched once
-    if (comment >= 0 && comment < at) comment = xml.indexOf("<!--", at);
-    if (cdata >= 0 && cdata < at) cdata = xml.indexOf("<![CDATA[", at);
-  }
-  kept.push(xml.slice(at));
-  return kept.join("");
-}
 
 /**
  * Parses an e-invoice in CII (ZUGFeRD 1/2, Factur-X, XRechnung) or UBL (Invoice, CreditNote) format.
@@ -62,12 +80,6 @@ function withoutCdataAndComments(xml: string): string {
  */
 export function parseEInvoiceXml(xml: string): IncomingInvoice {
   const source = xml.replace(/^\uFEFF/, "");
-  // EN 16931 e-invoices never use DTDs; rejecting <!DOCTYPE> prevents internal DTD entity expansion (OWASP XXE).
-  // Strip CDATA and comments first to avoid false positives, and do not require whitespace after DOCTYPE because
-  // fast-xml-parser accepts <!DOCTYPEInvoice [...]>.
-  if (/<!DOCTYPE/i.test(withoutCdataAndComments(source))) {
-    throw new EInvoiceParseError("XML with DOCTYPE declaration is not allowed");
-  }
   const valid = XMLValidator.validate(source);
   if (valid !== true) {
     throw new EInvoiceParseError(`Invalid XML (line ${valid.err.line}): ${valid.err.msg}`);
@@ -76,6 +88,8 @@ export function parseEInvoiceXml(xml: string): IncomingInvoice {
   try {
     tree = parser.parse(source) as Record<string, unknown>;
   } catch (error) {
+    // The refused DOCTYPE (entityDecoder above) keeps its message
+    if (error instanceof EInvoiceParseError) throw error;
     throw new EInvoiceParseError(`Failed to parse XML: ${(error as Error).message}`);
   }
   const rootName = Object.keys(tree).find((key) => !key.startsWith("?") && !key.startsWith("#"));

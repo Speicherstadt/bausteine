@@ -33,7 +33,7 @@
       "name": "@speicherstadt/einvoice",
       "version": "0.3.0",
       "dependencies": {
-        "fast-xml-parser": "^5.11.2",
+        "fast-xml-parser": "^5.12.1",
         "pdf-lib": "^1.17.1",
       },
       "devDependencies": {
