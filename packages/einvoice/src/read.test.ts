@@ -363,6 +363,14 @@ describe("embedded XML in PDFs", () => {
     await expect(readEInvoice({ bytes: Buffer.from("<a><b></a>"), mimeType: "text/xml", filename: "x.xml" })).rejects.toThrow(EInvoiceParseError);
   });
 
+  it("Angriff: rejects a DOCTYPE hidden between a comment that contains “<![CDATA[” and a later “]]>”", () => {
+    const smuggled = fixture("ubl-default-ns.xml")
+      .replace("<Invoice", '<!-- <![CDATA[ -->\n<!DOCTYPE Invoice [ <!ENTITY f "Fake Corp"> ]>\n<Invoice')
+      .replace(/<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/, "<cbc:RegistrationName>&f;</cbc:RegistrationName>")
+      .concat("\n<!-- ]]> -->\n");
+    expect(() => parseEInvoiceXml(smuggled)).toThrow("XML with DOCTYPE declaration is not allowed");
+  });
+
   it("Angriff: rejects XML with internal DTD entities (<!DOCTYPE> with or without space) while allowing literal text in CDATA/comments", () => {
     const base = fixture("ubl-default-ns.xml");
     const withDtd = base
