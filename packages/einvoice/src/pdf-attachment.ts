@@ -204,8 +204,8 @@ const EBCDIC_START = [0x4c, 0x6f, 0xa7, 0x94];
  * Decodes XML in the encoding its byte order mark or XML declaration names: UTF-8 by default, UTF-16 only with a byte
  * order mark, otherwise one of ENCODINGS. Throws EInvoiceParseError for any other encoding, for UTF-16 without byte order
  * mark, for a declaration that contradicts the byte order mark (XML 1.0, §4.3.3 makes these fatal errors), for bytes
- * that are not valid in the encoding, for a declaration that does not end within the first KB, and for bytes that start
- * like UCS-4, UTF-16 without byte order mark or EBCDIC. Whatever einvoice reads otherwise, another XML parser could read
+ * that are not valid in the encoding, for a declaration that does not end within the first KB, for a second byte order
+ * mark, and for bytes that start like UCS-4, UTF-16 without byte order mark or EBCDIC. Whatever einvoice reads otherwise, another XML parser could read
  * differently: in UTF-7 it saw a DOCTYPE where einvoice saw the text of a processing instruction, and a PDF attachment
  * in UCS-4 looked like no XML to einvoice, which read the next one.
  */
@@ -217,7 +217,9 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
     if (declared && !fitsByteOrderMark(declared, bom.encoding)) {
       throw new EInvoiceParseError(`XML encoding ${declared} contradicts the byte order mark (${bom.encoding})`);
     }
-    return decode(decoderFor(bom.encoding), bytes);
+    const text = decode(decoderFor(bom.encoding), bytes);
+    if (text.startsWith("\uFEFF")) throw new EInvoiceParseError("XML starts with a second byte order mark");
+    return text;
   }
   const decoder = decoderFor(declared ?? "utf-8");
   if (decoder.encoding.startsWith("utf-16")) throw new EInvoiceParseError("XML in UTF-16 needs a byte order mark");
@@ -250,14 +252,17 @@ const XML_SPACE = new Set([0x20, 0x09, 0x0d, 0x0a]);
 /**
  * Whether an XML parser could read the bytes as a document: behind a byte order mark in its encoding, otherwise in
  * UTF-8 or any encoding parsers detect from the first bytes (XML 1.0, Appendix F.1; expat takes a NUL as first or
- * second byte for UTF-16), they start with white space and "<" (§2.8), or they start like UCS-4 or EBCDIC. Anything else,
- * such as an attached spreadsheet, is no XML for any of them.
+ * second byte for UTF-16), they start with white space and "<" (§2.8). Bytes that start like UCS-4, EBCDIC or with a
+ * second byte order mark count too, so that decodeXmlBytes refuses them. Anything else, such as an attached
+ * spreadsheet, is no XML for any of them.
  */
-function mayBeXml(bytes: Uint8Array): boolean {
+export function mayBeXml(bytes: Uint8Array): boolean {
   if (startsWith(bytes, EBCDIC_START) || UCS4_MARKS.some((mark) => startsWith(bytes, mark))) return true;
   const bom = BYTE_ORDER_MARKS.find(({ mark }) => startsWith(bytes, mark));
+  const rest = bytes.subarray(bom?.mark.length ?? 0);
+  if (bom && startsWith(rest, bom.mark)) return true;
   const units = bom ? [UTF16[bom.encoding] ?? UTF8] : DETECTED;
-  return units.some((unit) => startsWithTag(bytes.subarray(bom?.mark.length ?? 0), unit));
+  return units.some((unit) => startsWithTag(rest, unit));
 }
 
 function startsWithTag(bytes: Uint8Array, { size, at }: Unit): boolean {
