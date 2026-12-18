@@ -153,11 +153,11 @@ describe("Textbausteine zum Kern", () => {
     expect(kernAbschnitt("U", { versiegelt: [], objektspeicher: true, verschluesselt: true }).absaetze).not.toContain(KERN_TEXTE.dateienObjektspeicher);
   });
 
-  it("verschlüsselt ist keine Umwandlung des Formats: die Datei bleibt im Ursprungsformat, belegt durch ihren SHA-256", () => {
-    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/keine Umwandlung in ein anderes Format \(Rz\. 135\)/);
-    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/Byte für Byte so, wie sie empfangen oder erzeugt wurde/);
-    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/SHA-256 im Datensatz/);
-    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/im Ursprungsformat aufbewahrt \(Rz\. 131, 133\)/);
+  it("verschlüsselt ist keine Umwandlung des Formats, belegt durch den SHA-256 der abgelegten Datei", () => {
+    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/keine Umwandlung in ein anderes Format \(Rz\. 131, 133 und 135\)/);
+    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/Byte für Byte der abgelegten, belegt durch ihren SHA-256 im Datensatz/);
+    // Ob die abgelegte Datei die empfangene ist, belegt das Paket nicht; das sagt die App selbst
+    expect(KERN_TEXTE.dateienVerschluesselt).not.toMatch(/empfangen|erzeugt|Ursprungsformat/);
   });
 
   // Der Absatz zu verschlüsselten Dateien (Rz. 134 und 135) gehört nur in die Doku einer App, die verschlüsselt
