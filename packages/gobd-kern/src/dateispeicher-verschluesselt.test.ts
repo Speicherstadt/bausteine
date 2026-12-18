@@ -37,8 +37,9 @@ async function ablegen(pfad: string, wert: string | Uint8Array) {
 }
 
 const schluessel = testVerschluesselung();
+const schluessel2 = testVerschluesselung(undefined, "t2");
 const speicher = () => dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei", verschluesselung: schluessel });
-const zweiter = () => dateispeicher({ verzeichnis: () => dir, verschluesselung: testVerschluesselung(undefined, "t2") });
+const zweiter = () => dateispeicher({ verzeichnis: () => dir, verschluesselung: schluessel2 });
 const klar = () => dateispeicher({ verzeichnis: () => dir });
 
 describe("dateispeicher mit Verschlüsselung", () => {
@@ -190,7 +191,9 @@ describe("auflisten und entfernen, verschlüsselt", () => {
     await ablegen(join(ordner, "a.b", "x"), "Ordner mit Punkt");
     await symlink(speicher().pfad(hash), join(ordner, "verknuepfung"));
 
-    expect(await alle(speicher().auflisten())).toEqual([{ art: "verschluesselt", name: speicher().name(hash), groesse: expect.any(Number), geaendert: expect.any(Date) }]);
+    expect(await alle(speicher().auflisten())).toEqual([
+      { art: "verschluesselt", name: speicher().name(hash), groesse: expect.any(Number), geaendert: expect.any(Date) },
+    ]);
     expect((await alle(klar().auflisten())).map((eintrag) => eintrag.art)).toEqual(["datei"]);
   });
 

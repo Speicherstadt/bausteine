@@ -1,0 +1,60 @@
+/*
+ * Namen der Dateien, gleich im Dateisystem (relativ zum Verzeichnis) und im Bucket: unverschlüsselt `ab/abcdef…`,
+ * verschlüsselt `enc/<id>/<name>`. Eine Datei lässt sich so zwischen beiden kopieren, ohne sie zu öffnen; verschlüsselt
+ * steht der Name in den authentifizierten Daten und passt nur unter ihm.
+ */
+
+/**
+ * Verschlüsselung der Dateien, von der App gestellt (etwa mit `@speicherstadt/secrets`). Der Speicher ruft sie für jede
+ * Datei auf.
+ */
+export interface Verschluesselung {
+  /**
+   * Kennung des Schlüssels aus A–Z, a–z, 0–9, `-` und `_`, etwa die Schlüssel-ID aus `@speicherstadt/secrets`. Die
+   * Dateien eines Schlüssels liegen unter `enc/<id>/`, getrennt von denen jedes anderen.
+   */
+  id: string;
+  /**
+   * Name zu einem Hash, der den Hash nicht verrät (etwa ein HMAC mit einem abgeleiteten Schlüssel): Teile aus A–Z, a–z,
+   * 0–9, `-` und `_`, mit `/` getrennt
+   */
+  name(sha256: string): string;
+  /** `name` ist der ganze Name, `enc/<id>/…`: Er gehört in die authentifizierten Daten */
+  verschluesseln(klartext: Uint8Array, name: string): Uint8Array;
+  /** Der Klartext, oder `undefined`, wenn sich die Datei nicht öffnen lässt (verändert, verschoben, anderer Schlüssel) */
+  entschluesseln(chiffrat: Uint8Array, name: string): Uint8Array | undefined;
+}
+
+/** Alle verschlüsselten Dateien liegen unter diesem Präfix; daran sieht `inhalt`, was im Speicher liegt */
+export const VERSCHLUESSELT = "enc/";
+/** Ein Teil eines Namens; ohne `.`, damit kein Teil `..` ist und sich Reste (`….tmp`) davon unterscheiden */
+const TEIL = "[A-Za-z0-9_-]+";
+export const KENNUNG = new RegExp(`^${TEIL}$`);
+/** Name hinter `enc/<id>/` */
+const INNEN = new RegExp(`^${TEIL}(?:/${TEIL})*$`);
+/** Unverschlüsselt liegt eine Datei unter ab/abcdef… */
+export const KLAR = /^([0-9a-f]{2})\/\1[0-9a-f]{62}$/;
+const HASH = /^[0-9a-f]{64}$/;
+
+/** Die Kennung des Schlüssels, geprüft: Sie wird Teil von Pfaden und Namen */
+export function kennung(verschluesselung: Verschluesselung): string {
+  if (!KENNUNG.test(verschluesselung.id)) throw new Error("Ungültige Kennung des Schlüssels aus der Verschlüsselung");
+  return verschluesselung.id;
+}
+
+/** Name der Datei zu einem Hash: ab/abcdef… oder, verschlüsselt, enc/<id>/<name> */
+export function dateiname(sha256: string, verschluesselung?: Verschluesselung): string {
+  if (!HASH.test(sha256)) throw new Error("Ungültiger Hash");
+  if (!verschluesselung) return `${sha256.slice(0, 2)}/${sha256}`;
+  const id = kennung(verschluesselung);
+  const innen = verschluesselung.name(sha256);
+  if (!INNEN.test(innen)) throw new Error("Ungültiger Name aus der Verschlüsselung");
+  return `${VERSCHLUESSELT}${id}/${innen}`;
+}
+
+/** Ob ein Name zum Schema gehört: unverschlüsselt ab/abcdef…, verschlüsselt enc/<id>/… nur dieses Schlüssels */
+export function imSchema(name: string, verschluesselung?: Verschluesselung): boolean {
+  if (!verschluesselung) return KLAR.test(name);
+  const praefix = `${VERSCHLUESSELT}${verschluesselung.id}/`;
+  return KENNUNG.test(verschluesselung.id) && name.startsWith(praefix) && INNEN.test(name.slice(praefix.length));
+}

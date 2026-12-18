@@ -5,7 +5,7 @@ import { kontext } from "./kontext.ts";
 import type { Objektspeicher, ObjektspeicherOptionen } from "./typen.ts";
 
 export type { S3Fehler, S3Ziel } from "./anfrage.ts";
-export { VERSCHLUESSELT } from "./kontext.ts";
+export { VERSCHLUESSELT } from "../schema.ts";
 export type { Zugang } from "./signatur.ts";
 export type { Objekteintrag, Objektspeicher, ObjektspeicherOptionen, Verschluesselung } from "./typen.ts";
 

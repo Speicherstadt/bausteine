@@ -212,7 +212,9 @@ describe("objektspeicher, Antworten des Dienstes", () => {
 
   it("liest die Kennungen der Schlüssel aus einer zweiten Liste unter enc/, nur wenn es enc/ gibt", async () => {
     const ebene = (...praefixe: string[]) =>
-      xml(`<ListBucketResult><IsTruncated>false</IsTruncated>${praefixe.map((p) => `<CommonPrefixes><Prefix>${p}</Prefix></CommonPrefixes>`).join("")}</ListBucketResult>`);
+      xml(
+        `<ListBucketResult><IsTruncated>false</IsTruncated>${praefixe.map((p) => `<CommonPrefixes><Prefix>${p}</Prefix></CommonPrefixes>`).join("")}</ListBucketResult>`,
+      );
     const mit = dienst(({ adresse }) =>
       adresse.searchParams.get("prefix") === "enc/" ? ebene("enc/k2/", "enc/a b/", "enc/k1/") : ebene("ab/", "enc/", "vorlagen/"),
     );

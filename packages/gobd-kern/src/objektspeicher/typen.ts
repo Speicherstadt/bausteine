@@ -1,26 +1,13 @@
 import type { Speicher } from "../dateispeicher.ts";
+import type { Verschluesselung } from "../schema.ts";
 import type { S3Ziel } from "./anfrage.ts";
 
-/**
- * Verschlüsselung der Objekte, von der App gestellt (etwa mit `@speicherstadt/secrets`). Der Speicher ruft sie für
- * jedes Objekt auf und setzt `enc/` vor den Namen.
- */
-export interface Verschluesselung {
-  /**
-   * Name zu einem Hash, der den Hash nicht verrät (etwa ein HMAC mit einem abgeleiteten Schlüssel): Teile aus A–Z, a–z,
-   * 0–9, `-` und `_`, mit `/` getrennt
-   */
-  name(sha256: string): string;
-  /** `name` ist der ganze Name im Bucket, mit `enc/`: Er gehört in die authentifizierten Daten */
-  verschluesseln(klartext: Uint8Array, name: string): Uint8Array;
-  /** Der Klartext, oder `undefined`, wenn sich das Objekt nicht öffnen lässt (verändert, verschoben, anderer Schlüssel) */
-  entschluesseln(chiffrat: Uint8Array, name: string): Uint8Array | undefined;
-}
+export type { Verschluesselung } from "../schema.ts";
 
 export interface ObjektspeicherOptionen extends S3Ziel {
   /** Wort für eine Datei in Fehlermeldungen, etwa „Belegdatei“ */
   bezeichnung?: string;
-  /** Ohne Angabe liegt jede Datei Byte für Byte im Bucket */
+  /** Ohne Angabe liegt jede Datei Byte für Byte im Bucket; mit ihr verschlüsselt unter enc/<id>/…, wie im Dateisystem */
   verschluesselung?: Verschluesselung;
 }
 
@@ -35,9 +22,12 @@ export interface Objekteintrag {
 }
 
 export interface Objektspeicher extends Speicher {
-  /** Name des Objekts zu einem Hash: ab/abcdef… oder, verschlüsselt, enc/… */
+  /** Name des Objekts zu einem Hash: ab/abcdef… oder, verschlüsselt, enc/<id>/… */
   name(sha256: string): string;
-  /** Listet gestreamt die Objekte dieses Schemas auf (unverschlüsselt oder verschlüsselt); anderes im Bucket übergeht sie */
+  /**
+   * Listet gestreamt die Objekte dieses Schemas auf: unverschlüsselt, oder verschlüsselt die des eigenen Schlüssels;
+   * anderes im Bucket übergeht sie, auch die Objekte anderer Schlüssel
+   */
   auflisten(): AsyncIterable<Objekteintrag>;
   /** Wie in `auflisten`, oder `undefined`, wenn es das Objekt nicht gibt; etwa um unter einer Sperre nachzusehen */
   nachsehen(name: string): Promise<Objekteintrag | undefined>;
@@ -50,6 +40,9 @@ export interface Objektspeicher extends Speicher {
   zugangPruefen(): Promise<void>;
   /** Versionierung des Buckets; „aus“ heißt nie eingeschaltet oder vom Dienst nicht unterstützt */
   versionierung(): Promise<"an" | "ausgesetzt" | "aus">;
-  /** Ob unverschlüsselte und verschlüsselte Objekte im Bucket liegen, aus einer Liste der obersten Ebene */
-  inhalt(): Promise<{ unverschluesselt: boolean; verschluesselt: boolean }>;
+  /**
+   * Ob unverschlüsselte Objekte im Bucket liegen und unter welchen Schlüsseln (`id`) verschlüsselte, gleich mit welcher
+   * Verschlüsselung dieser Speicher arbeitet; aus einer Liste der obersten Ebene und, gibt es `enc/`, einer darunter
+   */
+  inhalt(): Promise<{ unverschluesselt: boolean; verschluesselt: string[] }>;
 }

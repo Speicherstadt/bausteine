@@ -3,9 +3,10 @@ import { abschnitt, type VerfahrensdokuAbschnitt } from "./modell.ts";
 
 /**
  * Textbausteine für das, was dieses Paket selbst leistet: Audit-Log als Hash-Kette, Siegel, Sperren und Prüfung in
- * Postgres (sql/vorlage.ts), Prüfwert (pruefwert.ts), Dateispeicher (dateispeicher.ts) und Objektspeicher (objektspeicher/). Sie stehen nur für Zusagen,
- * die der Code des Pakets einhält; was eine App darüber hinaus tut, beschreibt sie selbst. Der Text zum Dokument gilt
- * einer App, deren Siegel über Dokumente gehen (sql/siegel.ts), nicht einer mit Siegeln über die Zeile.
+ * Postgres (sql/vorlage.ts), Prüfwert (pruefwert.ts), Dateispeicher (dateispeicher.ts) und Objektspeicher
+ * (objektspeicher/), beide wahlweise verschlüsselt (schema.ts). Sie stehen nur für Zusagen, die der Code des Pakets
+ * einhält; was eine App darüber hinaus tut, beschreibt sie selbst. Der Text zum Dokument gilt einer App, deren Siegel
+ * über Dokumente gehen (sql/siegel.ts), nicht einer mit Siegeln über die Zeile.
  *
  * Quelle: GoBD, BMF-Schreiben vom 28.11.2019, Rz. 58 f. und 107 bis 112 (Unveränderbarkeit, Protokollierung), Rz. 60
  * (Nachweis der Kontrollen), Rz. 100 und 103 (Zugriffskontrollen, Schutz gegen unberechtigte Veränderung), Rz. 110
@@ -32,10 +33,13 @@ export const KERN_TEXTE = {
     "Der Prüfwert ist Nummer und Hash des letzten Eintrags im Protokoll. Außerhalb des Servers aufbewahrt zeigt er später, ob das Protokoll bis zu diesem Eintrag nachträglich verändert wurde.",
   dateien:
     "Dateien liegen unter ihrem SHA-256, werden vollständig oder gar nicht geschrieben und beim Lesen gegen den Hash geprüft; eine Prüfung aller Dateien meldet fehlende und veränderte. Weil das Dateisystem allein keine Unveränderbarkeit gewährleistet (Rz. 110), steht der Hash im Datensatz in der Datenbank; eine geänderte Datei fällt beim Lesen und bei der Prüfung auf.",
+  /** Für verschlüsselte Dateien im Dateisystem: Der Name ist nicht der SHA-256, er ergibt sich aus ihm */
+  dateienImDateisystem:
+    "Dateien liegen im Dateisystem, jede unter einem Namen, der sich aus ihrem SHA-256 ergibt, werden vollständig oder gar nicht geschrieben und beim Lesen gegen den Hash geprüft; eine Prüfung aller Dateien meldet fehlende und veränderte. Weil das Dateisystem allein keine Unveränderbarkeit gewährleistet (Rz. 110), steht der Hash im Datensatz in der Datenbank; eine geänderte Datei fällt beim Lesen und bei der Prüfung auf.",
   dateienObjektspeicher:
     "Dateien liegen in einem S3-kompatiblen Objektspeicher (Bucket), jede unter einem Namen, der sich aus ihrem SHA-256 ergibt. Die Anwendung schreibt ein Objekt nur, wenn unter seinem Namen keines unbeschädigt liegt, jedes vollständig oder gar nicht, und prüft es beim Lesen gegen den Hash; eine Prüfung aller Dateien meldet fehlende und veränderte. Ein Bucket gewährleistet ohne Object Lock so wenig Unveränderbarkeit wie ein Dateisystem (Rz. 110); deshalb steht der Hash im Datensatz in der Datenbank, und ein geändertes Objekt fällt beim Lesen und bei der Prüfung auf. Ob ältere Stände eines Objekts erhalten bleiben (Versionierung, Object Lock), legt die Einrichtung des Buckets fest.",
   dateienVerschluesselt:
-    "Jede Datei verschlüsselt die Anwendung, bevor sie sie in den Bucket schreibt, unter einem Namen, der den Hash nicht verrät. Beim Lesen entschlüsselt sie und prüft den Hash des Inhalts; ein Objekt, das sich nicht öffnen lässt, gilt als beschädigt. Ohne den Schlüssel lassen sich die Dateien nicht lesen; damit sie entschlüsselt zur Verfügung stehen (Rz. 134), muss er so lange erhalten bleiben wie die Dateien (Ort unter „Ablage von Schlüsseln und Passwörtern“).",
+    "Jede Datei verschlüsselt die Anwendung, bevor sie sie ablegt, unter einem Namen, der den Hash nicht verrät. Beim Lesen entschlüsselt sie und prüft den Hash des Inhalts; eine Datei, die sich nicht öffnen lässt, gilt als beschädigt. Ohne den Schlüssel lassen sich die Dateien nicht lesen; damit sie entschlüsselt zur Verfügung stehen (Rz. 134), muss er so lange erhalten bleiben wie die Dateien (Ort unter „Ablage von Schlüsseln und Passwörtern“).",
 } as const;
 
 /** Wirksame Rechte der Datenbankanmeldung, mit der die Anwendung arbeitet, wie die App sie aus der Datenbank liest */
@@ -66,17 +70,22 @@ export interface KernStand {
   befunde?: number | null;
   /** Die Siegel der App gehen über Dokumente mit Formatversion, die Prüfung gleicht die Tabellen damit ab (sql/siegel.ts) */
   dokumente?: boolean;
-  /** Die App speichert Dateien mit dem Dateispeicher des Pakets */
+  /** Die App speichert Dateien mit dem Dateispeicher oder dem Objektspeicher des Pakets */
   dateien?: boolean;
   /** Mit `dateien`: Die Dateien liegen im Objektspeicher des Pakets (S3), nicht im Dateisystem */
-  objektspeicher?: { verschluesselt: boolean } | null;
+  objektspeicher?: boolean;
+  /**
+   * Mit `dateien`: Der Speicher verschlüsselt jede Datei mit den Funktionen der App (`verschluesselung`); nur, wenn sie
+   * wie im README verschlüsseln und den Hash im Namen verbergen
+   */
+  verschluesselt?: boolean;
   zugriff?: DatenbankZugriff | null;
 }
 
-function dateiTexte({ dateien, objektspeicher }: KernStand): string[] {
+function dateiTexte({ dateien, objektspeicher, verschluesselt }: KernStand): string[] {
   if (!dateien) return [];
-  if (!objektspeicher) return [KERN_TEXTE.dateien];
-  return [KERN_TEXTE.dateienObjektspeicher, objektspeicher.verschluesselt ? KERN_TEXTE.dateienVerschluesselt : ""];
+  const ablage = objektspeicher ? KERN_TEXTE.dateienObjektspeicher : verschluesselt ? KERN_TEXTE.dateienImDateisystem : KERN_TEXTE.dateien;
+  return [ablage, verschluesselt ? KERN_TEXTE.dateienVerschluesselt : ""];
 }
 
 /** Abschnitt zur Unveränderbarkeit aus den Textbausteinen und dem Stand der Instanz */

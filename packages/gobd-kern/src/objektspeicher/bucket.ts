@@ -1,5 +1,6 @@
+import { KENNUNG, kennung, VERSCHLUESSELT } from "../schema.ts";
 import { s3Fehler } from "./anfrage.ts";
-import { type Kontext, VERSCHLUESSELT, verwerfen } from "./kontext.ts";
+import { type Kontext, verwerfen } from "./kontext.ts";
 import type { Objekteintrag } from "./typen.ts";
 import { xmlAbschnitte, xmlWert } from "./xml.ts";
 
@@ -29,7 +30,8 @@ async function* seiten(k: Kontext, query: [string, string][]): AsyncGenerator<st
 }
 
 export async function* auflisten(k: Kontext): AsyncGenerator<Objekteintrag> {
-  for await (const seite of seiten(k, k.verschluesselung ? [["prefix", VERSCHLUESSELT]] : [])) {
+  const praefix: [string, string][] = k.verschluesselung ? [["prefix", `${VERSCHLUESSELT}${kennung(k.verschluesselung)}/`]] : [];
+  for await (const seite of seiten(k, praefix)) {
     for (const abschnitt of xmlAbschnitte(seite, "Contents")) {
       const objekt = xmlWert(abschnitt, "Key");
       if (objekt === undefined || !k.eigen(objekt)) continue;
@@ -82,14 +84,26 @@ export async function versionierung(k: Kontext): Promise<"an" | "ausgesetzt" | "
   return status === "Enabled" ? "an" : status === "Suspended" ? "ausgesetzt" : "aus";
 }
 
-export async function inhalt(k: Kontext): Promise<{ unverschluesselt: boolean; verschluesselt: boolean }> {
-  const ergebnis = { unverschluesselt: false, verschluesselt: false };
-  for await (const seite of seiten(k, [["delimiter", "/"]])) {
-    for (const abschnitt of xmlAbschnitte(seite, "CommonPrefixes")) {
-      const praefix = xmlWert(abschnitt, "Prefix") ?? "";
-      if (praefix === VERSCHLUESSELT) ergebnis.verschluesselt = true;
-      if (/^[0-9a-f]{2}\/$/.test(praefix)) ergebnis.unverschluesselt = true;
+/** Die Präfixe einer Ebene (CommonPrefixes), etwa `ab/` und `enc/` oder unter `enc/` die Ordner der Schlüssel */
+async function* ebene(k: Kontext, query: [string, string][]): AsyncGenerator<string> {
+  for await (const seite of seiten(k, [...query, ["delimiter", "/"]])) {
+    for (const abschnitt of xmlAbschnitte(seite, "CommonPrefixes")) yield xmlWert(abschnitt, "Prefix") ?? "";
+  }
+}
+
+/** Aus der obersten Ebene; die Kennungen der Schlüssel aus einer zweiten Liste unter enc/, nur wenn es enc/ gibt */
+export async function inhalt(k: Kontext): Promise<{ unverschluesselt: boolean; verschluesselt: string[] }> {
+  const oben = { unverschluesselt: false, verschluesselt: false };
+  for await (const praefix of ebene(k, [])) {
+    if (praefix === VERSCHLUESSELT) oben.verschluesselt = true;
+    if (/^[0-9a-f]{2}\/$/.test(praefix)) oben.unverschluesselt = true;
+  }
+  const kennungen: string[] = [];
+  if (oben.verschluesselt) {
+    for await (const praefix of ebene(k, [["prefix", VERSCHLUESSELT]])) {
+      const id = praefix.slice(VERSCHLUESSELT.length).replace(/\/$/, "");
+      if (praefix.endsWith("/") && KENNUNG.test(id)) kennungen.push(id);
     }
   }
-  return ergebnis;
+  return { unverschluesselt: oben.unverschluesselt, verschluesselt: kennungen.sort() };
 }

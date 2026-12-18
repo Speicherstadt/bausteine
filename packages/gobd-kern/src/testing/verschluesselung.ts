@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
-import type { Verschluesselung } from "../verschluesselung.ts";
+import type { Verschluesselung } from "../schema.ts";
 
 /**
  * Verschlüsselung für die Tests von Dateispeicher und Objektspeicher: AES-256-GCM mit dem Namen als zusätzlichen Daten,
