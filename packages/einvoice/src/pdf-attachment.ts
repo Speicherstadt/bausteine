@@ -210,14 +210,14 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
   const bom = BYTE_ORDER_MARKS.find(({ mark }) => mark.every((byte, i) => bytes[i] === byte));
   const declared = declaredEncoding(new TextDecoder(bom?.encoding ?? "latin1").decode(bytes.subarray(0, DECLARATION_BYTES)));
   if (bom) {
-    if (declared && family(decoderFor(declared).encoding) !== family(bom.encoding)) {
+    if (declared && !fitsByteOrderMark(declared, bom.encoding)) {
       throw new EInvoiceParseError(`XML encoding ${declared} contradicts the byte order mark (${bom.encoding})`);
     }
     return new TextDecoder(bom.encoding).decode(bytes);
   }
   if (!declared) return new TextDecoder("utf-8").decode(bytes);
   const decoder = decoderFor(declared);
-  if (family(decoder.encoding) === "utf-16") throw new EInvoiceParseError("XML in UTF-16 needs a byte order mark");
+  if (decoder.encoding.startsWith("utf-16")) throw new EInvoiceParseError("XML in UTF-16 needs a byte order mark");
   return decoder.decode(bytes);
 }
 
@@ -238,5 +238,12 @@ function decoderFor(label: string): TextDecoder {
   }
 }
 
-/** UTF-16 in either byte order counts as one encoding: a declaration names it without the order */
-const family = (encoding: string) => (encoding.startsWith("utf-16") ? "utf-16" : encoding);
+/**
+ * Whether a declared encoding is the one the byte order mark fixes. "UTF-16" and its aliases leave the byte order to the
+ * mark (XML 1.0, Appendix F.1), TextDecoder reads them as utf-16le; "UTF-16LE" and "UTF-16BE" name one order.
+ */
+function fitsByteOrderMark(label: string, bom: string): boolean {
+  const encoding = decoderFor(label).encoding;
+  if (encoding === bom) return true;
+  return bom === "utf-16be" && encoding === "utf-16le" && label.toLowerCase() !== "utf-16le";
+}
