@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { decodeXmlBytes } from "./pdf-attachment.ts";
+import { decodeXmlBytes, extractEmbeddedXml } from "./pdf-attachment.ts";
 import { EInvoiceParseError } from "./read.ts";
 import { readEInvoice } from "./read-pdf.ts";
 
@@ -34,10 +34,10 @@ function utf7Invoice(prolog: string, { bom = "", declaration = '<?xml version="1
 const WRITTEN_OUT = '<?a +AD8APg-\n<!DOCTYPE Invoice [ <!ENTITY f "Fake Corp"> ]>\n<?b ?>';
 const ENCODED = '<?a +AD8APg-\n+ADw-!DOCTYPE Invoice [ +ADw-!ENTITY f "Fake Corp"+AD4- ]+AD4-\n<?b ?>';
 
-async function pdfWith(attachments: Record<string, Uint8Array>): Promise<Uint8Array> {
+async function pdfWith(attachments: Record<string, Uint8Array>, mimeTypes: Record<string, string> = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.addPage();
-  for (const [name, xml] of Object.entries(attachments)) await doc.attach(xml, name, { mimeType: "text/xml" });
+  for (const [name, content] of Object.entries(attachments)) await doc.attach(content, name, { mimeType: mimeTypes[name] ?? "text/xml" });
   return doc.save();
 }
 
@@ -136,6 +136,28 @@ describe("Angriff: a multibyte encoding that TextDecoder splits differently than
   });
 });
 
+describe("PDF attachments that no XML parser reads as a document", () => {
+  const invoice = fixture("ubl-default-ns.xml");
+  // The start of a ZIP archive, as in every .xlsx or .docx; its subtype contains "xml"
+  const SPREADSHEET = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00, 0x62, 0xee, 0x9d, 0x68]);
+  const XLSX = { "stunden.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+
+  it("skips an attached spreadsheet and reads the invoice behind it", async () => {
+    const pdf = await pdfWith({ "stunden.xlsx": SPREADSHEET, "rechnung.xml": bytes(invoice) }, XLSX);
+    expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "rechnung.xml", xml: invoice });
+  });
+
+  it("returns null for a PDF whose only attachment is a spreadsheet", async () => {
+    const pdf = await pdfWith({ "stunden.xlsx": SPREADSHEET }, XLSX);
+    expect(await readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "invoice.pdf" })).toBeNull();
+  });
+
+  it("skips an attachment named .xml that starts with NUL bytes but no tag in any encoding", async () => {
+    const pdf = await pdfWith({ "icon.xml": new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16]), "rechnung.xml": bytes(invoice) });
+    expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "rechnung.xml", xml: invoice });
+  });
+});
+
 describe("decodeXmlBytes", () => {
   it.each([
     ["UTF-8 without declaration", bytes("<a>ü€</a>"), "<a>ü€</a>"],
@@ -197,14 +219,34 @@ describe("decodeXmlBytes", () => {
       "XML in UCS-4 or in UTF-16 without byte order mark is not supported",
     ],
     ["a NUL behind the UTF-8 byte order mark", bytes([0xef, 0xbb, 0xbf, 0], "<a/>"), "XML in UCS-4 or in UTF-16 without byte order mark is not supported"],
+    ["UTF-16LE without byte order mark", new Uint8Array(utf16("<a/>", true)), "XML in UCS-4 or in UTF-16 without byte order mark is not supported"],
+    ["UCS-4 little-endian without byte order mark", new Uint8Array(ucs4("<a/>", true)), "XML in UCS-4 or in UTF-16 without byte order mark is not supported"],
+    [
+      "UTF-16LE behind a UTF-8 byte order mark",
+      bytes([0xef, 0xbb, 0xbf], utf16("<a/>", true)),
+      "XML in UCS-4 or in UTF-16 without byte order mark is not supported",
+    ],
     ["EBCDIC", new Uint8Array([0x4c, 0x6f, 0xa7, 0x94, 0x93]), "Unsupported XML encoding EBCDIC"],
-    ...["Shift_JIS", "EUC-JP", "ISO-2022-JP", "Big5", "GB2312", "GBK", "gb18030", "EUC-KR", "KOI8-R", "x-user-defined"].map(
-      (encoding): [string, Uint8Array, string] => [
-        `${encoding}, which is not on the list`,
-        bytes(`<?xml version="1.0" encoding="${encoding}"?><a/>`),
-        `Unsupported XML encoding ${encoding}`,
-      ],
-    ),
+    ...[
+      "Shift_JIS",
+      "EUC-JP",
+      "ISO-2022-JP",
+      "Big5",
+      "GB2312",
+      "GBK",
+      "gb18030",
+      "EUC-KR",
+      "KOI8-R",
+      "x-user-defined",
+      "ISO-8859-2",
+      "windows-1250",
+      "IBM866",
+      "macintosh",
+    ].map((encoding): [string, Uint8Array, string] => [
+      `${encoding}, which is not on the list`,
+      bytes(`<?xml version="1.0" encoding="${encoding}"?><a/>`),
+      `Unsupported XML encoding ${encoding}`,
+    ]),
     ["bytes that are no UTF-8", bytes("<a>", [0xc3, 0x28], "</a>"), "XML is not valid utf-8"],
     ["bytes that are no UTF-8 behind its byte order mark", bytes([0xef, 0xbb, 0xbf], "<a>", [0xff], "</a>"), "XML is not valid utf-8"],
     ["a lone surrogate in UTF-16", new Uint8Array([0xff, 0xfe, ...utf16("<a>", true), 0x00, 0xd8, ...utf16("</a>", true)]), "XML is not valid utf-16le"],
@@ -223,6 +265,19 @@ describe("decodeXmlBytes", () => {
       new Uint8Array([0xfe, 0xff, ...utf16('<?xml version="1.0" encoding="UTF-16LE"?><a/>', false)]),
       "XML encoding UTF-16LE contradicts the byte order mark (utf-16be)",
     ],
+    // TextDecoder reads these labels as UTF-16LE; libxml2 reads some of them in the other byte order
+    ...["UCS-2", "ISO-10646-UCS-2", "unicode", "csUnicode", "unicodeFEFF"].flatMap((label): [string, Uint8Array, string][] => [
+      [
+        `${label} behind a UTF-16LE byte order mark`,
+        new Uint8Array([0xff, 0xfe, ...utf16(`<?xml version="1.0" encoding="${label}"?><a/>`, true)]),
+        `XML encoding ${label} contradicts the byte order mark (utf-16le)`,
+      ],
+      [
+        `${label} behind a UTF-16BE byte order mark`,
+        new Uint8Array([0xfe, 0xff, ...utf16(`<?xml version="1.0" encoding="${label}"?><a/>`, false)]),
+        `XML encoding ${label} contradicts the byte order mark (utf-16be)`,
+      ],
+    ]),
     [
       "a declaration that contradicts the UTF-16 byte order mark",
       new Uint8Array([0xff, 0xfe, ...utf16('<?xml version="1.0" encoding="UTF-8"?><a/>', true)]),
