@@ -328,6 +328,14 @@ describe("objektspeicher, falscher Schlüssel: Anfragen", () => {
     expect(gesehen[1]?.kopf.get("if-none-match")).toBe("*");
   });
 
+  it("rohLaden wie laden: ein fehlendes meldet sich nur bei anderen Kennungen unter enc/ wie ein beschädigtes", async () => {
+    const mitKennungen = (...ids: string[]) =>
+      dienst(({ adresse }) => (adresse.searchParams.has("list-type") ? kennungen(...ids) : nichtDa()), verschluesselung).speicher;
+    const name = mitKennungen().name(hash);
+    await expect(mitKennungen("t2").rohLaden(name)).rejects.toThrow(`Datei ${name} ist beschädigt`);
+    await expect(mitKennungen("t1", "t2").rohLaden(name)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("lässt der Dienst nicht auflisten, bleibt es bei „fehlt“ und ENOENT", async () => {
     const { speicher } = dienst(
       ({ adresse }) => (adresse.searchParams.has("list-type") ? xml("<Error><Code>AccessDenied</Code></Error>", 403) : nichtDa()),

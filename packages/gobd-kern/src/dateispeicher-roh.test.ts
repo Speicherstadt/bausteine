@@ -109,4 +109,17 @@ describe("rohLaden und rohSpeichern, Namen", () => {
     }
     await expect(klar().rohLaden(speicher().name(hash))).rejects.toThrow("Ungültiger Name einer Datei");
   });
+
+  it("rohLaden wie laden: mit einem falschen Schlüssel meldet sich eine fehlende Datei wie eine beschädigte", async () => {
+    const hash = await speicher().speichern(text("Rechnung"));
+    const falsch = dateispeicher({ verzeichnis: () => quelleDir, bezeichnung: "Belegdatei", verschluesselung: testVerschluesselung(undefined, "t9") });
+    const name = falsch.name(hash);
+    const fehler = await falsch.rohLaden(name).then(
+      () => undefined,
+      (error: unknown) => error as NodeJS.ErrnoException,
+    );
+    expect(fehler?.message).toBe(`Belegdatei ${name} ist beschädigt`);
+    expect(fehler?.code).toBeUndefined();
+    await expect(speicher().rohLaden(speicher().name(sha256Of(text("nie gespeichert"))))).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });
