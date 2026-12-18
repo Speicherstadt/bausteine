@@ -10,13 +10,14 @@
  */
 export interface Verschluesselung {
   /**
-   * Kennung des Schlüssels aus A–Z, a–z, 0–9, `-` und `_`, etwa die Schlüssel-ID aus `@speicherstadt/secrets`. Die
-   * Dateien eines Schlüssels liegen unter `enc/<id>/`, getrennt von denen jedes anderen.
+   * Kennung des Schlüssels aus a–z, 0–9, `-` und `_`, je Schlüssel eine andere, etwa die Schlüssel-ID aus
+   * `@speicherstadt/secrets`. Die Dateien eines Schlüssels liegen unter `enc/<id>/`, getrennt von denen jedes anderen;
+   * nur Kleinbuchstaben, damit ein Dateisystem, das die Schreibung nicht unterscheidet, keine zwei Kennungen zusammenlegt.
    */
   id: string;
   /**
-   * Name zu einem Hash, der den Hash nicht verrät (etwa ein HMAC mit einem abgeleiteten Schlüssel): Teile aus A–Z, a–z,
-   * 0–9, `-` und `_`, mit `/` getrennt
+   * Name zu einem Hash, der den Hash nicht verrät: 64 Hex-Zeichen in Kleinbuchstaben, etwa ein HMAC-SHA256 mit einem
+   * abgeleiteten Schlüssel
    */
   name(sha256: string): string;
   /** `name` ist der ganze Name, `enc/<id>/…`: Er gehört in die authentifizierten Daten */
@@ -27,11 +28,13 @@ export interface Verschluesselung {
 
 /** Alle verschlüsselten Dateien liegen unter diesem Präfix; daran sieht `inhalt`, was im Speicher liegt */
 export const VERSCHLUESSELT = "enc/";
-/** Ein Teil eines Namens; ohne `.`, damit kein Teil `..` ist und sich Reste (`….tmp`) davon unterscheiden */
-const TEIL = "[A-Za-z0-9_-]+";
-export const KENNUNG = new RegExp(`^${TEIL}$`);
-/** Name hinter `enc/<id>/` */
-const INNEN = new RegExp(`^${TEIL}(?:/${TEIL})*$`);
+/** Ohne `.`, damit keine Kennung `..` ist */
+export const KENNUNG = /^[a-z0-9_-]+$/;
+/**
+ * Name hinter `enc/<id>/`: in der Form eines Hashes, ohne Unterordner. So erreichen Liste und Entfernen auch dann nur
+ * solche Namen, wenn jemand einen Ordner gegen eine Verknüpfung nach außen tauscht, wie unverschlüsselt.
+ */
+const INNEN = /^[0-9a-f]{64}$/;
 /** Unverschlüsselt liegt eine Datei unter ab/abcdef… */
 export const KLAR = /^([0-9a-f]{2})\/\1[0-9a-f]{62}$/;
 const HASH = /^[0-9a-f]{64}$/;

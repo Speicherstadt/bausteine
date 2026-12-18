@@ -74,7 +74,10 @@ export interface Speicher {
 }
 
 export interface Dateispeicher extends Speicher {
-  /** Pfad der Datei zu einem Hash: <verzeichnis>/ab/abcdef… oder, verschlüsselt, <verzeichnis>/enc/<id>/… */
+  /**
+   * Pfad der Datei zu einem Hash: <verzeichnis>/ab/abcdef… oder, verschlüsselt, <verzeichnis>/enc/<id>/…; dort liegt
+   * dann das Chiffrat, den Inhalt liefert nur `laden`
+   */
   pfad(sha256: string): string;
 }
 
@@ -87,7 +90,7 @@ export interface AuflistbarerDateispeicher extends Dateispeicher {
   name(sha256: string): string;
   /**
    * Listet den Speicher gestreamt auf, in keiner festen Reihenfolge, nur das eigene Schema: unverschlüsselt die Ordner
-   * der Hashes, verschlüsselt enc/<id>/ des eigenen Schlüssels. Fremde Einträge in der Wurzel und Unbekanntes darunter
+   * der Hashes, verschlüsselt die Dateien direkt unter enc/<id>/ des eigenen Schlüssels. Fremde Einträge in der Wurzel und Unbekanntes darunter
    * (andere Namen, Verknüpfungen, die Dateien anderer Schlüssel) übergeht sie; was während des Laufs verschwindet, fehlt
    * in der Liste, ohne Fehler.
    */

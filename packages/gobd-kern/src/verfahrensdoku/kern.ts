@@ -13,6 +13,10 @@ import { abschnitt, type VerfahrensdokuAbschnitt } from "./modell.ts";
  * (Dateisystem allein genügt nicht), Rz. 134 (Kryptografie: Unterlagen entschlüsselt verfügbar).
  */
 
+/** Was für Dateien im Dateisystem gilt, ob unter dem SHA-256 oder verschlüsselt unter einem Namen daraus */
+const IM_DATEISYSTEM =
+  "werden vollständig oder gar nicht geschrieben und beim Lesen gegen den Hash geprüft; eine Prüfung aller Dateien meldet fehlende und veränderte. Weil das Dateisystem allein keine Unveränderbarkeit gewährleistet (Rz. 110), steht der Hash im Datensatz in der Datenbank; eine geänderte Datei fällt beim Lesen und bei der Prüfung auf.";
+
 export const KERN_TEXTE = {
   unveraenderbarkeit:
     "Die Unveränderbarkeit liegt in der Datenbank (PostgreSQL), nicht nur in der Anwendung: Trigger lehnen das Ändern und Löschen gesperrter Zeilen ab, ebenso das Leeren der Tabellen mit TRUNCATE. Das gilt für jeden Weg in die Datenbank, auch für einen Fehler im Programm oder SQL von Hand, solange niemand mit Rechten an der Datenbank die Trigger abschaltet (GoBD Rz. 108 und 110).",
@@ -31,11 +35,9 @@ export const KERN_TEXTE = {
     "Die Prüfung rechnet die Kette Eintrag für Eintrag nach, vergleicht den Kopf mit dem letzten Eintrag, rechnet jedes Siegel aus seinem Dokument nach und gleicht die Tabellen mit dem Dokument ab; sie meldet Lücken in der Nummerierung, falsche Verweise auf den Vorgänger, geänderte Dokumente und Tabellen, die vom Dokument abweichen. Die Kette verhindert keine Änderung durch jemanden, der die Datenbank selbst verändern kann; sie macht sie sichtbar (Rz. 60).",
   pruefwert:
     "Der Prüfwert ist Nummer und Hash des letzten Eintrags im Protokoll. Außerhalb des Servers aufbewahrt zeigt er später, ob das Protokoll bis zu diesem Eintrag nachträglich verändert wurde.",
-  dateien:
-    "Dateien liegen unter ihrem SHA-256, werden vollständig oder gar nicht geschrieben und beim Lesen gegen den Hash geprüft; eine Prüfung aller Dateien meldet fehlende und veränderte. Weil das Dateisystem allein keine Unveränderbarkeit gewährleistet (Rz. 110), steht der Hash im Datensatz in der Datenbank; eine geänderte Datei fällt beim Lesen und bei der Prüfung auf.",
+  dateien: `Dateien liegen unter ihrem SHA-256, ${IM_DATEISYSTEM}`,
   /** Für verschlüsselte Dateien im Dateisystem: Der Name ist nicht der SHA-256, er ergibt sich aus ihm */
-  dateienImDateisystem:
-    "Dateien liegen im Dateisystem, jede unter einem Namen, der sich aus ihrem SHA-256 ergibt, werden vollständig oder gar nicht geschrieben und beim Lesen gegen den Hash geprüft; eine Prüfung aller Dateien meldet fehlende und veränderte. Weil das Dateisystem allein keine Unveränderbarkeit gewährleistet (Rz. 110), steht der Hash im Datensatz in der Datenbank; eine geänderte Datei fällt beim Lesen und bei der Prüfung auf.",
+  dateienImDateisystem: `Dateien liegen im Dateisystem, jede unter einem Namen, der sich aus ihrem SHA-256 ergibt, ${IM_DATEISYSTEM}`,
   dateienObjektspeicher:
     "Dateien liegen in einem S3-kompatiblen Objektspeicher (Bucket), jede unter einem Namen, der sich aus ihrem SHA-256 ergibt. Die Anwendung schreibt ein Objekt nur, wenn unter seinem Namen keines unbeschädigt liegt, jedes vollständig oder gar nicht, und prüft es beim Lesen gegen den Hash; eine Prüfung aller Dateien meldet fehlende und veränderte. Ein Bucket gewährleistet ohne Object Lock so wenig Unveränderbarkeit wie ein Dateisystem (Rz. 110); deshalb steht der Hash im Datensatz in der Datenbank, und ein geändertes Objekt fällt beim Lesen und bei der Prüfung auf. Ob ältere Stände eines Objekts erhalten bleiben (Versionierung, Object Lock), legt die Einrichtung des Buckets fest.",
   dateienVerschluesselt:

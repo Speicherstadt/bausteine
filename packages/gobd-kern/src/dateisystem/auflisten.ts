@@ -7,14 +7,11 @@ import { type Ablage, REST } from "./ablage.ts";
 
 const HASH = /^[0-9a-f]{64}$/;
 const ORDNER = /^[0-9a-f]{2}$/;
-/** Ordner und Dateien unter enc/<id>/: Teile ohne `.`, Reste mit der Endung aus `speichern` */
-const TEIL = /^[A-Za-z0-9_-]+$/;
-const TEIL_REST = /^[A-Za-z0-9_-]+\.[0-9a-f]{12}\.tmp$/;
 
 /**
  * Die Dateien und Reste des eigenen Schemas. Unverschlüsselt die Ordner mit zwei Hex-Zeichen und darin nur Namen, die
- * zum Ordner passen; verschlüsselt alles unter enc/<id>/ des eigenen Schlüssels. Verknüpfungen folgt sie nicht, auch
- * nicht an enc oder enc/<id> selbst, damit keine Datei außerhalb in die Liste kommt (und von dort ins Entfernen).
+ * zum Ordner passen; verschlüsselt die Dateien direkt unter enc/<id>/ des eigenen Schlüssels, ohne Unterordner. Alle
+ * Namen haben die Form eines Hashes. Verknüpfungen folgt sie nicht, auch nicht an enc oder enc/<id> selbst.
  */
 export async function* auflisten(a: Ablage): AsyncGenerator<Speichereintrag> {
   const wurzel = a.wurzel();
@@ -23,7 +20,7 @@ export async function* auflisten(a: Ablage): AsyncGenerator<Speichereintrag> {
     return;
   }
   const id = kennung(a.verschluesselung);
-  if ((await echterOrdner(join(wurzel, "enc"))) && (await echterOrdner(join(wurzel, "enc", id)))) yield* darunter(wurzel, ["enc", id]);
+  if ((await echterOrdner(join(wurzel, "enc"))) && (await echterOrdner(join(wurzel, "enc", id)))) yield* verschluesselte(wurzel, id);
 }
 
 async function* klareEintraege(wurzel: string): AsyncGenerator<Speichereintrag> {
@@ -41,18 +38,14 @@ async function* klareEintraege(wurzel: string): AsyncGenerator<Speichereintrag> 
   }
 }
 
-async function* darunter(wurzel: string, teile: string[]): AsyncGenerator<Speichereintrag> {
-  const ordner = join(wurzel, ...teile);
+/** Dateien und Reste direkt unter enc/<id>/; Unterordner und andere Namen übergeht sie */
+async function* verschluesselte(wurzel: string, id: string): AsyncGenerator<Speichereintrag> {
+  const ordner = join(wurzel, "enc", id);
   for await (const eintrag of eintraege(ordner)) {
-    const name = [...teile, eintrag.name];
-    if (eintrag.isDirectory()) {
-      if (TEIL.test(eintrag.name)) yield* darunter(wurzel, name);
-      continue;
-    }
-    const art = TEIL.test(eintrag.name) ? "verschluesselt" : TEIL_REST.test(eintrag.name) ? "rest" : null;
+    const art = HASH.test(eintrag.name) ? "verschluesselt" : REST.test(eintrag.name) ? "rest" : null;
     if (!art) continue;
     const info = await lstat(join(ordner, eintrag.name)).catch(ohneFehlend);
-    if (info?.isFile()) yield { art, name: name.join("/"), groesse: info.size, geaendert: info.mtime };
+    if (info?.isFile()) yield { art, name: `enc/${id}/${eintrag.name}`, groesse: info.size, geaendert: info.mtime };
   }
 }
 
@@ -62,7 +55,7 @@ export async function inhalt(a: Ablage): Promise<{ unverschluesselt: boolean; ve
   const verschluesselt: string[] = [];
   if (await echterOrdner(join(wurzel, "enc"))) {
     for await (const ordner of eintraege(join(wurzel, "enc"))) {
-      if (ordner.isDirectory() && KENNUNG.test(ordner.name) && (await etwas(darunter(wurzel, ["enc", ordner.name])))) verschluesselt.push(ordner.name);
+      if (ordner.isDirectory() && KENNUNG.test(ordner.name) && (await etwas(verschluesselte(wurzel, ordner.name)))) verschluesselt.push(ordner.name);
     }
   }
   return { unverschluesselt: await etwas(klareEintraege(wurzel)), verschluesselt: verschluesselt.sort() };
