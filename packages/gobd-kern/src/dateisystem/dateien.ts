@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, rename } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { hashUnter, kennung } from "../schema.ts";
 import { sha256Of } from "../sha256.ts";
 import type { Ablage } from "./ablage.ts";
@@ -70,10 +70,24 @@ async function ablegen(a: Ablage, sha256: string, name: string, ziel: string, in
   if (!intakt) await atomarSchreiben(ziel, inhalt());
 }
 
+/** Der Ordner und die darüber bis einschließlich `oben`; an der Wurzel des Dateisystems ist Schluss */
+const bisHinauf = (ordner: string, oben: string): string[] =>
+  ordner === oben || dirname(ordner) === ordner ? [ordner] : [ordner, ...bisHinauf(dirname(ordner), oben)];
+
+async function ordnerSichern(ordner: string): Promise<void> {
+  const handle = await open(ordner, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 async function atomarSchreiben(ziel: string, bytes: Uint8Array): Promise<void> {
-  const ordner = dirname(ziel);
-  // Die Rechte gelten für jeden Ordner, der hier entsteht, auch die Wurzel; ein vorhandener behält seine
-  await mkdir(ordner, { recursive: true, mode: ORDNER_RECHTE });
+  const ordner = resolve(dirname(ziel));
+  // Die Rechte gelten für jeden Ordner, der hier entsteht, auch die Wurzel; ein vorhandener behält seine. Zurück kommt
+  // der oberste neu angelegte Ordner, ohne neuen `undefined` (Node.js, fsPromises.mkdir)
+  const ersterNeuer = await mkdir(ordner, { recursive: true, mode: ORDNER_RECHTE });
   const tmp = `${ziel}.${randomBytes(6).toString("hex")}.tmp`;
   const datei = await open(tmp, "w", DATEI_RECHTE);
   try {
@@ -85,12 +99,10 @@ async function atomarSchreiben(ziel: string, bytes: Uint8Array): Promise<void> {
   await rename(tmp, ziel);
   // fsync auf einen Ordner lehnt Windows ab (EPERM); dort entfällt dieser Schritt (nur für die Entwicklung unter Windows)
   if (process.platform === "win32") return;
-  const handle = await open(ordner, "r");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
+  // Ein neuer Eintrag überlebt einen Absturz erst mit fsync auf seinen Ordner (fsync(2), DESCRIPTION): die Datei in
+  // ihrem Ordner, jeder neu angelegte Ordner in dem darüber
+  const ordnerListe = ersterNeuer === undefined ? [ordner] : bisHinauf(ordner, dirname(resolve(ersterNeuer)));
+  await Promise.all(ordnerListe.map(ordnerSichern));
 }
 
 export async function laden(a: Ablage, sha256: string): Promise<Buffer> {
