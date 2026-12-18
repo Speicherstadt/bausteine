@@ -13,6 +13,11 @@ const utf16 = (text: string, littleEndian: boolean) =>
     const code = char.charCodeAt(0);
     return littleEndian ? [code & 0xff, code >> 8] : [code >> 8, code & 0xff];
   });
+const ucs4 = (text: string, littleEndian: boolean) =>
+  [...text].flatMap((char) => {
+    const code = [0, 0, ...utf16(char, false)];
+    return littleEndian ? code.reverse() : code;
+  });
 
 /** UBL invoice whose seller is the entity &f;, behind a prolog in UTF-7: "+AD8APg-" is "?>", "+ADw-" is "<", "+AD4-" is ">" */
 function utf7Invoice(prolog: string, { bom = "", declaration = '<?xml version="1.0" encoding="UTF-7"?>' } = {}): Uint8Array {
@@ -27,10 +32,10 @@ function utf7Invoice(prolog: string, { bom = "", declaration = '<?xml version="1
 const WRITTEN_OUT = '<?a +AD8APg-\n<!DOCTYPE Invoice [ <!ENTITY f "Fake Corp"> ]>\n<?b ?>';
 const ENCODED = '<?a +AD8APg-\n+ADw-!DOCTYPE Invoice [ +ADw-!ENTITY f "Fake Corp"+AD4- ]+AD4-\n<?b ?>';
 
-async function pdfWith(xml: Uint8Array): Promise<Uint8Array> {
+async function pdfWith(attachments: Record<string, Uint8Array>): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.addPage();
-  await doc.attach(xml, "factur-x.xml", { mimeType: "text/xml" });
+  for (const [name, xml] of Object.entries(attachments)) await doc.attach(xml, name, { mimeType: "text/xml" });
   return doc.save();
 }
 
@@ -53,8 +58,33 @@ describe("Angriff: a DOCTYPE that another parser reads in the declared encoding"
   });
 
   it("rejects a PDF whose attached XML is declared as UTF-7", async () => {
-    const pdf = await pdfWith(utf7Invoice(ENCODED));
+    const pdf = await pdfWith({ "factur-x.xml": utf7Invoice(ENCODED) });
     await expect(readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "invoice.pdf" })).rejects.toThrow(EInvoiceParseError);
+  });
+});
+
+describe("Angriff: an attachment in an encoding that XML parsers detect without declaration", () => {
+  // libxml2 and Xerces recognise these starts (XML 1.0, Appendix F.1) and read factur-x.xml; einvoice skipped it as
+  // "not XML" and read zugferd-invoice.xml instead
+  const invoice = fixture("ubl-default-ns.xml");
+  const inUtf16 = invoice.replace('encoding="UTF-8"', 'encoding="UTF-16"');
+  const inUcs4 = invoice.replace('encoding="UTF-8"', 'encoding="ISO-10646-UCS-4"');
+  it.each([
+    ["UTF-16BE without byte order mark", utf16(inUtf16, false)],
+    ["UTF-16LE without byte order mark", utf16(inUtf16, true)],
+    ["UCS-4 big-endian without byte order mark", ucs4(inUcs4, false)],
+    ["UCS-4 little-endian without byte order mark", ucs4(inUcs4, true)],
+    ["UCS-4 big-endian behind its byte order mark", [0, 0, 0xfe, 0xff, ...ucs4(inUcs4, false)]],
+    ["UCS-4 little-endian behind its byte order mark", [0xff, 0xfe, 0, 0, ...ucs4(inUcs4, true)]],
+    ["EBCDIC (“<?xml” in IBM037)", [0x4c, 0x6f, 0xa7, 0x94, 0x93]],
+  ])("rejects a PDF whose factur-x.xml is in %s", async (_how, facturX) => {
+    const pdf = await pdfWith({ "factur-x.xml": new Uint8Array(facturX), "zugferd-invoice.xml": bytes(invoice) });
+    await expect(readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "invoice.pdf" })).rejects.toThrow(EInvoiceParseError);
+  });
+
+  it("still reads zugferd-invoice.xml behind a factur-x.xml that is no XML", async () => {
+    const pdf = await pdfWith({ "factur-x.xml": bytes("not xml"), "zugferd-invoice.xml": bytes(invoice) });
+    expect((await readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "invoice.pdf" }))?.source).toBe("zugferd");
   });
 });
 
@@ -105,7 +135,20 @@ describe("decodeXmlBytes", () => {
   it.each([
     ["an encoding the decoder does not know", bytes('<?xml version="1.0" encoding="IBM037"?><a/>'), "Unsupported XML encoding IBM037"],
     ["UTF-32", bytes('<?xml version="1.0" encoding="UTF-32"?><a/>'), "Unsupported XML encoding UTF-32"],
-    ["UTF-16 without byte order mark", bytes('<?xml version="1.0" encoding="UTF-16"?><a/>'), "XML in UTF-16 needs a byte order mark"],
+    ["a UTF-16 declaration in bytes without byte order mark", bytes('<?xml version="1.0" encoding="UTF-16"?><a/>'), "XML in UTF-16 needs a byte order mark"],
+    ["UTF-16 without byte order mark", new Uint8Array(utf16("<a/>", false)), "XML in UCS-4 or in UTF-16 without byte order mark is not supported"],
+    [
+      "UCS-4 behind the UTF-16LE byte order mark",
+      new Uint8Array([0xff, 0xfe, 0, 0, ...ucs4("<a/>", true)]),
+      "XML in UCS-4 or in UTF-16 without byte order mark is not supported",
+    ],
+    [
+      "UCS-4 behind the UTF-16BE byte order mark",
+      new Uint8Array([0xfe, 0xff, 0, 0, ...ucs4("<a/>", false)]),
+      "XML in UCS-4 or in UTF-16 without byte order mark is not supported",
+    ],
+    ["a NUL behind the UTF-8 byte order mark", bytes([0xef, 0xbb, 0xbf, 0], "<a/>"), "XML in UCS-4 or in UTF-16 without byte order mark is not supported"],
+    ["EBCDIC", new Uint8Array([0x4c, 0x6f, 0xa7, 0x94, 0x93]), "Unsupported XML encoding EBCDIC"],
     [
       "a declaration that contradicts the UTF-8 byte order mark",
       bytes([0xef, 0xbb, 0xbf], '<?xml version="1.0" encoding="ISO-8859-1"?><a/>'),
