@@ -320,6 +320,14 @@ describe("objektspeicher, falscher Schlüssel: Anfragen", () => {
     await expect(speicher.laden(hash)).rejects.toThrow(`Datei ${hash} ist beschädigt`);
   });
 
+  it("rohSpeichern schreibt wie speichern nur, wenn nichts unter dem Namen liegt (If-None-Match)", async () => {
+    const { speicher, gesehen } = dienst(({ methode }) => (methode === "HEAD" ? new Response(null, { status: 404 }) : new Response(null)), verschluesselung);
+    const name = speicher.name(hash);
+    expect(await speicher.rohSpeichern(name, verschluesselung.verschluesseln(inhalt, name))).toBe(hash);
+    expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD", "PUT"]);
+    expect(gesehen[1]?.kopf.get("if-none-match")).toBe("*");
+  });
+
   it("lässt der Dienst nicht auflisten, bleibt es bei „fehlt“ und ENOENT", async () => {
     const { speicher } = dienst(
       ({ adresse }) => (adresse.searchParams.has("list-type") ? xml("<Error><Code>AccessDenied</Code></Error>", 403) : nichtDa()),

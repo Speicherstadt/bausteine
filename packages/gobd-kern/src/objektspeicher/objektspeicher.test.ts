@@ -357,5 +357,36 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
       expect(new Uint8Array(await datei().laden(hash))).toEqual(inhalt);
       expect(await alle(datei().auflisten())).toEqual([expect.objectContaining({ art: "verschluesselt", name: bucket().name(hash) })]);
     });
+
+    it("über das Paket, ohne neu zu verschlüsseln: rohLaden → rohSpeichern in den Bucket und zurück, Byte für Byte", async () => {
+      const inhalt = neuerInhalt("Rechnung");
+      const hash = await datei().speichern(inhalt);
+      const name = datei().name(hash);
+      const roh = new Uint8Array(await datei().rohLaden(name));
+      expect(await bucket().rohSpeichern(name, roh)).toBe(hash);
+      expect(await vorbei(s3, name)).toEqual(roh);
+      expect(new Uint8Array(await bucket().laden(hash))).toEqual(inhalt);
+      const zurueck = new Uint8Array(await bucket().rohLaden(name));
+      expect(zurueck).toEqual(roh);
+      await rm(dir, { recursive: true, force: true });
+      expect(await datei().rohSpeichern(name, zurueck)).toBe(hash);
+      expect(new Uint8Array(await readFile(datei().pfad(hash)))).toEqual(roh);
+      expect(new Uint8Array(await datei().laden(hash))).toEqual(inhalt);
+    });
+
+    it("Angriff: rohSpeichern im Bucket nimmt fremde Bytes nicht und schreibt nichts; rohLaden prüft wie laden", async () => {
+      const a = await datei().speichern(neuerInhalt("A"));
+      const rohA = await datei().rohLaden(datei().name(a));
+      const b = bucket().name(sha256Of(neuerInhalt("B")));
+      await expect(bucket().rohSpeichern(b, rohA)).rejects.toThrow(`Belegdatei ${b} ist beschädigt`);
+      expect(await bucket().nachsehen(b)).toBeUndefined();
+      await expect(bucket().rohLaden(b)).rejects.toMatchObject({ code: "ENOENT" });
+      await bucket().rohSpeichern(bucket().name(a), rohA);
+      await vorbei(s3, bucket().name(a), neuerInhalt("Fälschung"));
+      await expect(bucket().rohLaden(bucket().name(a))).rejects.toThrow(`Belegdatei ${bucket().name(a)} ist beschädigt`);
+      const anderer = objektspeicher({ ...s3, verschluesselung: testVerschluesselung(undefined, "t2") });
+      await expect(bucket().rohLaden(anderer.name(a))).rejects.toThrow("Ungültiger Name eines Objekts");
+      await expect(bucket().rohSpeichern(anderer.name(a), rohA)).rejects.toThrow("Ungültiger Name eines Objekts");
+    });
   });
 });
