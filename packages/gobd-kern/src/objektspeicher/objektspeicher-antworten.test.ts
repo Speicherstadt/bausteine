@@ -15,12 +15,15 @@ interface Gesehen {
   methode: string;
   adresse: URL;
   kopf: Headers;
+  /** Der Rumpf, wie er beim Senden war */
+  inhalt?: Uint8Array;
 }
 
 function dienst(antworten: (anfrage: Gesehen) => Response, verschluesselung?: ReturnType<typeof testVerschluesselung>) {
   const gesehen: Gesehen[] = [];
   const fetch = (async (adresse: string, init?: RequestInit) => {
-    const anfrage = { methode: init?.method ?? "GET", adresse: new URL(adresse), kopf: new Headers(init?.headers) };
+    const rumpf = init?.body ? new Uint8Array(init.body as Uint8Array) : undefined;
+    const anfrage = { methode: init?.method ?? "GET", adresse: new URL(adresse), kopf: new Headers(init?.headers), inhalt: rumpf };
     gesehen.push(anfrage);
     return antworten(anfrage);
   }) as typeof globalThis.fetch;
@@ -327,6 +330,17 @@ describe("objektspeicher, falscher Schlüssel: Anfragen", () => {
     expect(await speicher.rohSpeichern(name, verschluesselung.verschluesseln(inhalt, name))).toBe(hash);
     expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD", "PUT"]);
     expect(gesehen[1]?.kopf.get("if-none-match")).toBe("*");
+  });
+
+  it("rohSpeichern sendet die geprüften Bytes, auch wenn der Aufrufer seinen Puffer währenddessen ändert", async () => {
+    const { speicher, gesehen } = dienst(({ methode }) => (methode === "HEAD" ? new Response(null, { status: 404 }) : new Response(null)), verschluesselung);
+    const name = speicher.name(hash);
+    const geprueft = verschluesselung.verschluesseln(inhalt, name);
+    const roh = Uint8Array.from(geprueft);
+    const laeuft = speicher.rohSpeichern(name, roh);
+    roh.fill(0);
+    expect(await laeuft).toBe(hash);
+    expect(gesehen.find((anfrage) => anfrage.methode === "PUT")?.inhalt).toEqual(new Uint8Array(geprueft));
   });
 
   it("rohLaden wie laden: ein fehlendes meldet sich nur bei anderen Kennungen unter enc/ wie ein beschädigtes", async () => {

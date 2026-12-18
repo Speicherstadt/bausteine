@@ -139,8 +139,19 @@ describe("rohLaden und rohSpeichern, Namen", () => {
   });
 });
 
-describe("Ablegen: erst nachsehen, dann verschlüsseln", () => {
-  it("speichern verschlüsselt eine unbeschädigte Dublette nicht noch einmal", async () => {
+describe("Ablegen", () => {
+  it("rohSpeichern legt die geprüften Bytes ab, auch wenn der Aufrufer seinen Puffer währenddessen ändert", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => quelleDir, verschluesselung: schluessel });
+    const inhalt = text("Rechnung 2026-004");
+    const hash = sha256Of(inhalt);
+    const roh = Uint8Array.from(schluessel.verschluesseln(inhalt, speicher.name(hash)));
+    const laeuft = speicher.rohSpeichern(speicher.name(hash), roh);
+    roh.fill(0);
+    expect(await laeuft).toBe(hash);
+    expect(await speicher.pruefen(hash)).toBe("ok");
+  });
+
+  it("speichern sieht erst nach, dann verschlüsselt es: eine unbeschädigte Dublette nicht noch einmal", async () => {
     const zaehler = { verschluesselt: 0 };
     const verschluesselung: Verschluesselung = {
       ...schluessel,
