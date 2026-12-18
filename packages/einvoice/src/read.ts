@@ -62,8 +62,9 @@ const parser = new XMLParser({
   trimValues: true,
   // EN 16931 e-invoices never use DTDs. The parser hands the entities of every <!DOCTYPE> it reads to addInputEntities,
   // wherever it stands, also inside an element (fast-xml-parser 5.12.1, OrderedObjParser.js, parseXml). Refusing there
-  // stops internal entity expansion (OWASP XXE). A check of the text before parsing read processing instructions,
-  // attribute values and sections like "<![x" differently from the parser and let DOCTYPEs through.
+  // stops internal entity expansion (OWASP XXE). A check of the whole text before parsing read processing instructions,
+  // attribute values and sections like "<![x" differently from the parser and let DOCTYPEs through; hasPrologDoctype
+  // checks only the prolog, for the DOCTYPEs other parsers read and this one misses.
   entityDecoder: {
     decode: decodeEntities,
     addInputEntities: () => {
@@ -75,12 +76,37 @@ const parser = new XMLParser({
   },
 });
 
+/** What may stand in the prolog before a DOCTYPE besides white space: processing instructions and comments */
+const PROLOG_MISC = [
+  { open: "<?", close: "?>" },
+  { open: "<!--", close: "-->" },
+];
+
+/**
+ * Whether the prolog holds a DOCTYPE as XML 1.0 reads it (§2.8, production [22]): behind white space, processing
+ * instructions that end at the first "?>" ([16]) and comments that end at the first "-->" ([15]). fast-xml-parser 5.12.1
+ * skips quoted text in a processing instruction and can read past that "?>", so it misses a DOCTYPE there that other
+ * XML parsers read, for example where the stored file is processed later. Linear: each search starts behind the last.
+ */
+function hasPrologDoctype(xml: string): boolean {
+  let at = 0;
+  for (;;) {
+    while (at < xml.length && " \t\r\n".includes(xml.charAt(at))) at++;
+    const misc = PROLOG_MISC.find(({ open }) => xml.startsWith(open, at));
+    if (!misc) return xml.startsWith("<!DOCTYPE", at);
+    const end = xml.indexOf(misc.close, at + misc.open.length);
+    if (end < 0) return false;
+    at = end + misc.close.length;
+  }
+}
+
 /**
  * Parses an e-invoice in CII (ZUGFeRD 1/2, Factur-X, XRechnung) or UBL (Invoice, CreditNote) format.
  * Throws EInvoiceParseError on invalid XML, unknown document type, missing required field, or invalid amount.
  */
 export function parseEInvoiceXml(xml: string): IncomingInvoice {
   const source = xml.replace(/^\uFEFF/, "");
+  if (hasPrologDoctype(source)) throw new EInvoiceParseError("XML with DOCTYPE declaration is not allowed");
   const valid = XMLValidator.validate(source);
   if (valid !== true) {
     throw new EInvoiceParseError(`Invalid XML (line ${valid.err.line}): ${valid.err.msg}`);
