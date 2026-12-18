@@ -153,6 +153,13 @@ describe("Textbausteine zum Kern", () => {
     expect(kernAbschnitt("U", { versiegelt: [], objektspeicher: true, verschluesselt: true }).absaetze).not.toContain(KERN_TEXTE.dateienObjektspeicher);
   });
 
+  it("verschlüsselt ist keine Umwandlung des Formats: die Datei bleibt im Ursprungsformat, belegt durch ihren SHA-256", () => {
+    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/keine Umwandlung in ein anderes Format \(Rz\. 135\)/);
+    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/Byte für Byte so, wie sie empfangen oder erzeugt wurde/);
+    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/SHA-256 im Datensatz/);
+    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/im Ursprungsformat aufbewahrt \(Rz\. 131, 133\)/);
+  });
+
   it("beschreibt verschlüsselte Dateien im Dateisystem unter Namen, die den Hash nicht verraten", () => {
     const geheim = kernAbschnitt("U", { versiegelt: [], dateien: true, verschluesselt: true }).absaetze;
     expect(geheim).toContain(KERN_TEXTE.dateienImDateisystem);
