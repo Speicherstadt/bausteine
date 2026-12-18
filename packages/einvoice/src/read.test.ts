@@ -401,6 +401,13 @@ describe("Angriff: a DOCTYPE wherever the parser reads it", () => {
     expect(outcome(withEntity(parts))).toBe(rejected);
   });
 
+  it.each([
+    ["with an external subset only", '<!DOCTYPE Invoice SYSTEM "invoice.dtd">'],
+    ["without any subset", "<!DOCTYPE Invoice>"],
+  ])("rejects a DOCTYPE %s, which declares no entity", (_what, doctype) => {
+    expect(outcome(fixture("ubl-default-ns.xml").replace("<Invoice", `${doctype}\n<Invoice`))).toBe(rejected);
+  });
+
   it("does not declare entities with a DOCTYPE in lower case", () => {
     expect(outcome(withEntity({ before: '<!doctype Invoice [ <!ENTITY f "Fake Corp"> ]>\n' }))).not.toContain("Fake Corp");
   });
@@ -428,5 +435,14 @@ describe("entities", () => {
       "<cbc:RegistrationName>M&#xFC;ller &amp; S&#246;hne &lt;GmbH&gt; &quot;&apos;&#0;&#x1;&#xD800; &nbsp;&euro;</cbc:RegistrationName>",
     );
     expect(outcome(xml)).toBe("read, seller “Müller & Söhne <GmbH> \"' &nbsp;&euro;”");
+  });
+
+  it("decodes tab, line feed and carriage return, drops U+FFFE and U+FFFF, and keeps a reference beyond Unicode as written", () => {
+    // XML 1.0, §2.2, production [2]: #x9, #xA and #xD are characters, #xFFFE and #xFFFF are not; U+110000 does not exist
+    const xml = fixture("ubl-default-ns.xml").replace(
+      /<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/,
+      "<cbc:RegistrationName>A&#9;B&#10;C&#13;D&#xFFFE;E&#xFFFF;F&#x110000;G</cbc:RegistrationName>",
+    );
+    expect(outcome(xml)).toBe("read, seller “A\tB\nC\rDEF&#x110000;G”");
   });
 });

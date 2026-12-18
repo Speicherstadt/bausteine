@@ -34,8 +34,9 @@ function isXmlChar(code: number): boolean {
 
 /**
  * Resolves the five predefined entities and character references (XML 1.0, §4.1, production [66]). A reference to a
- * character XML does not allow is dropped, one beyond Unicode stays as written, like fast-xml-parser's own decoder did.
- * Names XML does not define (&nbsp;, &euro;) stay as written: without a DTD they are not XML.
+ * character XML 1.0 does not allow (§2.2) is dropped, also U+FFFE and U+FFFF, which fast-xml-parser's own decoder
+ * kept; a reference beyond Unicode stays as written. Names XML does not define (&nbsp;, &euro;) stay as written:
+ * without a DTD they are not XML.
  */
 function decodeEntities(text: string): string {
   if (!text.includes("&")) return text;
