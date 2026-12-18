@@ -12,8 +12,8 @@ interface Attachment {
 /**
  * Finds the embedded invoice XML in a PDF (ZUGFeRD 1/2, Factur-X, XRechnung attachment).
  * Returns null if the PDF has no XML attachment or cannot be read; skips an attachment that no XML parser reads as a
- * document (mayBeXml); throws EInvoiceParseError if the first one that may be XML is in an encoding decodeXmlBytes
- * refuses, so that einvoice does not read a later attachment where another XML parser reads the same bytes.
+ * document (mayBeXml); throws EInvoiceParseError if decodeXmlBytes refuses the first one that may be XML, so that
+ * einvoice does not read a later attachment where another XML parser reads the same bytes.
  */
 export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: string; xml: string } | null> {
   let doc: PDFDocument;
@@ -202,12 +202,13 @@ const EBCDIC_START = [0x4c, 0x6f, 0xa7, 0x94];
 
 /**
  * Decodes XML in the encoding its byte order mark or XML declaration names: UTF-8 by default, UTF-16 only with a byte
- * order mark, otherwise one of ENCODINGS. Throws EInvoiceParseError for any other encoding, for UTF-16 without byte order
- * mark, for a declaration that contradicts the byte order mark (XML 1.0, §4.3.3 makes these fatal errors), for bytes
- * that are not valid in the encoding, for a declaration that does not end within the first KB, for a second byte order
- * mark, and for bytes that start like UCS-4, UTF-16 without byte order mark or EBCDIC. Whatever einvoice reads otherwise, another XML parser could read
- * differently: in UTF-7 it saw a DOCTYPE where einvoice saw the text of a processing instruction, and a PDF attachment
- * in UCS-4 looked like no XML to einvoice, which read the next one.
+ * order mark, otherwise one of ENCODINGS. Throws EInvoiceParseError for any other encoding, for a declaration of UTF-16
+ * without byte order mark, for a declaration that contradicts the byte order mark (XML 1.0, §4.3.3: fatal errors, and a
+ * byte order mark a MUST for UTF-16), for bytes that are not valid in the encoding, for a declaration that does not end
+ * within the first KB, for a second byte order mark, and for bytes that start like UCS-4, UTF-16 without byte order mark
+ * or EBCDIC. Whatever einvoice reads otherwise, another XML parser could read differently: in UTF-7 it saw a DOCTYPE
+ * where einvoice saw the text of a processing instruction, and a PDF attachment in UCS-4 looked like no XML to einvoice,
+ * which read the next one.
  */
 export function decodeXmlBytes(bytes: Uint8Array): string {
   const bom = BYTE_ORDER_MARKS.find(({ mark }) => startsWith(bytes, mark));

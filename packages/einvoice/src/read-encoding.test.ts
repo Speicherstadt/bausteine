@@ -183,7 +183,7 @@ describe("PDF attachments that no XML parser reads as a document", () => {
     expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "rechnung.xml", xml: invoice });
   });
 
-  // libxml2 and expat reject a second byte order mark; einvoice read it from a file but skipped it in a PDF
+  // libxml2 and expat reject a second byte order mark; einvoice read it, as a file and in a PDF
   it.each([
     ["UTF-8", bytes([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf], invoice)],
     ["UTF-16LE", new Uint8Array([0xff, 0xfe, 0xff, 0xfe, ...utf16(invoice, true)])],
