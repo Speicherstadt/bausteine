@@ -118,11 +118,12 @@ const mayBeUnmapped = (file: string, uid: number): boolean => {
 type Ownership = "own" | "foreign" | { unanswered: string; error?: unknown };
 
 /**
- * Asks the system whether this process owns the open file `info` is of. Linux opens a file with O_NOATIME for its owner
- * only (open(2): EPERM for anyone else), on a read-only file system too, and it goes by the users as they are, not as a
- * user namespace shows them. Asked through /proc/self/fd, which leads to the open file itself, whatever the path names
- * by now; what was opened is compared with the open file, in case /proc is not what the system puts there. Any other
- * failure says nothing about the owner: no /proc (ENOENT), no file left to open (EMFILE).
+ * Asks the system whether this process owns the open file `info` is of. Linux opens a file with O_NOATIME for its owner,
+ * and for a process with CAP_FOWNER if its namespace maps the owner (open(2); EPERM otherwise), on a read-only file
+ * system too, and it goes by the users as they are, not as a user namespace shows them. Asked through /proc/self/fd,
+ * which leads to the open file itself, whatever the path names by now; what was opened is compared with the open file,
+ * in case /proc is not what the system puts there. Any other failure says nothing about the owner: no /proc (ENOENT),
+ * no file left to open (EMFILE).
  *
  * A yes is no proof for a process with CAP_FOWNER, which opens the file of every user its namespace maps the way the
  * owner does: an app that holds it and whose own user the namespace does not map takes the file of a user mapped to
@@ -202,10 +203,11 @@ const judged = async (file: string, handle: FileHandle, info: Stats): Promise<Pi
   if (process.platform === "linux" && user !== undefined) {
     // For root as for any other app: uid 0 is that of unmapped users too where the host has set it so
     if (info.uid === user) await ownOrRefused(file, handle, info, user);
-    // An app that is not root cannot ask about a file of root, the system says no either way (EPERM): the uid has to decide
+    // An app that is not root does not ask about a file of root: without CAP_FOWNER the system says no either way
+    // (EPERM), so the uid has to decide
     else if (mayBeUnmapped(file, 0)) {
       throw new Error(
-        `${file}: the key file shows uid 0, which a user namespace may show for every user it does not map as well as for root (/proc/sys/kernel/overflowuid names 0, or nothing that can be read as a uid), and an app that is not root cannot ask the system whether the file is root's. Give the file to the user of the app (chown ${user}) and start again, or provide the key from the environment`,
+        `${file}: the key file shows uid 0, which a user namespace may show for every user it does not map as well as for root (/proc/sys/kernel/overflowuid names 0, or nothing that can be read as a uid), and an app that is not root does not ask the system whether the file is root's. Give the file to the user of the app (chown ${user}) and start again, or provide the key from the environment`,
       );
     }
   }

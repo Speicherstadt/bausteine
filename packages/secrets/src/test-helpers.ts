@@ -110,7 +110,7 @@ export const refusedAsUnanswered = (uid: number, why: string): string =>
 
 /** The refusal of a key file that shows uid 0 where users a user namespace does not map may show uid 0 as well, for an app that runs as `app`, not as root */
 export const refusedAsMaybeUnmappedRoot = (app: number): string =>
-  `refused: <file>: the key file shows uid 0, which a user namespace may show for every user it does not map as well as for root (/proc/sys/kernel/overflowuid names 0, or nothing that can be read as a uid), and an app that is not root cannot ask the system whether the file is root's. Give the file to the user of the app (chown ${app}) and start again, or provide the key from the environment`;
+  `refused: <file>: the key file shows uid 0, which a user namespace may show for every user it does not map as well as for root (/proc/sys/kernel/overflowuid names 0, or nothing that can be read as a uid), and an app that is not root does not ask the system whether the file is root's. Give the file to the user of the app (chown ${app}) and start again, or provide the key from the environment`;
 
 /** The refusal of a key file whose owner could not be told for want of files or memory: `where` failed with `code` */
 export const refusedForWant = (where: string, code: string): string =>
