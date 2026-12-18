@@ -235,6 +235,14 @@ describe.runIf(linux)("Key file that shows uid 0, where users a user namespace d
       expect({ result: await start(), asked: asked.length }).toEqual({ result: refusedAsMaybeUnmappedRoot(1001), asked: 0 });
     },
   );
+
+  // Without /proc/sys only 65534 counts for unmapped users (mayBeUnmapped), so a key file of root is read as before
+  it("where there is no /proc/sys, an app that is not root takes a key file of root, as it did before", async () => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    shown(0, 1001);
+    overflowShown = { fails: "ENOENT" };
+    expect({ result: await start(), asked: asked.length }).toEqual({ result: "630dcd29", asked: 0 });
+  });
 });
 
 // No /proc (ENOENT), a rule of the system that keeps the app from /proc (EACCES): neither says whose the file is. Without
@@ -299,6 +307,31 @@ describe.runIf(linux)("Key file that shows the uid of the app, where the system 
     askingFailsWith = code;
     expect({ result: await start(), asked: asked.length }).toEqual({ result: "630dcd29", asked: 2 });
   });
+
+  // An app that runs as root asks as well; without an answer the uid decides for it as for any other app
+  it.for(
+    NO_ANSWER.flatMap((code) => [
+      { code, overflow: "65534\n", where: "a host that shows unmapped users as uid 65534" },
+      { code, overflow: { fails: "ENOENT" }, where: "a system without /proc/sys" },
+    ]),
+  )("without an answer ($code) on $where, an app that runs as root reads its key file of root, as it did before it asked", async ({ code, overflow }) => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    shown(0, 0);
+    overflowShown = overflow;
+    askingFailsWith = code;
+    expect({ result: await start(), asked: asked.length }).toEqual({ result: "630dcd29", asked: 2 });
+  });
+
+  it.for(NO_ANSWER)(
+    "Angriff: without an answer (%s), an app that runs as root refuses a key file that shows uid 0 where /proc/sys/kernel/overflowuid names uid 0",
+    async (code) => {
+      await writeFile(file, `${OTHER_KEY_BASE64}\n`, { mode: 0o600 });
+      shown(0, 0);
+      overflowShown = "0\n";
+      askingFailsWith = code;
+      expect({ result: await start(), asked: asked.length }).toEqual({ result: refusedAsUnanswered(0, code), asked: 1 });
+    },
+  );
 
   // Without a file left to open, /proc/sys/kernel/overflowuid cannot be read either: what decides without an answer
   // is not there. The start fails, and the refusal says what is missing, not that /proc is.
