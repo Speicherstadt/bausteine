@@ -203,12 +203,12 @@ const EBCDIC_START = [0x4c, 0x6f, 0xa7, 0x94];
 
 /**
  * Decodes XML in the encoding its byte order mark or XML declaration names: UTF-8 by default, UTF-16 only with a byte
- * order mark, otherwise any encoding TextDecoder knows, such as ISO-8859-1 or windows-1252. Throws EInvoiceParseError for
- * an encoding TextDecoder does not know, for UTF-16 without byte order mark, for a declaration that contradicts the byte
- * order mark and for one that does not end within the first KB (XML 1.0, §4.3.3 makes the first three fatal errors),
- * and for bytes that start like UCS-4, UTF-16 without byte order mark or EBCDIC. Reading such bytes as UTF-8 instead let
- * another XML parser read them differently: in UTF-7 it saw a DOCTYPE where einvoice saw the text of a processing
- * instruction, and a PDF attachment in UCS-4 looked like no XML to einvoice, which read the next one.
+ * order mark, otherwise one of ENCODINGS. Throws EInvoiceParseError for any other encoding, for UTF-16 without byte order
+ * mark, for a declaration that contradicts the byte order mark (XML 1.0, §4.3.3 makes these fatal errors), for bytes
+ * that are not valid in the encoding, for a declaration that does not end within the first KB, and for bytes that start
+ * like UCS-4, UTF-16 without byte order mark or EBCDIC. Whatever einvoice reads otherwise, another XML parser could read
+ * differently: in UTF-7 it saw a DOCTYPE where einvoice saw the text of a processing instruction, and a PDF attachment
+ * in UCS-4 looked like no XML to einvoice, which read the next one.
  */
 export function decodeXmlBytes(bytes: Uint8Array): string {
   const bom = BYTE_ORDER_MARKS.find(({ mark }) => startsWith(bytes, mark));
@@ -218,12 +218,11 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
     if (declared && !fitsByteOrderMark(declared, bom.encoding)) {
       throw new EInvoiceParseError(`XML encoding ${declared} contradicts the byte order mark (${bom.encoding})`);
     }
-    return new TextDecoder(bom.encoding).decode(bytes);
+    return decode(decoderFor(bom.encoding), bytes);
   }
-  if (!declared) return new TextDecoder("utf-8").decode(bytes);
-  const decoder = decoderFor(declared);
+  const decoder = decoderFor(declared ?? "utf-8");
   if (decoder.encoding.startsWith("utf-16")) throw new EInvoiceParseError("XML in UTF-16 needs a byte order mark");
-  return decoder.decode(bytes);
+  return decode(decoder, bytes);
 }
 
 const startsWith = (bytes: Uint8Array, prefix: number[]) => prefix.every((byte, i) => bytes[i] === byte);
@@ -249,11 +248,35 @@ function declaredEncoding(head: string): string | undefined {
   return /\sencoding\s*=\s*(["'])([A-Za-z][\w.-]*)\1/.exec(head.slice(0, end))?.[2];
 }
 
+/**
+ * Encodings einvoice reads, as TextDecoder names them: UTF-8, which XRechnung (3.0.2, section 6.1) and Peppol (rule XML-1)
+ * require, UTF-16 and Latin-1 as windows-1252 (TextDecoder reads ISO-8859-1 and US-ASCII so) or ISO-8859-15. Multibyte
+ * encodings such as ISO-2022-JP, Big5 or GB2312 are left out: TextDecoder and libxml2 split the same bytes differently
+ * there, so a comment or CDATA section ended for only one of them.
+ */
+const ENCODINGS = new Set(["utf-8", "utf-16le", "utf-16be", "windows-1252", "iso-8859-15"]);
+
+/** A strict decoder for an encoding in ENCODINGS, by any of its labels */
 function decoderFor(label: string): TextDecoder {
+  const decoder = knownDecoder(label);
+  if (!decoder || !ENCODINGS.has(decoder.encoding)) throw new EInvoiceParseError(`Unsupported XML encoding ${label}`);
+  return decoder;
+}
+
+function knownDecoder(label: string): TextDecoder | undefined {
   try {
-    return new TextDecoder(label as ConstructorParameters<typeof TextDecoder>[0]);
+    return new TextDecoder(label as ConstructorParameters<typeof TextDecoder>[0], { fatal: true });
   } catch {
-    throw new EInvoiceParseError(`Unsupported XML encoding ${label}`);
+    return undefined;
+  }
+}
+
+/** Invalid bytes throw: TextDecoder would read U+FFFD where other XML parsers stop or read something else */
+function decode(decoder: TextDecoder, bytes: Uint8Array): string {
+  try {
+    return decoder.decode(bytes);
+  } catch {
+    throw new EInvoiceParseError(`XML is not valid ${decoder.encoding}`);
   }
 }
 
