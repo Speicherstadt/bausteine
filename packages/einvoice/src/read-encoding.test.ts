@@ -13,6 +13,8 @@ const utf16 = (text: string, littleEndian: boolean) =>
     const code = char.charCodeAt(0);
     return littleEndian ? [code & 0xff, code >> 8] : [code >> 8, code & 0xff];
   });
+/** Characters up to U+00FF in units of four bytes, the character at byte `at`: UCS-4 in the order 2143 for 2, 3412 for 1 */
+const ucs4Unusual = (text: string, at: number) => [...text].flatMap((char) => [0, 0, 0, 0].map((zero, i) => (i === at ? char.charCodeAt(0) : zero)));
 /** Characters up to U+00FF as one byte each */
 const octets = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
 const ucs4 = (text: string, littleEndian: boolean) =>
@@ -78,6 +80,9 @@ describe("Angriff: an attachment in an encoding that XML parsers detect without 
     ["UCS-4 little-endian without byte order mark", ucs4(inUcs4, true)],
     ["UCS-4 big-endian behind its byte order mark", [0, 0, 0xfe, 0xff, ...ucs4(inUcs4, false)]],
     ["UCS-4 little-endian behind its byte order mark", [0xff, 0xfe, 0, 0, ...ucs4(inUcs4, true)]],
+    ["UCS-4 in the order 2143", ucs4Unusual(inUcs4, 2)],
+    ["UCS-4 in the order 3412", ucs4Unusual(inUcs4, 1)],
+    ["UTF-16BE without byte order mark behind a line break", utf16(`\n${inUtf16}`, false)],
     ["EBCDIC (“<?xml” in IBM037)", [0x4c, 0x6f, 0xa7, 0x94, 0x93]],
   ])("rejects a PDF whose factur-x.xml is in %s", async (_how, facturX) => {
     const pdf = await pdfWith({ "factur-x.xml": new Uint8Array(facturX), "zugferd-invoice.xml": bytes(invoice) });
@@ -150,6 +155,11 @@ describe("PDF attachments that no XML parser reads as a document", () => {
   it("returns null for a PDF whose only attachment is a spreadsheet", async () => {
     const pdf = await pdfWith({ "stunden.xlsx": SPREADSHEET }, XLSX);
     expect(await readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "invoice.pdf" })).toBeNull();
+  });
+
+  it("reads an attachment that starts with white space", async () => {
+    const pdf = await pdfWith({ "rechnung.xml": bytes(` \r\n\t${invoice}`) });
+    expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "rechnung.xml", xml: ` \r\n\t${invoice}` });
   });
 
   it("skips an attachment named .xml that starts with NUL bytes but no tag in any encoding", async () => {
