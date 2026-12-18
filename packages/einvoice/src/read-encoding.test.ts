@@ -13,6 +13,8 @@ const utf16 = (text: string, littleEndian: boolean) =>
     const code = char.charCodeAt(0);
     return littleEndian ? [code & 0xff, code >> 8] : [code >> 8, code & 0xff];
   });
+/** Characters up to U+00FF as one byte each */
+const octets = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
 const ucs4 = (text: string, littleEndian: boolean) =>
   [...text].flatMap((char) => {
     const code = [0, 0, ...utf16(char, false)];
@@ -88,6 +90,52 @@ describe("Angriff: an attachment in an encoding that XML parsers detect without 
   });
 });
 
+describe("Angriff: a multibyte encoding that TextDecoder splits differently than libxml2", () => {
+  // libxml2 converts with iconv (glibc, GNU libiconv) or ICU (macOS); where it reads other characters than TextDecoder,
+  // a comment or CDATA section ends for only one of them
+  const body = fixture("ubl-default-ns.xml").split("\n").slice(2).join("\n");
+  const fakeSeller = body.replace(/<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/, "<cbc:RegistrationName>&f;</cbc:RegistrationName>");
+  const declared = (encoding: string, prolog: string, invoice: string) => octets(`<?xml version="1.0" encoding="${encoding}"?>\n${prolog}\n${invoice}`);
+  /** ICU converts the first bytes separately; behind them libxml2 on macOS reads as described */
+  const PADDING = `<!-- ${"p".repeat(400)} -->`;
+  const DTD = '<!DOCTYPE Invoice [ <!ENTITY f "Fake Corp"> ]>';
+  /** Two escape sequences in a row: TextDecoder reads U+FFFD, iconv and ICU nothing */
+  const TWO_ESCAPES = "\x1b(B\x1b(B";
+  const INPUT_TAX =
+    '<agg:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">1000.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">190.00</cbc:TaxAmount>' +
+    "<agg:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent><agg:TaxScheme><cbc:ID>VAT</cbc:ID></agg:TaxScheme></agg:TaxCategory></agg:TaxSubtotal>";
+  const afterTaxTotal = (insert: string) => body.replace('<cbc:TaxAmount currencyID="EUR">0.00</cbc:TaxAmount>', (amount) => amount + insert);
+  const commentEndsForLibxml2 = declared("ISO-2022-JP", `${PADDING}<!-- a --${TWO_ESCAPES}>${DTD}<!-- b -->`, fakeSeller);
+
+  it.each([
+    // libxml2 reads "-->" and an active DOCTYPE, einvoice "--\uFFFD>" and one comment up to "<!-- b -->"
+    ["ISO-2022-JP whose escape sequences end a comment before a DOCTYPE only for libxml2", commentEndsForLibxml2],
+    // libxml2 reads 949.00 instead of 49.00 as net, tax base and gross
+    [
+      "ISO-2022-JP whose escape sequences inside a comment change an amount for libxml2",
+      declared("ISO-2022-JP", "", body.replaceAll(">49.00<", `><!-- --${TWO_ESCAPES}>9<!-- -->49.00<`)),
+    ],
+    // ICU switches back to ASCII after the line break, TextDecoder stays in JIS X 0208 and reads Kanji
+    [
+      "ISO-2022-JP whose line break inside JIS X 0208 reveals a DOCTYPE to libxml2 with ICU",
+      declared("ISO-2022-JP", `${PADDING}<!-- \x1b$B\n -->${DTD}<!-- \x1b(B -->`, fakeSeller),
+    ],
+    // ICU reads 0x81 0x5D as one character and stays in the CDATA section; TextDecoder reads U+FFFD and "]", leaves it
+    // and reads 190.00 input tax
+    ["Big5 with input tax that libxml2 with ICU reads as CDATA text", declared("Big5", "", afterTaxTotal(`<![CDATA[\x81]]>${INPUT_TAX}<![CDATA[]]>`))],
+    // ICU reads 0x81 as U+0081 and leaves the CDATA section; TextDecoder (GBK) reads 0x81 0x5D as one character and
+    // misses the input tax
+    ["GB2312 with input tax that libxml2 with ICU reads outside CDATA", declared("GB2312", "", afterTaxTotal(`<![CDATA[\x81]]>${INPUT_TAX}<!--]]>-->`))],
+  ])("rejects %s", async (_how, file) => {
+    await expect(readEInvoice({ bytes: file, mimeType: "application/xml", filename: "invoice.xml" })).rejects.toThrow(EInvoiceParseError);
+  });
+
+  it("rejects the first of them attached to a PDF", async () => {
+    const pdf = await pdfWith({ "factur-x.xml": commentEndsForLibxml2 });
+    await expect(readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "invoice.pdf" })).rejects.toThrow(EInvoiceParseError);
+  });
+});
+
 describe("decodeXmlBytes", () => {
   it.each([
     ["UTF-8 without declaration", bytes("<a>ü€</a>"), "<a>ü€</a>"],
@@ -128,6 +176,7 @@ describe("decodeXmlBytes", () => {
       bytes(`<?xml version="1.0"?><a b=' encoding="UTF-7"'>ü</a>`),
       `<?xml version="1.0"?><a b=' encoding="UTF-7"'>ü</a>`,
     ],
+    ["ISO-8859-15 declared", bytes("<?xml version='1.0' encoding='ISO-8859-15'?><a>", [0xa4], "</a>"), "<?xml version='1.0' encoding='ISO-8859-15'?><a>€</a>"],
   ])("decodes %s", (_what, input, expected) => {
     expect(decodeXmlBytes(input)).toBe(expected);
   });
@@ -149,6 +198,16 @@ describe("decodeXmlBytes", () => {
     ],
     ["a NUL behind the UTF-8 byte order mark", bytes([0xef, 0xbb, 0xbf, 0], "<a/>"), "XML in UCS-4 or in UTF-16 without byte order mark is not supported"],
     ["EBCDIC", new Uint8Array([0x4c, 0x6f, 0xa7, 0x94, 0x93]), "Unsupported XML encoding EBCDIC"],
+    ...["Shift_JIS", "EUC-JP", "ISO-2022-JP", "Big5", "GB2312", "GBK", "gb18030", "EUC-KR", "KOI8-R", "x-user-defined"].map(
+      (encoding): [string, Uint8Array, string] => [
+        `${encoding}, which is not on the list`,
+        bytes(`<?xml version="1.0" encoding="${encoding}"?><a/>`),
+        `Unsupported XML encoding ${encoding}`,
+      ],
+    ),
+    ["bytes that are no UTF-8", bytes("<a>", [0xc3, 0x28], "</a>"), "XML is not valid utf-8"],
+    ["bytes that are no UTF-8 behind its byte order mark", bytes([0xef, 0xbb, 0xbf], "<a>", [0xff], "</a>"), "XML is not valid utf-8"],
+    ["a lone surrogate in UTF-16", new Uint8Array([0xff, 0xfe, ...utf16("<a>", true), 0x00, 0xd8, ...utf16("</a>", true)]), "XML is not valid utf-16le"],
     [
       "a declaration that contradicts the UTF-8 byte order mark",
       bytes([0xef, 0xbb, 0xbf], '<?xml version="1.0" encoding="ISO-8859-1"?><a/>'),
