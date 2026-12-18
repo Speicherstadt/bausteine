@@ -148,7 +148,8 @@ describe("Textbausteine zum Kern", () => {
     expect(geheim.indexOf(KERN_TEXTE.dateienVerschluesselt)).toBe(geheim.indexOf(KERN_TEXTE.dateienObjektspeicher) + 1);
     expect(KERN_TEXTE.dateienObjektspeicher).toMatch(/Rz\. 110/);
     expect(KERN_TEXTE.dateienObjektspeicher).toMatch(/Versionierung, Object Lock/);
-    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/Ohne den Schlüssel/);
+    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/Ohne den Schlüssel.*\(Rz\. 134\)/);
+    expect(KERN_TEXTE.dateienObjektspeicher).not.toMatch(/unter ihrem SHA-256/);
     expect(kernAbschnitt("U", { versiegelt: [], objektspeicher: { verschluesselt: true } }).absaetze).not.toContain(KERN_TEXTE.dateienObjektspeicher);
   });
 

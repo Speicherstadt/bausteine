@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "description": "Bausteine für unveränderbare Aufbewahrung nach GoBD: Dateispeicher unter SHA-256, Prüfwert der Hash-Kette, index.xml nach dem Beschreibungsstandard, SQL-Vorlage für Hash-Kette, Siegel über Dokumente mit Formatversion und Sperren in Postgres, Prüfung der Sperren gegen einen Sollbestand, Bausteine der Verfahrensdokumentation (Datenmodell, Angaben zum Betrieb, Texte zum Kern, Markdown)",
+  "description": "Bausteine für unveränderbare Aufbewahrung nach GoBD: Dateispeicher unter SHA-256, Objektspeicher (S3) mit denselben Zusagen, wahlweise verschlüsselt, Prüfwert der Hash-Kette, index.xml nach dem Beschreibungsstandard, SQL-Vorlage für Hash-Kette, Siegel über Dokumente mit Formatversion und Sperren in Postgres, Prüfung der Sperren gegen einen Sollbestand, Bausteine der Verfahrensdokumentation (Datenmodell, Angaben zum Betrieb, Texte zum Kern, Markdown)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Speicherstadt/bausteine.git",

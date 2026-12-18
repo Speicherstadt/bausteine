@@ -35,7 +35,7 @@ for await (const eintrag of speicher.auflisten()) {
 
 ## Objektspeicher (S3)
 
-`objektspeicher` legt Dateien in einem S3-kompatiblen Bucket ab (AWS S3, Garage, Ceph, Hetzner, …), mit denselben Zusagen wie `dateispeicher`: unter dem SHA-256, nie überschrieben, beim Lesen gegen den Hash geprüft. Die Anfragen signiert er selbst mit AWS Signature Version 4 über `node:crypto` und `fetch`, ohne weitere Abhängigkeit; der S3-Client von Bun kann weder bedingt schreiben noch den Bucket abfragen.
+`objektspeicher` legt Dateien in einem S3-kompatiblen Bucket ab (AWS S3, Garage, Ceph, Hetzner, …), mit denselben Zusagen wie `dateispeicher`: unter dem SHA-256, nie überschrieben, beim Lesen gegen den Hash geprüft. Die Anfragen signiert er selbst mit AWS Signature Version 4 über `node:crypto` und `fetch`, ohne weitere Abhängigkeit; der S3-Client von Bun kann weder bedingt schreiben (`If-None-Match`) noch Einstellungen des Buckets wie die Versionierung lesen.
 
 ```ts
 import { objektspeicher } from "@speicherstadt/gobd-kern/objektspeicher";
@@ -62,18 +62,22 @@ const original = await speicher.laden(hash);
 | `zeitlimit` | Millisekunden je Anfrage, Vorgabe 30 000 |
 | `bezeichnung`, `verschluesselung`, `fetch` | Wort für Fehlermeldungen; Verschlüsselung der App; eigenes `fetch` für Tests |
 
-`speichern` sieht erst nach (HEAD) und schreibt nur, wenn das Objekt fehlt, dann mit `If-None-Match: *`. Nicht jeder Dienst beachtet das (Garage überschreibt); dort bleibt zwischen Nachsehen und Schreiben ein kurzes Fenster, in dem zwei gleichzeitige Aufrufe denselben Inhalt schreiben. `laden` wirft bei einem fehlenden Objekt einen Fehler mit `code` „ENOENT“ wie das Dateisystem, `pruefen` meldet „fehlt“; ein fehlender Bucket oder abgelehnte Zugangsdaten sind dagegen Fehler mit dem Code des Dienstes. Umleitungen folgt er nicht. Jede Datei geht in einer Anfrage (bis 5 GiB) und liegt beim Laden ganz im Speicher.
+`speichern` sieht erst nach (HEAD) und schreibt nur, wenn das Objekt nicht da ist, dann mit `If-None-Match: *` und `Content-MD5` (Pflicht unter Object Lock). Nicht jeder Dienst beachtet `If-None-Match` (Garage überschreibt); dort bleibt zwischen Nachsehen und Schreiben ein kurzes Fenster, in dem zwei gleichzeitige Aufrufe denselben Inhalt schreiben. Anders als `dateispeicher` ersetzt `speichern` auch ein beschädigtes Objekt nicht; es bleibt „beschädigt“, bis die App es entfernt. `laden` wirft bei einem fehlenden Objekt einen Fehler mit `code` „ENOENT“ wie das Dateisystem, `pruefen` meldet „fehlt“; ein fehlender Bucket oder abgelehnte Zugangsdaten sind dagegen Fehler mit dem Code des Dienstes. Umleitungen folgt er nicht. Jede Datei geht in einer Anfrage und liegt beim Laden ganz im Speicher, verschlüsselt auch beim Prüfen. Das Zeitlimit gilt bis zum letzten Byte der Antwort; für große Dateien (S3 nimmt in einer Anfrage bis 5 GiB) braucht es ein größeres.
+
+**Rechte.** Der Zugang braucht `s3:GetObject`, `s3:PutObject` und `s3:DeleteObject` auf den Objekten, `s3:ListBucket` auf dem Bucket und für `versionierung` `s3:GetBucketVersioning`. Ohne `s3:ListBucket` antwortet AWS auf ein fehlendes Objekt mit 403 statt 404: `speichern` schreibt dann trotzdem, aber `laden` und `pruefen` werfen `AccessDenied` statt „ENOENT“ und „fehlt“, und `pruefenAlle` meldet „nicht lesbar“.
 
 **Verschlüsselung.** Das Paket hängt von keinem anderen der Speicherstadt ab; die App gibt drei Funktionen hinein, etwa mit `@speicherstadt/secrets`:
 
 ```ts
 import { createHmac } from "node:crypto";
+import type { Verschluesselung } from "@speicherstadt/gobd-kern/objektspeicher";
 import { decryptBytes, encryptBytes } from "@speicherstadt/secrets/bytes";
 import { deriveKey } from "@speicherstadt/secrets/derive";
 
 const namen = deriveKey(schluessel, "belege-namen");
 const verschluesselung: Verschluesselung = {
-  name: (sha256) => createHmac("sha256", namen).update(sha256).digest("hex"), // verrät den Hash nicht
+  // verrät den Hash nicht; die Schlüsselnummer vorn zeigt, unter welchem Schlüssel ein Objekt liegt
+  name: (sha256) => `${schluessel.id}/${createHmac("sha256", namen).update(sha256).digest("hex")}`,
   verschluesseln: (klartext, name) => encryptBytes(schluessel, name, klartext), // der Name als Zweck
   entschluesseln: (chiffrat, name) => {
     const ergebnis = decryptBytes([schluessel], name, chiffrat);
@@ -82,11 +86,13 @@ const verschluesselung: Verschluesselung = {
 };
 ```
 
-Verschlüsselte Objekte liegen unter `enc/<name>`; `name` besteht aus Teilen mit `A-Za-z0-9_-`, durch `/` getrennt. `entschluesseln` bekommt den ganzen Namen und gibt `undefined` zurück, wenn sich das Objekt nicht öffnen lässt: Ein verändertes, verschobenes oder mit anderem Schlüssel geschriebenes Objekt meldet sich so wie eine beschädigte Datei. Ohne Verschlüsselung liegt jede Datei Byte für Byte unter `ab/abcdef…`, wie im Dateisystem; so lässt sich ein Bestand zwischen beiden umziehen (`quelle.laden` → `ziel.speichern`).
+Verschlüsselte Objekte liegen unter `enc/<name>`, im Beispiel `enc/<Schlüsselnummer>/<hmac>`; `name` besteht aus Teilen mit `A-Za-z0-9_-`, durch `/` getrennt. `entschluesseln` bekommt den ganzen Namen und gibt `undefined` zurück, wenn sich das Objekt nicht öffnen lässt: Ein verändertes, verschobenes oder unter seinem Namen mit anderem Schlüssel geschriebenes Objekt meldet sich so wie eine beschädigte Datei. Im Beispiel hängen auch die Namen am Schlüssel: Mit einem anderen findet `laden` nichts („ENOENT“), `pruefen` meldet „fehlt“. Einen falschen Schlüssel erkennt die App deshalb beim Start mit einem Prüfwert (`@speicherstadt/secrets/check-value`); ein Schlüsselwechsel schreibt den Bestand neu. Dass der Bucket hier keinen eigenen Schlüssel bekommt, wie es `@speicherstadt/secrets` unter „Subkeys“ für große Speicher nahelegt, ist Sache der App: Mit dem Hauptschlüssel wechselt dann der ganze Bestand.
 
-**Den Bucket abfragen.** `auflisten` liefert gestreamt die Objekte des eigenen Schemas mit Name, Größe, letzter Änderung und ETag, unverschlüsselt auch den SHA-256; verschlüsselt kennt nur die App die Zuordnung (`name(sha256)`). Anderes im Bucket übergeht es, auch das Prüfobjekt `gobd-kern-zugang`, das `zugangPruefen` schreibt und liest. `nachsehen` liefert einen Eintrag zu einem Namen, etwa um vor dem Entfernen unter einer Sperre zu prüfen, ob das Objekt noch dasselbe ist (gleicher ETag); `objektEntfernen` entfernt eines. Beide nehmen nur Namen des eigenen Schemas. `versionierung` liest „an“, „ausgesetzt“ oder „aus“ (auch: vom Dienst nicht unterstützt); ob ältere Stände bleiben (Versionierung, Object Lock), richtet der Betreiber am Bucket ein, nicht das Paket. `inhalt` sagt mit einer Liste der obersten Ebene, ob unverschlüsselte (`ab/`) oder verschlüsselte (`enc/`) Objekte im Bucket liegen, etwa damit eine App beim Start eine falsche Einstellung erkennt.
+Ohne Verschlüsselung liegt jede Datei Byte für Byte unter `ab/abcdef…`, wie im Dateisystem, und lässt sich mit Werkzeugen für S3 kopieren. Mit `quelle.laden` → `ziel.speichern` zieht ein Bestand zwischen allen Formen um, auch in einen verschlüsselten Bucket.
 
-Getestet gegen [Garage](https://garagehq.deuxfleurs.fr) (`scripts/garage-test.sh`, ohne `TEST_S3_URL` übersprungen), die Signatur gegen die Testfälle von [aws-c-auth](https://github.com/awslabs/aws-c-auth/tree/main/tests/aws-signing-test-suite/v4).
+**Den Bucket abfragen.** `auflisten` liefert gestreamt die Objekte des eigenen Schemas mit Name, Größe, letzter Änderung und ETag, unverschlüsselt auch den SHA-256; verschlüsselt kennt nur die App die Zuordnung (`name(sha256)`). Anderes im Bucket übergeht es, auch das Prüfobjekt `gobd-kern-zugang`, das `zugangPruefen` schreibt und liest. `nachsehen` liefert einen Eintrag zu einem Namen, etwa um vor dem Entfernen unter einer Sperre zu prüfen, ob das Objekt noch dasselbe ist (gleicher ETag); `objektEntfernen` entfernt eines. Beide lehnen Namen außerhalb des eigenen Schemas mit einem Fehler ab. `speichern` lässt ein vorhandenes Objekt unberührt, auch ETag und letzte Änderung: Wird ein verwaister Inhalt erneut gespeichert, zeigen das weder `nachsehen` noch eine Schonfrist; ob ein Objekt noch gebraucht wird, sagt unter der Sperre nur die Datenbank der App. `versionierung` liest „an“, „ausgesetzt“ oder „aus“, „aus“ auch, wenn der Dienst keine Versionierung kennt und das so meldet (Garage); lehnt er die Abfrage ab, wirft sie. Ob ältere Stände bleiben (Versionierung, Object Lock), richtet der Betreiber am Bucket ein, nicht das Paket. `inhalt` sagt mit einer Liste der obersten Ebene, ob unverschlüsselte (`ab/`) oder verschlüsselte (`enc/`) Objekte im Bucket liegen, etwa damit eine App beim Start eine falsche Einstellung erkennt.
+
+Getestet gegen [Garage](https://garagehq.deuxfleurs.fr), die Signatur gegen die Testfälle von [aws-c-auth](https://github.com/awslabs/aws-c-auth/tree/24bae874/tests/aws-signing-test-suite/v4).
 
 ## SQL-Vorlage
 
@@ -246,7 +252,7 @@ const markdown = alsMarkdown(doku);
 | `verfahrensdoku`, `abschnitt` | Dokument zusammensetzen, leere Absätze fallen weg, Lücken werden gezählt |
 | `ANGABEN_FELDER`, `angabenZumBetrieb` | Firma, Rechtsform, Anschrift, Verantwortliche, Datensicherung, Ort der Aufbewahrung, Papierbelege und Scannen, Betrieb des Servers, Ablage von Schlüsseln, Ergänzungen: Beschriftung, Hinweis, Lücke, Höchstlänge und Quelle je Feld, dazu das Zod-Schema |
 | `fehlendeAngaben`, `angabenAbsaetze` | Lücken der leeren Felder; Angaben als Absätze „Beschriftung: Text“ |
-| `KERN_TEXTE`, `kernAbschnitt`, `datenbankRollenText` | Texte zu Sperren, Audit-Log, Hash-Kette, Siegel, Prüfung, Prüfwert und Dateispeicher, mit `objektspeicher: { verschluesselt }` statt des Dateisystems zum Bucket, mit `dokumente: true` (für eine App mit Siegeln über Dokumente) auch zu Dokument und Abgleich, mit Randziffern der GoBD, nur was dieses Paket zusagt; dazu die wirksamen Rechte der Datenbankanmeldung |
+| `KERN_TEXTE`, `kernAbschnitt`, `datenbankRollenText` | Texte zu Sperren, Audit-Log, Hash-Kette, Siegel, Prüfung, Prüfwert und Dateispeicher, mit `dateien: true` und `objektspeicher: { verschluesselt }` statt des Dateisystems zum Bucket (`verschluesselt: true` nur, wenn die Funktionen der App wie im Beispiel oben verschlüsseln und den Hash im Namen verbergen), mit `dokumente: true` (für eine App mit Siegeln über Dokumente) auch zu Dokument und Abgleich, mit Randziffern der GoBD, nur was dieses Paket zusagt; dazu die wirksamen Rechte der Datenbankanmeldung |
 | `alsMarkdown`, `markdownText`, `standText` | Ausgabe als CommonMark, Text aus Angaben maskiert |
 
 Geheimnisse gehören nicht in das Dokument; die App gibt nur Namen, Rollen und Zeitpunkte hinein.

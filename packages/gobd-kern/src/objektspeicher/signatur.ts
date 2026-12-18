@@ -3,8 +3,9 @@ import { createHash, createHmac } from "node:crypto";
 /**
  * Signatur einer Anfrage an S3 nach AWS Signature Version 4 im Kopf `Authorization`, wie sie jeder S3-kompatible Dienst
  * prüft. Eigener Code statt des S3-Clients von Bun, weil der weder bedingt schreiben (`If-None-Match`) noch Einstellungen
- * des Buckets abfragen kann (Versionierung). Quelle: AWS, „Signature Version 4 signing process“, und die Testsuite in
- * awslabs/aws-c-auth (tests/aws-signing-test-suite/v4), gegen die `signatur.test.ts` prüft.
+ * des Buckets abfragen kann (Versionierung). Quelle: AWS IAM User Guide, „Create a signed AWS API request“
+ * (https://docs.aws.amazon.com/IAM/latest/UserGuide/create-signed-request.html), und die Testsuite in awslabs/aws-c-auth
+ * (tests/aws-signing-test-suite/v4, Commit 24bae874), gegen die `signatur.test.ts` prüft.
  */
 
 export interface Zugang {

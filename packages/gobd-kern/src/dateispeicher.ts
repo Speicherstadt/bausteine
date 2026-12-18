@@ -48,7 +48,8 @@ export interface PruefenAlleErgebnis {
 
 /**
  * Ein Eintrag beim Auflisten: eine gespeicherte Datei oder ein Rest, den `speichern` nach einem Abbruch zwischen
- * Schreiben und Umbenennen hinterlassen hat. Kein Pfad, damit auch ein Speicher ohne Dateisystem (S3) ihn liefern kann.
+ * Schreiben und Umbenennen hinterlassen hat. Der Bucket hat eigene Einträge (`Objekteintrag` in `./objektspeicher`), weil
+ * dort verschlüsselt kein Hash im Namen steht.
  */
 export type Speichereintrag =
   | { art: "datei"; sha256: string; groesse: number; geaendert: Date }
@@ -85,8 +86,8 @@ export interface Dateispeicher extends Speicher {
 }
 
 /**
- * Dateispeicher, der sich auflisten lässt. Eine eigene Schnittstelle, damit eine App, die `Dateispeicher` selbst umsetzt
- * (etwa für S3), ohne Änderung weiter passt und das Auflisten ergänzt, wenn sie es braucht.
+ * Dateispeicher, der sich auflisten lässt. Eine eigene Schnittstelle, damit eine App, die `Dateispeicher` selbst umsetzt,
+ * ohne Änderung weiter passt und das Auflisten ergänzt, wenn sie es braucht.
  */
 export interface AuflistbarerDateispeicher extends Dateispeicher {
   /**
