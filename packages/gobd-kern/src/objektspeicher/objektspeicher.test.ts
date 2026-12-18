@@ -290,10 +290,17 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
     it("mit einem falschen Schlüssel (andere Kennung) meldet sich ein Objekt wie ein beschädigtes; unter dem eigenen fehlt ein fehlendes", async () => {
       const hash = await geheim().speichern(neuerInhalt());
       // Eine Kennung, unter der in diesem Bucket noch nichts liegt
-      const falsch = objektspeicher({ ...s3, bezeichnung: "Belegdatei", verschluesselung: testVerschluesselung(undefined, `f${randomBytes(6).toString("hex")}`) });
-      const fehler = await falsch.laden(hash).catch((error: unknown) => error as Error & { code?: string });
-      expect(fehler.message).toBe(`Belegdatei ${hash} ist beschädigt`);
-      expect(fehler.code).toBeUndefined();
+      const falsch = objektspeicher({
+        ...s3,
+        bezeichnung: "Belegdatei",
+        verschluesselung: testVerschluesselung(undefined, `f${randomBytes(6).toString("hex")}`),
+      });
+      const fehler = await falsch.laden(hash).then(
+        () => undefined,
+        (error: unknown) => error as Error & { code?: string },
+      );
+      expect(fehler?.message).toBe(`Belegdatei ${hash} ist beschädigt`);
+      expect(fehler?.code).toBeUndefined();
       expect(await falsch.pruefen(hash)).toBe("beschädigt");
       const weg = sha256Of(neuerInhalt());
       expect(await geheim().pruefen(weg)).toBe("fehlt");

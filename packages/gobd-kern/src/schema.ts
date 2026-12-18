@@ -46,6 +46,16 @@ export function kennung(verschluesselung: Verschluesselung): string {
   return verschluesselung.id;
 }
 
+/**
+ * Ob eine Datei, die unter diesem Schlüssel fehlt, als beschädigt gilt: Verschlüsselte Dateien liegen nur unter anderen
+ * Kennungen (`verschluesselt` aus `inhalt`), der Schlüssel passt also nicht zum Bestand. Ein falscher Schlüssel meldet
+ * sich so wie eine beschädigte Datei, nicht wie eine fehlende; unter dem eigenen Schlüssel fehlt eine Datei weiter, auch
+ * mitten im Wechsel des Schlüssels.
+ */
+export function nurAndereSchluessel(id: string, verschluesselt: string[]): boolean {
+  return verschluesselt.length > 0 && !verschluesselt.includes(id);
+}
+
 /** Name der Datei zu einem Hash: ab/abcdef… oder, verschlüsselt, enc/<id>/ab/abcdef… mit dem Namen aus `name` */
 export function dateiname(sha256: string, verschluesselung?: Verschluesselung): string {
   if (!HASH.test(sha256)) throw new Error("Ungültiger Hash");

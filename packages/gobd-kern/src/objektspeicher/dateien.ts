@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { sha256Of } from "../dateispeicher.ts";
+import { nurAndereSchluessel } from "../schema.ts";
 import { s3Fehler } from "./anfrage.ts";
+import { inhalt } from "./bucket.ts";
 import { type Kontext, verwerfen } from "./kontext.ts";
 
 /** Das Objekt, oder `undefined`, wenn es fehlt; ein fehlender Bucket ist ein Fehler, kein fehlendes Objekt */
@@ -11,6 +13,10 @@ async function holen(k: Kontext, objekt: string, was: string): Promise<Response 
   if (fehler.code === "NoSuchKey") return undefined;
   throw fehler;
 }
+
+/** Ein fehlendes Objekt, während verschlüsselte nur unter anderen Schlüsseln liegen: Der Schlüssel ist falsch */
+const falscherSchluessel = async (k: Kontext) =>
+  k.verschluesselung !== undefined && nurAndereSchluessel(k.verschluesselung.id, (await inhalt(k)).verschluesselt);
 
 const klartext = (k: Kontext, roh: Uint8Array, objekt: string) => (k.verschluesselung ? k.verschluesselung.entschluesseln(roh, objekt) : roh);
 
@@ -51,6 +57,7 @@ export async function laden(k: Kontext, sha256: string): Promise<Buffer> {
   const objekt = k.name(sha256);
   const antwort = await holen(k, objekt, `${k.bezeichnung} ${sha256} laden`);
   if (!antwort) {
+    if (await falscherSchluessel(k)) throw new Error(`${k.bezeichnung} ${sha256} ist beschädigt`);
     throw Object.assign(new Error(`ENOENT: ${k.bezeichnung} ${sha256} fehlt im Bucket ${k.ziel.bucket}`), { code: "ENOENT" });
   }
   const bytes = klartext(k, new Uint8Array(await antwort.arrayBuffer()), objekt);
@@ -58,7 +65,11 @@ export async function laden(k: Kontext, sha256: string): Promise<Buffer> {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-export const pruefen = (k: Kontext, sha256: string) => befundVon(k, sha256, `${k.bezeichnung} ${sha256} prüfen`);
+/** Wie im Dateisystem: Fehlt ein Objekt bei einem falschen Schlüssel, ist es beschädigt */
+export async function pruefen(k: Kontext, sha256: string): Promise<"ok" | "fehlt" | "beschädigt"> {
+  const befund = await befundVon(k, sha256, `${k.bezeichnung} ${sha256} prüfen`);
+  return befund === "fehlt" && (await falscherSchluessel(k)) ? "beschädigt" : befund;
+}
 
 async function befundVon(k: Kontext, sha256: string, was: string): Promise<"ok" | "fehlt" | "beschädigt"> {
   const objekt = k.name(sha256);

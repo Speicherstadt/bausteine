@@ -57,12 +57,14 @@ export interface Speicher {
   speichern(bytes: Uint8Array): Promise<string>;
   /**
    * Liest die Datei und prüft ihren Hash; eine veränderte Datei wirft einen Fehler. Eine fehlende wirft einen Fehler mit
-   * `code` „ENOENT“, auch in S3.
+   * `code` „ENOENT“, auch in S3; liegen verschlüsselte Dateien nur unter anderen Schlüsseln, ist der Schlüssel falsch,
+   * und sie wirft wie bei einer beschädigten.
    */
   laden(sha256: string): Promise<Buffer>;
   /**
    * Prüft die Datei gegen ihren Hash; unverschlüsselt gestreamt, verschlüsselt ganz im Speicher, denn sie geht nur ganz
-   * auf. Andere Lesefehler als eine fehlende Datei, etwa fehlende Rechte, wirft sie.
+   * auf. Mit einem falschen Schlüssel (verschlüsselte Dateien nur unter anderen Kennungen) ist eine fehlende Datei
+   * „beschädigt“. Andere Lesefehler als eine fehlende Datei, etwa fehlende Rechte, wirft sie.
    */
   pruefen(sha256: string): Promise<"ok" | "fehlt" | "beschädigt">;
   /**

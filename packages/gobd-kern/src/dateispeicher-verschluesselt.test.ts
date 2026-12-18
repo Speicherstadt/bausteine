@@ -105,9 +105,12 @@ describe("dateispeicher mit Verschlüsselung", () => {
     const hash = await speicher().speichern(inhalt);
     const anderes = await speicher().speichern(text("zweite"));
     const falsch = dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei", verschluesselung: testVerschluesselung(undefined, "t9") });
-    const fehler = await falsch.laden(hash).catch((error: unknown) => error as NodeJS.ErrnoException);
-    expect(fehler.message).toBe(`Belegdatei ${hash} ist beschädigt`);
-    expect(fehler.code).toBeUndefined();
+    const fehler = await falsch.laden(hash).then(
+      () => undefined,
+      (error: unknown) => error as NodeJS.ErrnoException,
+    );
+    expect(fehler?.message).toBe(`Belegdatei ${hash} ist beschädigt`);
+    expect(fehler?.code).toBeUndefined();
     expect(await falsch.pruefen(hash)).toBe("beschädigt");
     expect(await falsch.pruefenAlle([hash, anderes])).toEqual({
       dateien: 2,
