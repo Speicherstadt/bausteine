@@ -397,6 +397,8 @@ describe("Angriff: a DOCTYPE wherever the parser reads it", () => {
     ["between CDATA that contains “<!--” and a later “-->”", { inside: `<x><![CDATA[ <!-- ]]></x>${DTD}<!-- -->` }],
     ["behind a section “<![x” that the parser reads as CDATA", { inside: `<![x <!-- ]]>${DTD}<!-- -->` }],
     ["behind a section “<![cdata[” in lower case", { inside: `<![cdata[ <!-- ]]>${DTD}<!-- -->` }],
+    ["in the prolog behind a processing instruction with a quote that a later one closes", { before: `<?a " ?>\n${DTD}\n<?b " ?>\n` }],
+    ["in the prolog behind a processing instruction with “<!--” and a quote", { before: `<?a <!-- " ?>\n${DTD}\n<?b --> " ?>\n` }],
   ])("rejects a DOCTYPE %s", (_where, parts) => {
     expect(outcome(withEntity(parts))).toBe(rejected);
   });
@@ -412,7 +414,7 @@ describe("Angriff: a DOCTYPE wherever the parser reads it", () => {
     expect(outcome(withEntity({ before: '<!doctype Invoice [ <!ENTITY f "Fake Corp"> ]>\n' }))).not.toContain("Fake Corp");
   });
 
-  it("reads literal “<!DOCTYPE” in comments and CDATA, and the same tricks without a DOCTYPE", () => {
+  it("reads literal “<!DOCTYPE” in comments and CDATA, and the same tricks without a DOCTYPE, also in the prolog", () => {
     const plain = (xml: string) => xml.replace("&f;", "Plain Corp");
     const read = "read, seller “Plain Corp”";
     expect(
@@ -425,6 +427,7 @@ describe("Angriff: a DOCTYPE wherever the parser reads it", () => {
     ).toBe(read);
     expect(outcome(plain(withEntity({ before: "<?a <!-- ?>\n<?b --> ?>\n" })))).toBe(read);
     expect(outcome(plain(withEntity({ inside: '<x a="<!--"/><x b="-->"/>' })))).toBe(read);
+    expect(outcome(plain(withEntity({ before: '<?xml-stylesheet href="a.xsl"?>\n<!-- <!DOCTYPE x> -->\n<!-->-->\n<?a " ?>\n<?b " ?>\n' })))).toBe(read);
   });
 });
 

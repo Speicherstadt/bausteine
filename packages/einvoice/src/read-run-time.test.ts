@@ -39,6 +39,17 @@ describe("Angriff: run time of reading an e-invoice from outside", () => {
     expect(ms).toBeLessThan(1000);
   }, 120_000);
 
+  it.each(["<?a?><!---->", "<?a "])(
+    "rejects an XML file of 2 MB “%s” in the prolog in under a second",
+    async (pattern) => {
+      const bytes = new TextEncoder().encode(`${pattern.repeat(2_000_000 / pattern.length)}<Invoice/>`);
+      const { ended, ms } = await timed(() => readEInvoice({ bytes, mimeType: "application/xml", filename: "invoice.xml" }));
+      expect(ended).toBe("EInvoiceParseError");
+      expect(ms).toBeLessThan(1000);
+    },
+    300_000,
+  );
+
   it("rejects an XML file of 2 MB closed comments in under a second", async () => {
     const bytes = new TextEncoder().encode(`<Invoice>${"<!---->".repeat(2_000_000 / 7)}</Invoice>`);
     const { ended, ms } = await timed(() => readEInvoice({ bytes, mimeType: "application/xml", filename: "invoice.xml" }));
