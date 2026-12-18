@@ -13,7 +13,7 @@ interface Attachment {
  * Finds the embedded invoice XML in a PDF (ZUGFeRD 1/2, Factur-X, XRechnung attachment).
  * Returns null if the PDF has no XML attachment or cannot be read; skips an attachment that no XML parser reads as a
  * document (mayBeXml); throws EInvoiceParseError if the first one that may be XML is in an encoding decodeXmlBytes
- * refuses, so that einvoice never reads a later attachment than another parser would.
+ * refuses, so that einvoice does not read a later attachment where another XML parser reads the same bytes.
  */
 export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: string; xml: string } | null> {
   let doc: PDFDocument;
