@@ -102,7 +102,7 @@ if (!result.ok) console.warn(result.error); // e.g. "Missing invoice number in e
 
 Amounts are integer cents (`Cents`), tax rates are basis points (`BasisPoints`), and quantities are thousandths (`Millis`). Totals with more than two decimal places throw an error, line totals are rounded half-up, and credit notes (e.g. type code 381) are returned with negative amounts. The reader extracts what accounting needs for a voucher (seller, buyer name and VAT ID, number, dates, totals per tax rate, lines, payment terms, preceding invoices), not every EN 16931 field. From a PDF, `read-pdf` inflates at most 8 distinct attachments up to 32 MB each.
 
-XML is read as UTF-8 unless a byte order mark or the XML declaration names another encoding that `TextDecoder` knows. `EInvoiceParseError` is thrown, also for an XML attachment in a PDF, for an unknown encoding (such as UTF-7), for UCS-4, EBCDIC and UTF-16 without byte order mark, for a declaration that contradicts the byte order mark, and for one that does not end within the first KB.
+XML is read as UTF-8 unless a byte order mark or the XML declaration names UTF-16 (only with byte order mark), ISO-8859-1, windows-1252 or ISO-8859-15. Any other encoding, such as UTF-7, Shift_JIS or Big5, throws `EInvoiceParseError`, also for an XML attachment in a PDF; so do bytes that are not valid in the encoding, UCS-4, EBCDIC, UTF-16 without byte order mark, a declaration that contradicts the byte order mark, and one that does not end within the first KB.
 
 ## Installing
 
