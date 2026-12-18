@@ -47,9 +47,11 @@ export async function speichern(a: Ablage, bytes: Uint8Array): Promise<string> {
 /** Wie `speichern`, aber mit den Bytes, wie sie unter `name` liegen sollen; nur, wenn sie die Datei unter dem Namen sind */
 export async function rohSpeichern(a: Ablage, name: string, roh: Uint8Array): Promise<string> {
   const ziel = a.dateiPfad(name);
-  const sha256 = hashUnter(name, roh, a.verschluesselung);
+  // Eine eigene Kopie: Geschrieben wird erst nach dem Nachsehen, dann zählen die geprüften Bytes
+  const bytes = Uint8Array.from(roh);
+  const sha256 = hashUnter(name, bytes, a.verschluesselung);
   if (!sha256) throw beschaedigt(a, name);
-  await ablegen(a, sha256, name, ziel, () => roh);
+  await ablegen(a, sha256, name, ziel, () => bytes);
   return sha256;
 }
 
