@@ -186,7 +186,8 @@ describe("PDF attachments that no XML parser reads as a document", () => {
   // libxml2 and expat reject a second byte order mark; einvoice read it, as a file and in a PDF
   it.each([
     ["UTF-8", bytes([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf], invoice)],
-    ["UTF-16LE", new Uint8Array([0xff, 0xfe, 0xff, 0xfe, ...utf16(invoice, true)])],
+    ["UTF-16LE", new Uint8Array([0xff, 0xfe, 0xff, 0xfe, ...utf16(inUtf16, true)])],
+    ["UTF-16BE", new Uint8Array([0xfe, 0xff, 0xfe, 0xff, ...utf16(inUtf16, false)])],
   ])("rejects factur-x.xml behind a doubled %s byte order mark, as a file and in a PDF", async (_encoding, xml) => {
     await expect(readEInvoice({ bytes: xml, mimeType: "application/xml", filename: "factur-x.xml" })).rejects.toThrow(EInvoiceParseError);
     const pdf = await pdfWith({ "factur-x.xml": xml, "zugferd-invoice.xml": bytes(fixture("cii-prefixes.xml")) });
@@ -209,8 +210,21 @@ describe("files that are neither XML nor PDF", () => {
       "scan.jpg",
     ],
     ["a HEIC photo without MIME type", bytes([0, 0, 0, 0x18], "ftypheic", [0, 0, 0, 0]), "", "IMG_0001.HEIC"],
+    // A first box of 60 bytes starts like "<" in UCS-4; the next four bytes are no code point, so no parser reads it
+    [
+      "a HEIC photo without MIME type whose first box is 60 bytes long",
+      bytes([0, 0, 0, 0x3c], "ftypheic", [0, 0, 0, 0], "mif1heicheixhevcmsf1miafMiHEMiPrtmapavifiso8", [0, 0, 0, 8], "free"),
+      "",
+      "IMG_0002.HEIC",
+    ],
+    ["a CSV in UTF-8 behind a byte order mark", bytes([0xef, 0xbb, 0xbf], "Datum;Betrag\n01.12.2026;12,00\n"), "text/csv", "umsaetze.csv"],
   ])("returns null for %s", async (_what, file, mimeType, filename) => {
     expect(await readEInvoice({ bytes: file, mimeType, filename })).toBeNull();
+  });
+
+  it("rejects a file named .xml that does not start like XML", async () => {
+    const file = bytes("Datum;Betrag\n01.12.2026;12,00\n");
+    await expect(readEInvoice({ bytes: file, mimeType: "", filename: "rechnung.xml" })).rejects.toThrow(EInvoiceParseError);
   });
 });
 
