@@ -139,6 +139,19 @@ describe("Textbausteine zum Kern", () => {
     expect(ohne).toContain("Die letzte Prüfung von Kette, Kopf und Siegeln fand einen Befund.");
   });
 
+  it("beschreibt Dateien in einem Objektspeicher statt im Dateisystem, verschlüsselt mit einem eigenen Absatz", () => {
+    const klar = kernAbschnitt("U", { versiegelt: [], dateien: true, objektspeicher: { verschluesselt: false } }).absaetze;
+    expect(klar).toContain(KERN_TEXTE.dateienObjektspeicher);
+    expect(klar).not.toContain(KERN_TEXTE.dateien);
+    expect(klar).not.toContain(KERN_TEXTE.dateienVerschluesselt);
+    const geheim = kernAbschnitt("U", { versiegelt: [], dateien: true, objektspeicher: { verschluesselt: true } }).absaetze;
+    expect(geheim.indexOf(KERN_TEXTE.dateienVerschluesselt)).toBe(geheim.indexOf(KERN_TEXTE.dateienObjektspeicher) + 1);
+    expect(KERN_TEXTE.dateienObjektspeicher).toMatch(/Rz\. 110/);
+    expect(KERN_TEXTE.dateienObjektspeicher).toMatch(/Versionierung, Object Lock/);
+    expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/Ohne den Schlüssel/);
+    expect(kernAbschnitt("U", { versiegelt: [], objektspeicher: { verschluesselt: true } }).absaetze).not.toContain(KERN_TEXTE.dateienObjektspeicher);
+  });
+
   it("lässt Dokumente, Dateien, Rollen und Befunde weg, wenn die App sie nicht kennt", () => {
     const a = kernAbschnitt("U", { versiegelt: [] });
     expect(a.absaetze).not.toContain(KERN_TEXTE.dokument);

@@ -3,7 +3,7 @@ import { abschnitt, type VerfahrensdokuAbschnitt } from "./modell.ts";
 
 /**
  * Textbausteine für das, was dieses Paket selbst leistet: Audit-Log als Hash-Kette, Siegel, Sperren und Prüfung in
- * Postgres (sql/vorlage.ts), Prüfwert (pruefwert.ts) und Dateispeicher (dateispeicher.ts). Sie stehen nur für Zusagen,
+ * Postgres (sql/vorlage.ts), Prüfwert (pruefwert.ts), Dateispeicher (dateispeicher.ts) und Objektspeicher (objektspeicher/). Sie stehen nur für Zusagen,
  * die der Code des Pakets einhält; was eine App darüber hinaus tut, beschreibt sie selbst. Der Text zum Dokument gilt
  * einer App, deren Siegel über Dokumente gehen (sql/siegel.ts), nicht einer mit Siegeln über die Zeile.
  *
@@ -32,6 +32,10 @@ export const KERN_TEXTE = {
     "Der Prüfwert ist Nummer und Hash des letzten Eintrags im Protokoll. Außerhalb des Servers aufbewahrt zeigt er später, ob das Protokoll bis zu diesem Eintrag nachträglich verändert wurde.",
   dateien:
     "Dateien liegen unter ihrem SHA-256, werden vollständig oder gar nicht geschrieben und beim Lesen gegen den Hash geprüft; eine Prüfung aller Dateien meldet fehlende und veränderte. Weil das Dateisystem allein keine Unveränderbarkeit gewährleistet (Rz. 110), steht der Hash im Datensatz in der Datenbank; eine geänderte Datei fällt beim Lesen und bei der Prüfung auf.",
+  dateienObjektspeicher:
+    "Dateien liegen in einem S3-kompatiblen Objektspeicher (Bucket) unter ihrem SHA-256. Die Anwendung schreibt ein Objekt nur, wenn unter seinem Namen noch keines liegt, jedes vollständig oder gar nicht, und prüft es beim Lesen gegen den Hash; eine Prüfung aller Dateien meldet fehlende und veränderte. Weil auch der Objektspeicher allein keine Unveränderbarkeit gewährleistet (Rz. 110), steht der Hash im Datensatz in der Datenbank; ein geändertes Objekt fällt beim Lesen und bei der Prüfung auf. Ob ältere Stände eines Objekts erhalten bleiben (Versionierung, Object Lock), legt die Einrichtung des Buckets fest.",
+  dateienVerschluesselt:
+    "Jede Datei verschlüsselt die Anwendung, bevor sie sie in den Bucket schreibt, unter einem Namen, der den Hash nicht verrät. Beim Lesen entschlüsselt sie und prüft den Hash des Inhalts; ein Objekt, das sich nicht öffnen lässt, gilt als beschädigt. Ohne den Schlüssel lassen sich die Dateien nicht lesen.",
 } as const;
 
 /** Wirksame Rechte der Datenbankanmeldung, mit der die Anwendung arbeitet, wie die App sie aus der Datenbank liest */
@@ -64,7 +68,15 @@ export interface KernStand {
   dokumente?: boolean;
   /** Die App speichert Dateien mit dem Dateispeicher des Pakets */
   dateien?: boolean;
+  /** Mit `dateien`: Die Dateien liegen im Objektspeicher des Pakets (S3), nicht im Dateisystem */
+  objektspeicher?: { verschluesselt: boolean } | null;
   zugriff?: DatenbankZugriff | null;
+}
+
+function dateiTexte({ dateien, objektspeicher }: KernStand): string[] {
+  if (!dateien) return [];
+  if (!objektspeicher) return [KERN_TEXTE.dateien];
+  return [KERN_TEXTE.dateienObjektspeicher, objektspeicher.verschluesselt ? KERN_TEXTE.dateienVerschluesselt : ""];
 }
 
 /** Abschnitt zur Unveränderbarkeit aus den Textbausteinen und dem Stand der Instanz */
@@ -85,7 +97,7 @@ export function kernAbschnitt(titel: string, stand: KernStand): VerfahrensdokuAb
       `${KERN_TEXTE.siegel} ${KERN_TEXTE.korrektur}`,
       stand.dokumente ? KERN_TEXTE.dokument : "",
       stand.zugriff ? datenbankRollenText(stand.zugriff) : "",
-      stand.dateien ? KERN_TEXTE.dateien : "",
+      ...dateiTexte(stand),
       stand.dokumente ? KERN_TEXTE.pruefungMitDokument : KERN_TEXTE.pruefung,
       befunde,
       pruefwert,

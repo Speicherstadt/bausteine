@@ -35,6 +35,16 @@ podman stop bausteine-pg
 
 Einen anderen Port als eine laufende Datenbank nehmen; laufende Container und Prozesse nicht stoppen.
 
+**S3-Tests von `gobd-kern` (`objektspeicher`):** Ohne `TEST_S3_URL` werden sie übersprungen, wie die SQL-Tests.
+`scripts/garage-test.sh` startet Garage in Docker, legt Zugang und Buckets an und gibt die Variable aus; mit eigenem
+Namen und Port, damit es keinen laufenden Container trifft:
+
+```sh
+export $(GARAGE_NAME=bausteine-garage-$$ GARAGE_PORT=39000 bash scripts/garage-test.sh)
+bun --bun vitest run packages/gobd-kern/src/objektspeicher
+docker rm -f bausteine-garage-$$
+```
+
 **Ändert sich ein Paket für eine App,** die App mit `bun add file:../bausteine/packages/<paket>` dagegen prüfen,
 den `file:`-Pfad aber nie committen.
 
