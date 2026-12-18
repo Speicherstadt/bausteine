@@ -1,13 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { sha256Of } from "../dateispeicher.ts";
-import { neuerInhalt, testVerschluesselung, testZiel, vorbei } from "../testing/s3.ts";
-import { type Objekteintrag, objektspeicher } from "./index.ts";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dateispeicher, sha256Of } from "../dateispeicher.ts";
+import { neuerInhalt, testZiel, vorbei } from "../testing/s3.ts";
+import { testVerschluesselung } from "../testing/verschluesselung.ts";
+import { objektspeicher } from "./index.ts";
 
 // Gegen einen echten S3-Dienst (Garage aus scripts/garage-test.sh); ohne TEST_S3_URL übersprungen
 const ziel = testZiel;
 
-async function alle(eintraege: AsyncIterable<Objekteintrag>): Promise<Objekteintrag[]> {
-  const liste: Objekteintrag[] = [];
+async function alle<T>(eintraege: AsyncIterable<T>): Promise<T[]> {
+  const liste: T[] = [];
   for await (const eintrag of eintraege) liste.push(eintrag);
   return liste;
 }
@@ -157,12 +161,16 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
     expect(await speicher().versionierung()).toBe("aus");
   });
 
-  it("sagt mit einer Anfrage, ob unverschlüsselte oder verschlüsselte Objekte im Bucket liegen", async () => {
-    expect(await objektspeicher({ ...s3, bucket: "test-leer" }).inhalt()).toEqual({ unverschluesselt: false, verschluesselt: false });
+  it("sagt, ob unverschlüsselte Objekte im Bucket liegen und unter welchen Schlüsseln verschlüsselte", async () => {
+    expect(await objektspeicher({ ...s3, bucket: "test-leer" }).inhalt()).toEqual({ unverschluesselt: false, verschluesselt: [] });
     await speicher().speichern(neuerInhalt());
     expect((await speicher().inhalt()).unverschluesselt).toBe(true);
     await objektspeicher({ ...s3, verschluesselung: testVerschluesselung() }).speichern(neuerInhalt());
-    expect(await speicher().inhalt()).toEqual({ unverschluesselt: true, verschluesselt: true });
+    await objektspeicher({ ...s3, verschluesselung: testVerschluesselung(undefined, "t2") }).speichern(neuerInhalt());
+    const { unverschluesselt, verschluesselt } = await speicher().inhalt();
+    expect(unverschluesselt).toBe(true);
+    expect(verschluesselt).toEqual(expect.arrayContaining(["t1", "t2"]));
+    expect(verschluesselt).toEqual([...verschluesselt].sort());
   });
 
   it("geht auch mit der Adressierung über den Host (<bucket>.<host>)", async () => {
@@ -238,7 +246,20 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
     it("Angriff: auch verschlüsselt lassen sich Namen außerhalb von enc/<name> weder nachsehen noch entfernen", async () => {
       const klar = await speicher().speichern(neuerInhalt());
       const hash = await geheim().speichern(neuerInhalt());
-      const falsche = [speicher().name(klar), `enc/../${speicher().name(klar)}`, "enc/", "enc/t1//x", `${geheim().name(hash)}.tmp`, "gobd-kern-zugang"];
+      const anderer = objektspeicher({ ...s3, verschluesselung: testVerschluesselung(undefined, "t2") });
+      const zweiter = anderer.name(sha256Of(neuerInhalt()));
+      const falsche = [
+        speicher().name(klar),
+        `enc/../${speicher().name(klar)}`,
+        "enc/",
+        "enc/t1",
+        "enc/t1//x",
+        `enc/${geheim().name(hash).slice("enc/t1/".length)}`,
+        `${geheim().name(hash)}.tmp`,
+        zweiter,
+        `enc/t1/../${zweiter.slice("enc/".length)}`,
+        "gobd-kern-zugang",
+      ];
       for (const name of falsche) {
         await expect(geheim().objektEntfernen(name), name).rejects.toThrow("Ungültiger Name");
         await expect(geheim().nachsehen(name), name).rejects.toThrow("Ungültiger Name");
@@ -246,11 +267,59 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
       expect(await speicher().pruefen(klar)).toBe("ok");
     });
 
-    it("lehnt einen Namen aus der Verschlüsselung ab, der den Bucket verlassen oder ein Schema kreuzen könnte", async () => {
+    it("lehnt einen Namen oder eine Kennung aus der Verschlüsselung ab, die den Bucket verlassen oder ein Schema kreuzen könnten", async () => {
       for (const falsch of ["../ab", "a//b", "a/", "", "a b", "ä"]) {
         const speicherMit = objektspeicher({ ...s3, verschluesselung: { ...schluessel, name: () => falsch } });
         await expect(speicherMit.speichern(neuerInhalt()), falsch).rejects.toThrow("Ungültiger Name");
       }
+      for (const id of ["..", "a/b", "", "a b", "ä"]) {
+        const speicherMit = objektspeicher({ ...s3, verschluesselung: { ...schluessel, id } });
+        await expect(speicherMit.speichern(neuerInhalt()), id).rejects.toThrow("Ungültige Kennung");
+      }
+    });
+
+    it("trennt die Schlüssel: Objekte eines anderen listet, sieht und entfernt dieser Speicher nicht", async () => {
+      const anderer = objektspeicher({ ...s3, verschluesselung: testVerschluesselung(undefined, "t2") });
+      const fremd = await anderer.speichern(neuerInhalt());
+      const eigen = await geheim().speichern(neuerInhalt());
+      const liste = await alle(geheim().auflisten());
+      expect(liste.some((eintrag) => eintrag.name === geheim().name(eigen))).toBe(true);
+      expect(liste.every((eintrag) => eintrag.name.startsWith("enc/t1/"))).toBe(true);
+      await expect(geheim().objektEntfernen(anderer.name(fremd))).rejects.toThrow("Ungültiger Name");
+      await expect(geheim().nachsehen(anderer.name(fremd))).rejects.toThrow("Ungültiger Name");
+      expect(await anderer.pruefen(fremd)).toBe("ok");
+    });
+  });
+
+  describe("Umzug zwischen Dateisystem und Bucket, ohne zu entschlüsseln", () => {
+    let dir: string;
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), "gobd-kern-"));
+    });
+    afterEach(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+    const schluessel = testVerschluesselung();
+    const datei = () => dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei", verschluesselung: schluessel });
+    const bucket = () => objektspeicher({ ...s3, bezeichnung: "Belegdatei", verschluesselung: schluessel });
+
+    it("eine verschlüsselte Datei liest sich, Byte für Byte in den Bucket kopiert, als Objekt unter demselben Namen", async () => {
+      const inhalt = neuerInhalt("Rechnung");
+      const hash = await datei().speichern(inhalt);
+      expect(bucket().name(hash)).toBe(datei().name(hash));
+      // Kopiert wie ein Werkzeug ohne den Schlüssel
+      await vorbei(s3, datei().name(hash), await readFile(datei().pfad(hash)));
+      expect(new Uint8Array(await bucket().laden(hash))).toEqual(inhalt);
+      expect(await bucket().pruefen(hash)).toBe("ok");
+    });
+
+    it("und zurück: ein Objekt liest sich, Byte für Byte ins Dateisystem kopiert, als Datei unter demselben Namen", async () => {
+      const inhalt = neuerInhalt("Quittung");
+      const hash = await bucket().speichern(inhalt);
+      await mkdir(dirname(datei().pfad(hash)), { recursive: true });
+      await writeFile(datei().pfad(hash), (await vorbei(s3, bucket().name(hash))) as Uint8Array);
+      expect(new Uint8Array(await datei().laden(hash))).toEqual(inhalt);
+      expect(await alle(datei().auflisten())).toEqual([expect.objectContaining({ art: "verschluesselt", name: bucket().name(hash) })]);
     });
   });
 });

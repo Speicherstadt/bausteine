@@ -140,17 +140,30 @@ describe("Textbausteine zum Kern", () => {
   });
 
   it("beschreibt Dateien in einem Objektspeicher statt im Dateisystem, verschlüsselt mit einem eigenen Absatz", () => {
-    const klar = kernAbschnitt("U", { versiegelt: [], dateien: true, objektspeicher: { verschluesselt: false } }).absaetze;
+    const klar = kernAbschnitt("U", { versiegelt: [], dateien: true, objektspeicher: true }).absaetze;
     expect(klar).toContain(KERN_TEXTE.dateienObjektspeicher);
     expect(klar).not.toContain(KERN_TEXTE.dateien);
     expect(klar).not.toContain(KERN_TEXTE.dateienVerschluesselt);
-    const geheim = kernAbschnitt("U", { versiegelt: [], dateien: true, objektspeicher: { verschluesselt: true } }).absaetze;
+    const geheim = kernAbschnitt("U", { versiegelt: [], dateien: true, objektspeicher: true, verschluesselt: true }).absaetze;
     expect(geheim.indexOf(KERN_TEXTE.dateienVerschluesselt)).toBe(geheim.indexOf(KERN_TEXTE.dateienObjektspeicher) + 1);
     expect(KERN_TEXTE.dateienObjektspeicher).toMatch(/Rz\. 110/);
     expect(KERN_TEXTE.dateienObjektspeicher).toMatch(/Versionierung, Object Lock/);
     expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/Ohne den Schlüssel.*\(Rz\. 134\)/);
     expect(KERN_TEXTE.dateienObjektspeicher).not.toMatch(/unter ihrem SHA-256/);
-    expect(kernAbschnitt("U", { versiegelt: [], objektspeicher: { verschluesselt: true } }).absaetze).not.toContain(KERN_TEXTE.dateienObjektspeicher);
+    expect(kernAbschnitt("U", { versiegelt: [], objektspeicher: true, verschluesselt: true }).absaetze).not.toContain(KERN_TEXTE.dateienObjektspeicher);
+  });
+
+  it("beschreibt verschlüsselte Dateien im Dateisystem unter Namen, die den Hash nicht verraten", () => {
+    const geheim = kernAbschnitt("U", { versiegelt: [], dateien: true, verschluesselt: true }).absaetze;
+    expect(geheim).toContain(KERN_TEXTE.dateienImDateisystem);
+    expect(geheim).not.toContain(KERN_TEXTE.dateien);
+    expect(geheim).not.toContain(KERN_TEXTE.dateienObjektspeicher);
+    expect(geheim.indexOf(KERN_TEXTE.dateienVerschluesselt)).toBe(geheim.indexOf(KERN_TEXTE.dateienImDateisystem) + 1);
+    expect(KERN_TEXTE.dateienImDateisystem).toMatch(/Rz\. 110/);
+    expect(KERN_TEXTE.dateienImDateisystem).not.toMatch(/unter ihrem SHA-256/);
+    // Derselbe Absatz für Dateisystem und Bucket
+    expect(KERN_TEXTE.dateienVerschluesselt).not.toMatch(/Bucket|Objekt/);
+    expect(kernAbschnitt("U", { versiegelt: [], dateien: true }).absaetze).not.toContain(KERN_TEXTE.dateienImDateisystem);
   });
 
   it("lässt Dokumente, Dateien, Rollen und Befunde weg, wenn die App sie nicht kennt", () => {

@@ -210,6 +210,22 @@ describe("objektspeicher, Antworten des Dienstes", () => {
     expect(gesehen.map((anfrage) => anfrage.adresse.search)).toEqual(["?list-type=2", "?continuation-token=weiter%26mehr&list-type=2"]);
   });
 
+  it("liest die Kennungen der Schlüssel aus einer zweiten Liste unter enc/, nur wenn es enc/ gibt", async () => {
+    const ebene = (...praefixe: string[]) =>
+      xml(`<ListBucketResult><IsTruncated>false</IsTruncated>${praefixe.map((p) => `<CommonPrefixes><Prefix>${p}</Prefix></CommonPrefixes>`).join("")}</ListBucketResult>`);
+    const mit = dienst(({ adresse }) =>
+      adresse.searchParams.get("prefix") === "enc/" ? ebene("enc/k2/", "enc/a b/", "enc/k1/") : ebene("ab/", "enc/", "vorlagen/"),
+    );
+    expect(await mit.speicher.inhalt()).toEqual({ unverschluesselt: true, verschluesselt: ["k1", "k2"] });
+    expect(mit.gesehen.map(({ adresse }) => [adresse.searchParams.get("prefix"), adresse.searchParams.get("delimiter")])).toEqual([
+      [null, "/"],
+      ["enc/", "/"],
+    ]);
+    const ohne = dienst(() => ebene("ab/", "vorlagen/"));
+    expect(await ohne.speicher.inhalt()).toEqual({ unverschluesselt: true, verschluesselt: [] });
+    expect(ohne.gesehen).toHaveLength(1);
+  });
+
   it("wirft bei einem fehlenden Bucket beim Laden, statt die Datei als fehlend zu melden", async () => {
     const { speicher } = dienst(() => xml("<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>", 404));
     await expect(speicher.laden(hash)).rejects.toThrow("den Bucket belege gibt es unter https://s3.example.org nicht");
