@@ -76,7 +76,10 @@ const parser = new XMLParser({
   },
 });
 
-/** What may stand in the prolog before a DOCTYPE besides white space: processing instructions and comments */
+/**
+ * What may stand in the prolog before a DOCTYPE besides white space: the XML declaration ([23]), processing instructions
+ * and comments; the first two end at the first "?>"
+ */
 const PROLOG_MISC = [
   { open: "<?", close: "?>" },
   { open: "<!--", close: "-->" },

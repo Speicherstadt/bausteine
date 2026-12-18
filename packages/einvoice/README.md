@@ -82,7 +82,7 @@ Totals, taxes, and rounding are computed by the app; this package serializes wha
 
 ## Reading
 
-`readEInvoice` takes an uploaded file. A PDF without invoice XML, an image, or any other file returns `null`; XML that is not an e-invoice, contains a `<!DOCTYPE>` declaration anywhere, or misses a required field throws `EInvoiceParseError`. Only the five entities XML predefines and character references are decoded; names like `&nbsp;` stay as written.
+`readEInvoice` takes an uploaded file. A PDF without invoice XML, an image, or any other file returns `null`; XML that is not an e-invoice, contains a `<!DOCTYPE>` declaration (in the prolog as XML 1.0 reads it, or wherever the parser reads one), or misses a required field throws `EInvoiceParseError`. Only the five entities XML predefines and character references are decoded; names like `&nbsp;` stay as written.
 
 ```ts
 import { tryParseEInvoiceXml } from "@speicherstadt/einvoice/read";
