@@ -254,6 +254,8 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
         "enc/",
         "enc/t1",
         "enc/t1//x",
+        "enc/t1/authorized_keys",
+        `enc/t1/fach/${geheim().name(hash).slice("enc/t1/".length)}`,
         `enc/${geheim().name(hash).slice("enc/t1/".length)}`,
         `${geheim().name(hash)}.tmp`,
         zweiter,
@@ -268,11 +270,11 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
     });
 
     it("lehnt einen Namen oder eine Kennung aus der Verschlüsselung ab, die den Bucket verlassen oder ein Schema kreuzen könnten", async () => {
-      for (const falsch of ["../ab", "a//b", "a/", "", "a b", "ä"]) {
+      for (const falsch of ["../ab", "a//b", "a/", "", "a b", "ä", "fach", "C".repeat(64), `ab/${"c".repeat(64)}`]) {
         const speicherMit = objektspeicher({ ...s3, verschluesselung: { ...schluessel, name: () => falsch } });
         await expect(speicherMit.speichern(neuerInhalt()), falsch).rejects.toThrow("Ungültiger Name");
       }
-      for (const id of ["..", "a/b", "", "a b", "ä"]) {
+      for (const id of ["..", "a/b", "", "a b", "ä", "T1"]) {
         const speicherMit = objektspeicher({ ...s3, verschluesselung: { ...schluessel, id } });
         await expect(speicherMit.speichern(neuerInhalt()), id).rejects.toThrow("Ungültige Kennung");
       }

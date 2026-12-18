@@ -133,11 +133,28 @@ describe("dateispeicher mit Verschlüsselung", () => {
   });
 
   it("Angriff: eine Kennung oder ein Name aus der Verschlüsselung, die den Speicher verlassen könnten, werden abgelehnt", async () => {
-    for (const id of ["..", ".", "a/b", "", "a b", "ä", "t1\n"]) {
+    for (const id of ["..", ".", "a/b", "", "a b", "ä", "t1\n", "T1"]) {
       const mit = dateispeicher({ verzeichnis: () => join(dir, "speicher"), verschluesselung: { ...schluessel, id } });
       await expect(mit.speichern(inhalt), id).rejects.toThrow("Ungültige Kennung");
     }
-    for (const name of ["../ab", "a//b", "a/", "/a", "", "a b", "ä", "a.b", "a\n"]) {
+    const hex = "c".repeat(64);
+    for (const name of [
+      "../ab",
+      "a//b",
+      "a/",
+      "/a",
+      "",
+      "a b",
+      "ä",
+      "a.b",
+      "a\n",
+      "fach",
+      hex.toUpperCase(),
+      hex.slice(1),
+      `${hex}0`,
+      `ab/${hex}`,
+      `${hex}\n`,
+    ]) {
       const mit = dateispeicher({ verzeichnis: () => join(dir, "speicher"), verschluesselung: { ...schluessel, name: () => name } });
       await expect(mit.speichern(inhalt), name).rejects.toThrow("Ungültiger Name");
     }
@@ -189,6 +206,9 @@ describe("auflisten und entfernen, verschlüsselt", () => {
     await writeFile(join(ordner, "ä"), "fremd");
     await writeFile(join(ordner, `${speicher().name(hash).split("/")[2]}.tmp`), "anderes Muster");
     await ablegen(join(ordner, "a.b", "x"), "Ordner mit Punkt");
+    // Unterordner, auch mit Namen wie aus `name`, und Namen anderer Form gehören nicht zum Schema
+    await ablegen(join(ordner, "cd", "c".repeat(64)), "Unterordner");
+    await writeFile(join(ordner, "authorized_keys"), "anderer Name");
     await symlink(speicher().pfad(hash), join(ordner, "verknuepfung"));
 
     expect(await alle(speicher().auflisten())).toEqual([
@@ -237,6 +257,9 @@ describe("auflisten und entfernen, verschlüsselt", () => {
       `${name}/`,
       `${name}\n`,
       `enc/t1//${innen}`,
+      `enc/t1/fach/${innen}`,
+      `enc/t1/${innen.slice(0, 2)}/${innen}`,
+      "enc/t1/authorized_keys",
       "enc/t1",
       "enc/",
       "",
@@ -262,6 +285,32 @@ describe("auflisten und entfernen, verschlüsselt", () => {
     expect(await klar().pruefen(klarHash)).toBe("ok");
     expect(await readFile(join(dir, "geheim"), "utf8")).toBe("außerhalb");
     expect(await readFile(join(dir, "geheim.0123456789ab.tmp"), "utf8")).toBe("außerhalb");
+  });
+
+  it("Angriff: mit einer ungültigen Kennung entfernen dateiEntfernen und restEntfernen nichts außerhalb von enc/<id>/", async () => {
+    const wurzel = join(dir, "speicher");
+    const klarIn = dateispeicher({ verzeichnis: () => wurzel });
+    const hash = await klarIn.speichern(text("unverschlüsselt"));
+    const rest = `${hash}.0123456789ab.tmp`;
+    await ablegen(join(wurzel, hash.slice(0, 2), rest), "halb");
+    await ablegen(join(dir, "aussen"), "außerhalb des Speichers");
+
+    const eineStufe = dateispeicher({ verzeichnis: () => wurzel, verschluesselung: { ...schluessel, id: ".." } });
+    await expect(eineStufe.dateiEntfernen(`enc/../${klarIn.name(hash)}`)).rejects.toThrow("Ungültiger Name einer Datei");
+    await expect(eineStufe.restEntfernen(`enc/../${hash.slice(0, 2)}/${rest}`)).rejects.toThrow("Ungültiger Name eines Rests");
+    const zweiStufen = dateispeicher({ verzeichnis: () => wurzel, verschluesselung: { ...schluessel, id: "../.." } });
+    await expect(zweiStufen.dateiEntfernen("enc/../../aussen")).rejects.toThrow("Ungültiger Name einer Datei");
+
+    expect(await klarIn.pruefen(hash)).toBe("ok");
+    expect(await readFile(join(wurzel, hash.slice(0, 2), rest), "utf8")).toBe("halb");
+    expect(await readFile(join(dir, "aussen"), "utf8")).toBe("außerhalb des Speichers");
+  });
+
+  it("Angriff: mit einer ungültigen Kennung nennt auflisten keine Datei außerhalb von enc/<id>/, sondern wirft", async () => {
+    await klar().speichern(text("unverschlüsselt"));
+    await speicher().speichern(inhalt);
+    const falsch = dateispeicher({ verzeichnis: () => dir, verschluesselung: { ...schluessel, id: ".." } });
+    await expect(alle(falsch.auflisten())).rejects.toThrow("Ungültige Kennung");
   });
 
   it("unverschlüsselt heißt eine Datei wie im Bucket (ab/abcdef…), und nur solche Namen lassen sich entfernen", async () => {
@@ -298,15 +347,16 @@ describe("inhalt", () => {
   it("zählt Reste mit, denn auch sie enthalten Klartext oder Chiffrat", async () => {
     const hash = sha256Of(text("abgebrochen"));
     await ablegen(join(dir, hash.slice(0, 2), `${hash}.0123456789ab.tmp`), "halb");
-    await ablegen(join(dir, "enc", "t3", "x", "y.0123456789ab.tmp"), "halb");
+    await ablegen(join(dir, "enc", "t3", `${"c".repeat(64)}.0123456789ab.tmp`), "halb");
     expect(await klar().inhalt()).toEqual({ unverschluesselt: true, verschluesselt: ["t3"] });
   });
 
   it("übergeht leere und fremde Ordner unter enc und Fremdes in den Ordnern der Hashes", async () => {
     await mkdir(join(dir, "enc", "t9"), { recursive: true });
-    await mkdir(join(dir, "enc", "t8", "unter"), { recursive: true });
+    await ablegen(join(dir, "enc", "t8", "unter", "c".repeat(64)), "Unterordner");
     await ablegen(join(dir, "enc", "t7", ".DS_Store"), "fremd");
-    await ablegen(join(dir, "enc", "a b", "x"), "fremd");
+    await ablegen(join(dir, "enc", "a b", "c".repeat(64)), "fremd");
+    await ablegen(join(dir, "enc", "T1", "c".repeat(64)), "Kennung mit Großbuchstaben");
     await writeFile(join(dir, "enc", "ohne-kennung"), "fremd");
     await ablegen(join(dir, "ab", "notiz.txt"), "fremd");
     await mkdir(join(dir, "cd"));
