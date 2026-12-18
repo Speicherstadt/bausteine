@@ -102,6 +102,8 @@ if (!result.ok) console.warn(result.error); // e.g. "Missing invoice number in e
 
 Amounts are integer cents (`Cents`), tax rates are basis points (`BasisPoints`), and quantities are thousandths (`Millis`). Totals with more than two decimal places throw an error, line totals are rounded half-up, and credit notes (e.g. type code 381) are returned with negative amounts. The reader extracts what accounting needs for a voucher (seller, buyer name and VAT ID, number, dates, totals per tax rate, lines, payment terms, preceding invoices), not every EN 16931 field. From a PDF, `read-pdf` inflates at most 8 distinct attachments up to 32 MB each.
 
+XML is read as UTF-8 unless a byte order mark or the XML declaration names another encoding that `TextDecoder` knows. An unknown encoding (such as UTF-7), UTF-16 without byte order mark, and a declaration that contradicts the byte order mark throw `EInvoiceParseError`, also inside a PDF.
+
 ## Installing
 
 Not on npm — installed from the `einvoice-vX.Y.Z` release tarball of [bausteine](https://github.com/Speicherstadt/bausteine/releases), published automatically on every merge:
