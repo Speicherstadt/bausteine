@@ -102,7 +102,8 @@ type Ownership = "own" | "foreign" | { unanswered: string; error?: unknown };
  *
  * A yes is no proof for a process with CAP_FOWNER, which opens the file of every user its namespace maps the way the
  * owner does: an app that holds it and whose own user the namespace does not map takes the file of a user mapped to
- * the uid of the unmapped ones for its own.
+ * the uid of the unmapped ones for its own. A no is one for root as well: CAP_FOWNER counts only for a file whose
+ * owner the namespace maps (inode_owner_or_capable in fs/inode.c), so the file of an unmapped user is refused to root.
  */
 const ownership = async (handle: FileHandle, info: Stats): Promise<Ownership> => {
   let again: FileHandle;
@@ -151,7 +152,8 @@ const ownOrRefused = async (file: string, handle: FileHandle, info: Stats, user:
  * The open file as `info` shows it, refused if it belongs to another user than the app's or root, or if its group or
  * others may write to it: whoever owns the file or may write to it may have put a key of their own into it. A file of
  * root is taken because root can rewrite every file anyway, whoever owns it, and because a mounted secret is root's,
- * as in Kubernetes. An app that runs as root gets no exception: its file has to be root's. Closing the file would hide
+ * as in Kubernetes; but not where uid 0 may be that of unmapped users, unless the app is root and the system says the
+ * file is its own. An app that runs as root gets no exception: its file has to be root's. Closing the file would hide
  * that others could write to it, and keeps nobody out who has opened it before or reaches it through another mount of
  * the volume. The messages name the file, never what it says. Returns the mode and the owner the file was taken with.
  */
@@ -169,9 +171,16 @@ const judged = async (file: string, handle: FileHandle, info: Stats): Promise<Pi
       `${file}: the key file belongs to another user (uid ${info.uid}), who can replace the key in it. Make sure it still holds your key, give the file to the user of the app (chown ${user}; where a container maps users, to the user who is ${user} inside it) and start again. ${roots}${WHERE_THE_OWNER_DOES_NOT_CHANGE}`,
     );
   }
-  // Not for uid 0: who appears as root is mapped, and so is the owner of a file that shows uid 0, so the two are one
-  // user; and root is given what is asked for whoever owns the file (CAP_FOWNER), so the answer would say nothing
-  if (process.platform === "linux" && user !== undefined && user !== 0 && info.uid === user) await ownOrRefused(file, handle, info, user);
+  if (process.platform === "linux" && user !== undefined) {
+    // For root as for any other app: uid 0 is that of unmapped users too where the host has set it so
+    if (info.uid === user) await ownOrRefused(file, handle, info, user);
+    // An app that is not root cannot ask about a file of root, the system says no either way (EPERM): the uid has to decide
+    else if (mayBeUnmapped(0)) {
+      throw new Error(
+        `${file}: the key file shows uid 0, which a user namespace may show for every user it does not map as well as for root (/proc/sys/kernel/overflowuid names 0, or nothing that can be read as a uid), and an app that is not root cannot ask the system whether the file is root's. Give the file to the user of the app (chown ${user}) and start again, or provide the key from the environment`,
+      );
+    }
+  }
   if ((info.mode & GROUP_OR_OTHERS_WRITE) !== 0) {
     throw new Error(
       `${file}: the key file can be written by its group or by others, so the key in it may have been replaced. Make sure it still holds your key, then run chmod 600 on the file (on a read-only file system: where the file can be changed) and start again. ${WHERE_THE_MODE_DOES_NOT_STAY}`,

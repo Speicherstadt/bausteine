@@ -165,16 +165,22 @@ describe.runIf(linux)("Key file that shows the uid of the app: the system is ask
     },
   );
 
-  // Who appears as root is mapped, and so is the owner of a file that shows uid 0: the two are one user. A file of
-  // root is not the app's own in the first place.
-  it.for([
-    { case: "the file is root's", owner: 0, app: 65534 },
-    { case: "the app runs as root", owner: 0, app: 0 },
-  ])("where $case, the system is not asked", async ({ owner, app }) => {
+  // Where unmapped users show another uid than 0, a file that shows uid 0 is root's: an app that is not root cannot
+  // ask about it (EPERM either way) and takes it as it takes a mounted secret
+  it("where unmapped users show uid 65534, an app that is not root takes a key file of root without asking", async () => {
     await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
-    shown(owner, app);
+    shown(0, 65534);
+    overflowShown = "65534\n";
     askingFailsWith = "EPERM";
     expect({ result: await start(), asked }).toEqual({ result: "630dcd29", asked: [] });
+  });
+
+  // An app that runs as root asks like any other: CAP_FOWNER is no yes for the file of a user the namespace does not map
+  it("an app that runs as root asks about a key file that shows uid 0 at both looks, and reads it as its own", async () => {
+    await writeFile(file, `${KEY_BASE64}\n`, { mode: 0o600 });
+    shown(0, 0);
+    overflowShown = "65534\n";
+    expect({ result: await start(), asked: asked.length }).toEqual({ result: "630dcd29", asked: 2 });
   });
 
   it("the file the system is asked through is closed again, whether the start runs or the key file is refused for what it holds", async () => {
