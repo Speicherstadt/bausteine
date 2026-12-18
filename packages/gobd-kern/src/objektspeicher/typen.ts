@@ -7,7 +7,7 @@ export type { Verschluesselung } from "../schema.ts";
 export interface ObjektspeicherOptionen extends S3Ziel {
   /** Wort für eine Datei in Fehlermeldungen, etwa „Belegdatei“ */
   bezeichnung?: string;
-  /** Ohne Angabe liegt jede Datei Byte für Byte im Bucket; mit ihr verschlüsselt unter enc/<id>/…, wie im Dateisystem */
+  /** Ohne Angabe liegt jede Datei Byte für Byte im Bucket; mit ihr verschlüsselt unter enc/<id>/ab/…, wie im Dateisystem */
   verschluesselung?: Verschluesselung;
 }
 
@@ -22,7 +22,7 @@ export interface Objekteintrag {
 }
 
 export interface Objektspeicher extends Speicher {
-  /** Name des Objekts zu einem Hash: ab/abcdef… oder, verschlüsselt, enc/<id>/… */
+  /** Name des Objekts zu einem Hash: ab/abcdef… oder, verschlüsselt, enc/<id>/ab/… */
   name(sha256: string): string;
   /**
    * Listet gestreamt die Objekte dieses Schemas auf: unverschlüsselt, oder verschlüsselt die des eigenen Schlüssels;

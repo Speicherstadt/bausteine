@@ -38,7 +38,7 @@ export interface PruefenAlleErgebnis {
 
 /**
  * Ein Eintrag beim Auflisten: eine gespeicherte Datei oder ein Rest, den `speichern` nach einem Abbruch zwischen
- * Schreiben und Umbenennen hinterlassen hat. Eine verschlüsselte Datei steht unter ihrem Namen (`enc/<id>/…`), denn
+ * Schreiben und Umbenennen hinterlassen hat. Eine verschlüsselte Datei steht unter ihrem Namen (`enc/<id>/ab/…`), denn
  * der Hash steht nicht darin; den Namen zu einem Hash nennt `name`. Der Name eines Rests ist unverschlüsselt
  * `<hash>.<12 hex>.tmp` (ohne Ordner), verschlüsselt `enc/<id>/ab/….<12 hex>.tmp`. Der Bucket hat eigene Einträge (`Objekteintrag` in
  * `./objektspeicher`).
