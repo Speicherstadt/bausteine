@@ -297,8 +297,11 @@ describe("objektspeicher, falscher Schlüssel: Anfragen", () => {
   const listen = (gesehen: Gesehen[]) => gesehen.filter((anfrage) => anfrage.adresse.searchParams.has("list-type"));
 
   it("ein vorhandenes Objekt prüft er ohne Liste", async () => {
-    let chiffrat = new Uint8Array();
-    const { speicher, gesehen } = dienst(({ adresse }) => (adresse.searchParams.has("list-type") ? kennungen("t1") : new Response(chiffrat.slice())), verschluesselung);
+    let chiffrat: Uint8Array = new Uint8Array();
+    const { speicher, gesehen } = dienst(
+      ({ adresse }) => (adresse.searchParams.has("list-type") ? kennungen("t1") : new Response(chiffrat.slice())),
+      verschluesselung,
+    );
     chiffrat = verschluesselung.verschluesseln(inhalt, speicher.name(hash));
     expect(await speicher.pruefen(hash)).toBe("ok");
     expect(gesehen).toHaveLength(1);

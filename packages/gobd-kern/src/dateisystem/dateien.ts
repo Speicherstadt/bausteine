@@ -2,10 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
-import { nurAndereSchluessel } from "../schema.ts";
+import { kennung } from "../schema.ts";
 import { sha256Of } from "../sha256.ts";
 import type { Ablage } from "./ablage.ts";
-import { inhalt } from "./auflisten.ts";
+import { nurAndereSchluessel } from "./auflisten.ts";
 
 /** Dateien: Besitzer schreibt, die Gruppe liest (etwa ein Backup), andere nichts */
 const DATEI_RECHTE = 0o640;
@@ -20,8 +20,7 @@ const klartext = (a: Ablage, roh: Uint8Array, name: string) => (a.verschluesselu
 
 const beschaedigt = (a: Ablage, sha256: string) => new Error(`${a.bezeichnung} ${sha256} ist beschädigt`);
 
-const falscherSchluessel = async (a: Ablage) =>
-  a.verschluesselung !== undefined && nurAndereSchluessel(a.verschluesselung.id, (await inhalt(a)).verschluesselt);
+const falscherSchluessel = async (a: Ablage) => a.verschluesselung !== undefined && (await nurAndereSchluessel(a, kennung(a.verschluesselung)));
 
 const istInhalt = (a: Ablage, roh: Uint8Array, name: string, sha256: string) => {
   const bytes = klartext(a, roh, name);

@@ -156,6 +156,21 @@ describe("dateispeicher mit Verschlüsselung", () => {
     },
   );
 
+  it.runIf(process.platform !== "win32" && process.getuid?.() !== 0)(
+    "lässt sich ein Ordner unter enc nicht lesen, bleibt es bei „fehlt“ und ENOENT, auch mit einem falschen Schlüssel",
+    async () => {
+      const hash = await speicher().speichern(inhalt);
+      const falsch = dateispeicher({ verzeichnis: () => dir, verschluesselung: testVerschluesselung(undefined, "t9") });
+      await chmod(join(dir, "enc", "t1"), 0o000);
+      try {
+        expect(await falsch.pruefen(hash)).toBe("fehlt");
+        await expect(falsch.laden(hash)).rejects.toMatchObject({ code: "ENOENT" });
+      } finally {
+        await chmod(join(dir, "enc", "t1"), 0o750);
+      }
+    },
+  );
+
   it("ein Rest unter der Kennung des falschen Schlüssels ist keine Datei: eine fehlende meldet sich weiter wie eine beschädigte", async () => {
     const hash = await speicher().speichern(inhalt);
     const falsch = dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei", verschluesselung: testVerschluesselung(undefined, "t9") });

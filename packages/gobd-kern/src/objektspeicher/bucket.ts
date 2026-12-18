@@ -98,12 +98,32 @@ export async function inhalt(k: Kontext): Promise<{ unverschluesselt: boolean; v
     if (praefix === VERSCHLUESSELT) oben.verschluesselt = true;
     if (/^[0-9a-f]{2}\/$/.test(praefix)) oben.unverschluesselt = true;
   }
-  const kennungen: string[] = [];
-  if (oben.verschluesselt) {
-    for await (const praefix of ebene(k, [["prefix", VERSCHLUESSELT]])) {
-      const id = praefix.slice(VERSCHLUESSELT.length).replace(/\/$/, "");
-      if (praefix.endsWith("/") && KENNUNG.test(id)) kennungen.push(id);
-    }
+  const ids: string[] = [];
+  if (oben.verschluesselt) for await (const id of kennungen(k)) ids.push(id);
+  return { unverschluesselt: oben.unverschluesselt, verschluesselt: ids.sort() };
+}
+
+/** Die Kennungen unter enc/, aus den Präfixen enc/<id>/ */
+async function* kennungen(k: Kontext): AsyncGenerator<string> {
+  for await (const praefix of ebene(k, [["prefix", VERSCHLUESSELT]])) {
+    const id = praefix.slice(VERSCHLUESSELT.length).replace(/\/$/, "");
+    if (praefix.endsWith("/") && KENNUNG.test(id)) yield id;
   }
-  return { unverschluesselt: oben.unverschluesselt, verschluesselt: kennungen.sort() };
+}
+
+/**
+ * Wie `nurAndereSchluessel` im Dateisystem, mit einer Liste: unter enc/ andere Kennungen, die eigene nicht. Lässt der
+ * Dienst nicht auflisten, passt der Schlüssel.
+ */
+export async function nurAndereSchluessel(k: Kontext, id: string): Promise<boolean> {
+  try {
+    let andere = false;
+    for await (const kennung of kennungen(k)) {
+      if (kennung === id) return false;
+      andere = true;
+    }
+    return andere;
+  } catch {
+    return false;
+  }
 }

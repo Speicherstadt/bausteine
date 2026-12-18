@@ -22,7 +22,8 @@ export type Dateibefund = "fehlt" | "beschädigt" | "nicht lesbar";
 export interface PruefenAlleOptionen {
   /**
    * Braucht noch jemand die fehlende Datei? Wer die Hashes vorher gelesen hat, kann einen Verweis sehen, der während des
-   * Laufs samt Datei gelöscht wurde; der ist kein Befund. Ohne Angabe ist jede fehlende Datei ein Befund.
+   * Laufs samt Datei gelöscht wurde; der ist kein Befund. Ohne Angabe ist jede fehlende Datei ein Befund. Mit einem
+   * falschen Schlüssel meldet sich eine fehlende als beschädigt; dann fragt `pruefenAlle` nicht.
    */
   nochGenutzt?: (sha256: string) => Promise<boolean>;
   /** So viele Befunde nennt das Ergebnis einzeln; gezählt werden alle. Ohne Angabe alle. */

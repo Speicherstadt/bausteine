@@ -76,6 +76,29 @@ export async function nachsehen(a: Ablage, name: string): Promise<Speichereintra
   return a.verschluesselung ? { art: "verschluesselt", name, ...angaben } : { art: "datei", sha256: name.slice(3), ...angaben };
 }
 
+/**
+ * Ob der Schlüssel `id` nicht zum Bestand passt, eine fehlende Datei also als beschädigt gilt: Unter seiner Kennung liegt
+ * keine Datei, unter einer anderen schon; Reste zählen nicht. Vor der ersten Datei unter einer neuen Kennung und nach der
+ * letzten unter der alten gilt das auch beim Wechsel des Schlüssels. Liest nur unter enc, bis zur ersten Datei; lässt
+ * sich dort ein Ordner nicht lesen, passt der Schlüssel.
+ */
+export async function nurAndereSchluessel(a: Ablage, id: string): Promise<boolean> {
+  const enc = join(a.wurzel(), "enc");
+  const datei = async (kennung: string) => {
+    for await (const eintrag of verschluesselte(a.wurzel(), kennung)) if (eintrag.art !== "rest") return true;
+    return false;
+  };
+  try {
+    if (!(await echterOrdner(enc)) || ((await echterOrdner(join(enc, id))) && (await datei(id)))) return false;
+    for await (const ordner of eintraege(enc)) {
+      if (ordner.name !== id && ordner.isDirectory() && KENNUNG.test(ordner.name) && (await datei(ordner.name))) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /** Ob unverschlüsselte Dateien liegen und unter welchen Schlüsseln verschlüsselte; je Teil bis zum ersten Eintrag */
 export async function inhalt(a: Ablage): Promise<{ unverschluesselt: boolean; verschluesselt: string[] }> {
   const wurzel = a.wurzel();

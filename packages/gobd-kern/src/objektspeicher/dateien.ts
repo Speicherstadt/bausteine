@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { sha256Of } from "../dateispeicher.ts";
-import { nurAndereSchluessel } from "../schema.ts";
+import { kennung } from "../schema.ts";
 import { s3Fehler } from "./anfrage.ts";
-import { inhalt } from "./bucket.ts";
+import { nurAndereSchluessel } from "./bucket.ts";
 import { type Kontext, verwerfen } from "./kontext.ts";
 
 /** Das Objekt, oder `undefined`, wenn es fehlt; ein fehlender Bucket ist ein Fehler, kein fehlendes Objekt */
@@ -14,8 +14,7 @@ async function holen(k: Kontext, objekt: string, was: string): Promise<Response 
   throw fehler;
 }
 
-const falscherSchluessel = async (k: Kontext) =>
-  k.verschluesselung !== undefined && nurAndereSchluessel(k.verschluesselung.id, (await inhalt(k)).verschluesselt);
+const falscherSchluessel = async (k: Kontext) => k.verschluesselung !== undefined && (await nurAndereSchluessel(k, kennung(k.verschluesselung)));
 
 const klartext = (k: Kontext, roh: Uint8Array, objekt: string) => (k.verschluesselung ? k.verschluesselung.entschluesseln(roh, objekt) : roh);
 
