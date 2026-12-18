@@ -1,11 +1,13 @@
-import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dateispeicher, sha256Of } from "./dateispeicher.ts";
+import type { Verschluesselung } from "./schema.ts";
 import { testVerschluesselung } from "./testing/verschluesselung.ts";
 
-// Rohes Lesen und Schreiben unter einem Namen: ein Umzug ohne neu zu verschlüsseln, Byte für Byte
+// Rohes Lesen und Schreiben unter einem Namen (ein Umzug ohne neu zu verschlüsseln, Byte für Byte) und das Ablegen,
+// das speichern und rohSpeichern teilen
 
 let quelleDir: string;
 let zielDir: string;
@@ -121,5 +123,35 @@ describe("rohLaden und rohSpeichern, Namen", () => {
     expect(fehler?.message).toBe(`Belegdatei ${name} ist beschädigt`);
     expect(fehler?.code).toBeUndefined();
     await expect(speicher().rohLaden(speicher().name(sha256Of(text("nie gespeichert"))))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("Angriff: Bytes, die sich mit dem Schlüssel unter dem Namen öffnen lassen, deren Inhalt aber einen anderen Namen hat, nehmen rohSpeichern und rohLaden nicht", async () => {
+    const x = text("Rechnung X");
+    const nameY = speicher().name(sha256Of(text("Rechnung Y")));
+    // Mit dem Schlüssel (oder einer Verschlüsselung, die den Namen nicht bindet) liegt X unter dem Namen von Y
+    const untergeschoben = schluessel.verschluesseln(x, nameY);
+    await expect(speicher().rohSpeichern(nameY, untergeschoben)).rejects.toThrow(`Datei ${nameY} ist beschädigt`);
+    expect(await speicher().nachsehen(nameY)).toBeUndefined();
+    const pfad = join(quelleDir, ...nameY.split("/"));
+    await mkdir(dirname(pfad), { recursive: true });
+    await writeFile(pfad, untergeschoben);
+    await expect(speicher().rohLaden(nameY)).rejects.toThrow(`Datei ${nameY} ist beschädigt`);
+  });
+});
+
+describe("Ablegen: erst nachsehen, dann verschlüsseln", () => {
+  it("speichern verschlüsselt eine unbeschädigte Dublette nicht noch einmal", async () => {
+    const zaehler = { verschluesselt: 0 };
+    const verschluesselung: Verschluesselung = {
+      ...schluessel,
+      verschluesseln(klartext, name) {
+        zaehler.verschluesselt++;
+        return schluessel.verschluesseln(klartext, name);
+      },
+    };
+    const speicher = dateispeicher({ verzeichnis: () => quelleDir, verschluesselung });
+    await speicher.speichern(text("Rechnung 2026-001"));
+    await speicher.speichern(text("Rechnung 2026-001"));
+    expect(zaehler.verschluesselt).toBe(1);
   });
 });

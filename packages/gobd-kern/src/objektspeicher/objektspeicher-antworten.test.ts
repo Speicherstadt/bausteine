@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { sha256Of } from "../dateispeicher.ts";
 import { testVerschluesselung } from "../testing/verschluesselung.ts";
 import { PRUEFTEXT } from "./bucket.ts";
+import type { Verschluesselung } from "./index.ts";
 import { type Objekteintrag, objektspeicher } from "./index.ts";
 
 // Antworten, die Garage nicht gibt (bedingtes Schreiben, Versionierung) oder die sich schlecht herbeiführen lassen,
@@ -343,5 +344,26 @@ describe("objektspeicher, falscher Schlüssel: Anfragen", () => {
     );
     expect(await speicher.pruefen(hash)).toBe("fehlt");
     await expect(speicher.laden(hash)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("objektspeicher, verschlüsseln erst nach dem Nachsehen", () => {
+  it("speichern verschlüsselt eine unbeschädigte Dublette nicht noch einmal", async () => {
+    const basis = testVerschluesselung(Buffer.alloc(32, 7), "t1");
+    const zaehler = { verschluesselt: 0 };
+    const verschluesselung: Verschluesselung = {
+      ...basis,
+      verschluesseln(klartext, name) {
+        zaehler.verschluesselt++;
+        return basis.verschluesseln(klartext, name);
+      },
+    };
+    let chiffrat: Uint8Array = new Uint8Array();
+    // HEAD: das Objekt liegt; GET: das unbeschädigte Chiffrat
+    const { speicher, gesehen } = dienst(({ methode }) => (methode === "HEAD" ? new Response(null) : new Response(chiffrat.slice())), verschluesselung);
+    chiffrat = basis.verschluesseln(inhalt, speicher.name(hash));
+    expect(await speicher.speichern(inhalt)).toBe(hash);
+    expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD", "GET"]);
+    expect(zaehler.verschluesselt).toBe(0);
   });
 });

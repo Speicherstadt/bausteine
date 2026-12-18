@@ -18,9 +18,15 @@ const ORDNER_RECHTE = 0o750;
 /** Der Klartext einer Datei, wie sie liegt; verschlüsselt `undefined`, wenn sie sich nicht öffnen lässt */
 const klartext = (a: Ablage, roh: Uint8Array, name: string) => (a.verschluesselung ? a.verschluesselung.entschluesseln(roh, name) : roh);
 
-const beschaedigt = (a: Ablage, sha256: string) => new Error(`${a.bezeichnung} ${sha256} ist beschädigt`);
+const beschaedigt = (a: Ablage, was: string) => new Error(`${a.bezeichnung} ${was} ist beschädigt`);
 
 const falscherSchluessel = async (a: Ablage) => a.verschluesselung !== undefined && (await nurAndereSchluessel(a, kennung(a.verschluesselung)));
+
+/** Liest die Datei; fehlt sie bei einem falschen Schlüssel, wirft es wie bei einer beschädigten */
+const lesen = (a: Ablage, pfad: string, was: string) =>
+  readFile(pfad).catch(async (error: unknown) => {
+    throw (error as NodeJS.ErrnoException).code === "ENOENT" && (await falscherSchluessel(a)) ? beschaedigt(a, was) : error;
+  });
 
 const istInhalt = (a: Ablage, roh: Uint8Array, name: string, sha256: string) => {
   const bytes = klartext(a, roh, name);
@@ -42,15 +48,15 @@ export async function speichern(a: Ablage, bytes: Uint8Array): Promise<string> {
 export async function rohSpeichern(a: Ablage, name: string, roh: Uint8Array): Promise<string> {
   const ziel = a.dateiPfad(name);
   const sha256 = hashUnter(name, roh, a.verschluesselung);
-  if (!sha256) throw new Error(`${a.bezeichnung} ${name} ist beschädigt`);
+  if (!sha256) throw beschaedigt(a, name);
   await ablegen(a, sha256, name, ziel, () => roh);
   return sha256;
 }
 
 /** Die Datei unter `name`, wie sie liegt, geprüft wie in `laden` */
 export async function rohLaden(a: Ablage, name: string): Promise<Buffer> {
-  const roh = await readFile(a.dateiPfad(name));
-  if (!hashUnter(name, roh, a.verschluesselung)) throw new Error(`${a.bezeichnung} ${name} ist beschädigt`);
+  const roh = await lesen(a, a.dateiPfad(name), name);
+  if (!hashUnter(name, roh, a.verschluesselung)) throw beschaedigt(a, name);
   return roh;
 }
 
@@ -87,10 +93,7 @@ async function atomarSchreiben(ziel: string, bytes: Uint8Array): Promise<void> {
 
 export async function laden(a: Ablage, sha256: string): Promise<Buffer> {
   const name = a.name(sha256);
-  const roh = await readFile(a.pfad(name)).catch(async (error: unknown) => {
-    throw (error as NodeJS.ErrnoException).code === "ENOENT" && (await falscherSchluessel(a)) ? beschaedigt(a, sha256) : error;
-  });
-  const bytes = klartext(a, roh, name);
+  const bytes = klartext(a, await lesen(a, a.pfad(name), sha256), name);
   if (!bytes || sha256Of(bytes) !== sha256) throw beschaedigt(a, sha256);
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }

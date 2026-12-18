@@ -16,6 +16,16 @@ async function holen(k: Kontext, objekt: string, was: string): Promise<Response 
 
 const falscherSchluessel = async (k: Kontext) => k.verschluesselung !== undefined && (await nurAndereSchluessel(k, kennung(k.verschluesselung)));
 
+const beschaedigt = (k: Kontext, was: string) => new Error(`${k.bezeichnung} ${was} ist beschädigt`);
+
+/** Das Objekt; fehlt es, wirft es mit `code` „ENOENT“, bei einem falschen Schlüssel wie bei einem beschädigten */
+async function lesen(k: Kontext, objekt: string, was: string): Promise<Uint8Array> {
+  const antwort = await holen(k, objekt, `${k.bezeichnung} ${was} laden`);
+  if (antwort) return new Uint8Array(await antwort.arrayBuffer());
+  if (await falscherSchluessel(k)) throw beschaedigt(k, was);
+  throw Object.assign(new Error(`ENOENT: ${k.bezeichnung} ${was} fehlt im Bucket ${k.ziel.bucket}`), { code: "ENOENT" });
+}
+
 const klartext = (k: Kontext, roh: Uint8Array, objekt: string) => (k.verschluesselung ? k.verschluesselung.entschluesseln(roh, objekt) : roh);
 
 export async function speichern(k: Kontext, bytes: Uint8Array): Promise<string> {
@@ -29,18 +39,16 @@ export async function speichern(k: Kontext, bytes: Uint8Array): Promise<string> 
 /** Wie `speichern`, aber mit den Bytes, wie sie unter `name` liegen sollen; nur, wenn sie das Objekt unter dem Namen sind */
 export async function rohSpeichern(k: Kontext, name: string, roh: Uint8Array): Promise<string> {
   const sha256 = hashUnter(k.eigenerName(name), roh, k.verschluesselung);
-  if (!sha256) throw new Error(`${k.bezeichnung} ${name} ist beschädigt`);
+  if (!sha256) throw beschaedigt(k, name);
   await ablegen(k, sha256, () => roh, `${k.bezeichnung} ${name} speichern`);
   return sha256;
 }
 
 /** Das Objekt unter `name`, wie es liegt, geprüft wie in `laden` */
 export async function rohLaden(k: Kontext, name: string): Promise<Buffer> {
-  const antwort = await holen(k, k.eigenerName(name), `${k.bezeichnung} ${name} laden`);
-  if (!antwort) throw Object.assign(new Error(`ENOENT: ${k.bezeichnung} ${name} fehlt im Bucket ${k.ziel.bucket}`), { code: "ENOENT" });
-  const roh = Buffer.from(await antwort.arrayBuffer());
-  if (!hashUnter(name, roh, k.verschluesselung)) throw new Error(`${k.bezeichnung} ${name} ist beschädigt`);
-  return roh;
+  const roh = await lesen(k, k.eigenerName(name), name);
+  if (!hashUnter(name, roh, k.verschluesselung)) throw beschaedigt(k, name);
+  return Buffer.from(roh.buffer, roh.byteOffset, roh.byteLength);
 }
 
 /** Legt `inhalt` unter dem Namen zum Hash ab, falls dort nicht schon das unbeschädigte Objekt liegt */
@@ -77,13 +85,8 @@ async function ablegen(k: Kontext, sha256: string, inhalt: () => Uint8Array, was
 
 export async function laden(k: Kontext, sha256: string): Promise<Buffer> {
   const objekt = k.name(sha256);
-  const antwort = await holen(k, objekt, `${k.bezeichnung} ${sha256} laden`);
-  if (!antwort) {
-    if (await falscherSchluessel(k)) throw new Error(`${k.bezeichnung} ${sha256} ist beschädigt`);
-    throw Object.assign(new Error(`ENOENT: ${k.bezeichnung} ${sha256} fehlt im Bucket ${k.ziel.bucket}`), { code: "ENOENT" });
-  }
-  const bytes = klartext(k, new Uint8Array(await antwort.arrayBuffer()), objekt);
-  if (!bytes || sha256Of(bytes) !== sha256) throw new Error(`${k.bezeichnung} ${sha256} ist beschädigt`);
+  const bytes = klartext(k, await lesen(k, objekt, sha256), objekt);
+  if (!bytes || sha256Of(bytes) !== sha256) throw beschaedigt(k, sha256);
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 

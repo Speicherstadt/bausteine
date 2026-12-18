@@ -112,10 +112,11 @@ export interface AuflistbarerDateispeicher extends Dateispeicher {
    */
   dateiEntfernen(name: string): Promise<void>;
   /**
-   * Die Datei unter ihrem Namen aus `name` oder `auflisten`, wie sie liegt (verschlüsselt das Chiffrat), geprüft wie in
-   * `laden`: Eine fehlende wirft mit `code` „ENOENT“, eine, die sich nicht öffnen lässt oder deren Inhalt nicht zum Namen
-   * passt, wie eine beschädigte. Mit `rohSpeichern` zieht eine Datei unter demselben Schlüssel um, ohne neu
-   * verschlüsselt zu werden, auch zwischen Dateisystem und Bucket.
+   * Die Datei unter ihrem Namen aus `name` oder `auflisten` (kein Rest), nur im eigenen Schema, wie sie liegt
+   * (verschlüsselt das Chiffrat), geprüft wie in `laden`: Eine fehlende wirft mit `code` „ENOENT“, mit einem falschen
+   * Schlüssel wie eine beschädigte; eine, die sich nicht öffnen lässt oder deren Inhalt nicht zum Namen passt, ebenso.
+   * Mit `rohSpeichern` zieht eine Datei unter demselben Schlüssel um, ohne neu verschlüsselt zu werden, auch zwischen
+   * Dateisystem und Bucket.
    */
   rohLaden(name: string): Promise<Buffer>;
   /**
