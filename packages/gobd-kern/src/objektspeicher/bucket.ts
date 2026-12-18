@@ -31,10 +31,23 @@ export async function* auflisten(k: Kontext): AsyncGenerator<Objekteintrag> {
 }
 
 export async function nachsehen(k: Kontext, objekt: string): Promise<Objekteintrag | undefined> {
-  const antwort = await k.aufruf({ methode: "HEAD", name: k.eigenerName(objekt) });
+  const name = k.eigenerName(objekt);
+  const was = `${k.bezeichnung} ${objekt} nachsehen`;
+  const antwort = await k.aufruf({ methode: "HEAD", name });
   await verwerfen(antwort);
-  if (antwort.status === 404) return undefined;
-  if (!antwort.ok) throw await s3Fehler(antwort, `${k.bezeichnung} ${objekt} nachsehen`, k.ziel);
+  if (!antwort.ok) {
+    // Eine Antwort auf HEAD hat keinen Inhalt, also keinen Grund (AWS S3 API Reference, HeadObject: „not possible to
+    // retrieve the exact exception“). Ein GET auf das erste Byte liest ihn: Nur NoSuchKey heißt, das Objekt fehlt; ein
+    // fehlender Bucket oder ein abgelehnter Zugang ist ein Fehler.
+    const grund = await k.aufruf({ methode: "GET", name, kopf: { range: "bytes=0-0" } });
+    if (grund.ok) {
+      await verwerfen(grund);
+      throw await s3Fehler(antwort, was, k.ziel);
+    }
+    const fehler = await s3Fehler(grund, was, k.ziel);
+    if (fehler.code === "NoSuchKey") return undefined;
+    throw fehler;
+  }
   const { headers } = antwort;
   const geaendert = new Date(headers.get("last-modified") ?? Number.NaN);
   return k.eintrag(objekt, Number(headers.get("content-length")), geaendert, headers.get("etag") ?? "");

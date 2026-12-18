@@ -20,15 +20,19 @@ export async function speichern(k: Kontext, bytes: Uint8Array): Promise<string> 
   const was = `${k.bezeichnung} ${sha256} speichern`;
   // Erst nachsehen, dann bedingt schreiben: Nicht jeder Dienst beachtet If-None-Match (Garage überschreibt). Schreiben
   // dort zwei zugleich dieselbe Datei, liegt danach derselbe Inhalt, verschlüsselt mit anderer Nonce.
+  // Nur „da“ entscheidet. Jede andere Antwort führt zum bedingten Schreiben, auch 403: Ohne s3:ListBucket meldet AWS ein
+  // fehlendes Objekt so, und eine Antwort auf HEAD nennt keinen Grund. Den nennt dann der PUT. Quelle: AWS S3 API
+  // Reference, HeadObject, „Permissions“.
   const vorhanden = await k.aufruf({ methode: "HEAD", name: objekt });
   await verwerfen(vorhanden);
   if (vorhanden.ok) return sha256;
-  if (vorhanden.status !== 404) throw await s3Fehler(vorhanden, was, k.ziel);
   const inhalt = k.verschluesselung ? k.verschluesselung.verschluesseln(bytes, objekt) : bytes;
   const kopf = { "if-none-match": "*", "content-type": "application/octet-stream" };
   for (let versuch = 1; ; versuch++) {
     const antwort = await k.aufruf({ methode: "PUT", name: objekt, inhalt, kopf });
-    // 412: inzwischen geschrieben; 409: ein anderes bedingtes Schreiben auf denselben Namen lief noch
+    // 412: Ein anderes bedingtes Schreiben auf denselben Namen war zuerst fertig, die Datei liegt. 409: Ein Löschen
+    // desselben Namens wurde fertig, während dieses Schreiben lief; AWS empfiehlt, es zu wiederholen. Quelle: AWS S3 User
+    // Guide, „How to prevent object overwrites with conditional writes“.
     if (antwort.ok || antwort.status === 412) {
       await verwerfen(antwort);
       return sha256;

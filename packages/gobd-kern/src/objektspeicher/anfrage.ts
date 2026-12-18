@@ -46,13 +46,17 @@ export async function s3Aufruf(ziel: S3Ziel, aufruf: S3Aufruf): Promise<Response
   const pfad = `${basis.pathname.replace(/\/$/, "")}${ziel.adressierung === "host" ? name || "/" : `/${ziel.bucket}${name}`}`;
   const inhalt = aufruf.inhalt ?? new Uint8Array();
   const inhaltHash = createHash("sha256").update(inhalt).digest("hex");
+  // Content-MD5 bei jedem PUT: Ohne ihn (oder eine Prüfsumme) lehnt AWS jeden Upload in einen Bucket mit
+  // Aufbewahrungsfrist aus Object Lock ab, und der Dienst prüft damit den Inhalt beim Empfang. Quelle: AWS S3 API
+  // Reference, PutObject, Kopfzeile Content-MD5.
+  const md5: Record<string, string> = aufruf.methode === "PUT" ? { "content-md5": createHash("md5").update(inhalt).digest("base64") } : {};
   const kopf = signieren(
     {
       methode: aufruf.methode,
       host,
       pfad,
       query: aufruf.query,
-      kopf: { ...aufruf.kopf, "x-amz-content-sha256": inhaltHash },
+      kopf: { ...aufruf.kopf, ...md5, "x-amz-content-sha256": inhaltHash },
       inhaltHash,
     },
     ziel.zugang,
