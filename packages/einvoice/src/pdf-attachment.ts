@@ -1,4 +1,5 @@
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, type PDFContext, type PDFObject } from "pdf-lib";
+import { EInvoiceParseError } from "./read-tree.ts";
 
 // Well-known invoice XML filenames in hybrid PDFs, preferred in this order
 const KNOWN_NAMES = ["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"];
@@ -10,7 +11,8 @@ interface Attachment {
 
 /**
  * Finds the embedded invoice XML in a PDF (ZUGFeRD 1/2, Factur-X, XRechnung attachment).
- * Returns null if the PDF has no XML attachment or cannot be read.
+ * Returns null if the PDF has no XML attachment or cannot be read; throws EInvoiceParseError if an attached XML is in
+ * an encoding decodeXmlBytes refuses.
  */
 export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: string; xml: string } | null> {
   let doc: PDFDocument;
@@ -186,18 +188,55 @@ async function embeddedBytes(stream: PDFRawStream, context: PDFContext): Promise
   return null;
 }
 
-/** Decodes UTF-8 (with or without BOM), UTF-16 with BOM, or declared encoding such as ISO-8859-1 */
+/** Byte order marks and the encoding each one fixes (XML 1.0, 5th edition, Appendix F.1) */
+const BYTE_ORDER_MARKS = [
+  { mark: [0xef, 0xbb, 0xbf], encoding: "utf-8" },
+  { mark: [0xfe, 0xff], encoding: "utf-16be" },
+  { mark: [0xff, 0xfe], encoding: "utf-16le" },
+];
+
+/** How far to look for the end of the XML declaration; it holds version, encoding and standalone, nothing more */
+const DECLARATION_BYTES = 1024;
+
+/**
+ * Decodes XML in the encoding its byte order mark or XML declaration names: UTF-8 by default, UTF-16 only with a byte
+ * order mark, otherwise any encoding TextDecoder knows, such as ISO-8859-1 or windows-1252. Throws EInvoiceParseError for
+ * an encoding TextDecoder does not know, for UTF-16 without byte order mark, for a declaration that contradicts the byte
+ * order mark and for one that does not end within the first KB (XML 1.0, §4.3.3 makes the first three fatal errors).
+ * Reading such bytes as UTF-8 instead let another XML parser read them differently: in UTF-7 it saw a DOCTYPE where
+ * einvoice saw the text of a processing instruction.
+ */
 export function decodeXmlBytes(bytes: Uint8Array): string {
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
-  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 200));
-  const encoding = /^\s*<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)["']/i.exec(head)?.[1]?.toLowerCase();
-  if (encoding && encoding !== "utf-8" && encoding !== "utf8") {
-    try {
-      return new TextDecoder(encoding as ConstructorParameters<typeof TextDecoder>[0]).decode(bytes);
-    } catch {
-      // Unknown encoding: fall back to UTF-8
+  const bom = BYTE_ORDER_MARKS.find(({ mark }) => mark.every((byte, i) => bytes[i] === byte));
+  const declared = declaredEncoding(new TextDecoder(bom?.encoding ?? "latin1").decode(bytes.subarray(0, DECLARATION_BYTES)));
+  if (bom) {
+    if (declared && family(decoderFor(declared).encoding) !== family(bom.encoding)) {
+      throw new EInvoiceParseError(`XML encoding ${declared} contradicts the byte order mark (${bom.encoding})`);
     }
+    return new TextDecoder(bom.encoding).decode(bytes);
   }
-  return new TextDecoder("utf-8").decode(bytes);
+  if (!declared) return new TextDecoder("utf-8").decode(bytes);
+  const decoder = decoderFor(declared);
+  if (family(decoder.encoding) === "utf-16") throw new EInvoiceParseError("XML in UTF-16 needs a byte order mark");
+  return decoder.decode(bytes);
 }
+
+/** The encoding the XML declaration at the start names (XML 1.0, productions [23], [80], [81]), if there is one */
+function declaredEncoding(head: string): string | undefined {
+  const start = /^\s*<\?xml[\s?]/.exec(head);
+  if (!start) return undefined;
+  const end = head.indexOf("?>", start[0].length - 1);
+  if (end < 0) throw new EInvoiceParseError(`XML declaration does not end within the first ${DECLARATION_BYTES} bytes`);
+  return /\sencoding\s*=\s*(["'])([A-Za-z][\w.-]*)\1/.exec(head.slice(0, end))?.[2];
+}
+
+function decoderFor(label: string): TextDecoder {
+  try {
+    return new TextDecoder(label as ConstructorParameters<typeof TextDecoder>[0]);
+  } catch {
+    throw new EInvoiceParseError(`Unsupported XML encoding ${label}`);
+  }
+}
+
+/** UTF-16 in either byte order counts as one encoding: a declaration names it without the order */
+const family = (encoding: string) => (encoding.startsWith("utf-16") ? "utf-16" : encoding);
