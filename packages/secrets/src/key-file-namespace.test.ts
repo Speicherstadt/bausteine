@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { KEY_BASE64, loadKeyFile, refusedAsNotOwn, refusedAsUnanswered, startsEnded } from "./test-helpers.ts";
+import { KEY_BASE64, loadKeyFile, refusedAsMaybeUnmappedRoot, refusedAsNotOwn, refusedAsUnanswered, startsEnded } from "./test-helpers.ts";
 
 /*
  * A user namespace, as a container without root has one, shows every user it does not map as one uid (65534 unless
@@ -204,6 +204,31 @@ describe.runIf(linux)("Key file that shows the uid of the app: the system is ask
       Object.defineProperty(process, "platform", platform);
     }
   });
+});
+
+// A host may set kernel.overflowuid to 0: then the file of a user the namespace does not map shows uid 0, as root's does
+describe.runIf(linux)("Key file that shows uid 0, where users a user namespace does not map may show uid 0 as well", () => {
+  it("Angriff: an app that runs as root refuses a key file that shows uid 0 where the system does not take it for the app's own", async () => {
+    await writeFile(file, `${OTHER_KEY_BASE64}\n`, { mode: 0o600 });
+    shown(0, 0);
+    overflowShown = "0\n";
+    askingFailsWith = "EPERM";
+    expect({ result: await start(), asked: asked.length }).toEqual({ result: refusedAsNotOwn(0), asked: 1 });
+  });
+
+  it.for([
+    { overflow: "0\n", what: "names uid 0" },
+    { overflow: "", what: "is empty, as when it is masked" },
+    { overflow: { fails: "EACCES" }, what: "cannot be read" },
+  ])(
+    "Angriff: where /proc/sys/kernel/overflowuid $what, an app that is not root refuses a key file that shows uid 0: it cannot ask the system whose it is",
+    async ({ overflow }) => {
+      await writeFile(file, `${OTHER_KEY_BASE64}\n`, { mode: 0o600 });
+      shown(0, 1001);
+      overflowShown = overflow;
+      expect({ result: await start(), asked: asked.length }).toEqual({ result: refusedAsMaybeUnmappedRoot(1001), asked: 0 });
+    },
+  );
 });
 
 // No /proc (ENOENT), no file left to open (EMFILE, ENFILE), no memory (ENOMEM), a rule of the system that keeps the

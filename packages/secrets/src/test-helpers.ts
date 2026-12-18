@@ -108,6 +108,10 @@ export const refusedAsNotOwn = (uid: number): string =>
 export const refusedAsUnanswered = (uid: number, why: string): string =>
   `refused: <file>: the key file shows uid ${uid}, the uid of the app, which a user namespace may show for every user it does not map, and the system could not be asked whether the file is the app's own (/proc/self/fd: ${why}). Mount /proc where it is missing, or provide the key as a secret mounted read-only or from the environment`;
 
+/** The refusal of a key file that shows uid 0 where users a user namespace does not map may show uid 0 as well, for an app that runs as `app`, not as root */
+export const refusedAsMaybeUnmappedRoot = (app: number): string =>
+  `refused: <file>: the key file shows uid 0, which a user namespace may show for every user it does not map as well as for root (/proc/sys/kernel/overflowuid names 0, or nothing that can be read as a uid), and an app that is not root cannot ask the system whether the file is root's. Give the file to the user of the app (chown ${app}) and start again, or provide the key from the environment`;
+
 /** The starts of a test that have not come to an end */
 const running = new Set<Promise<unknown>>();
 
