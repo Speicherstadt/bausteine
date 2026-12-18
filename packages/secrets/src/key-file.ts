@@ -7,7 +7,8 @@ import { type Key, parseKey } from "./key.ts";
 
 /*
  * A key kept in a file, for apps that run without configuration: made once on the first start, readable by the owner
- * only (mode 0600), and never overwritten. A copy of the database alone then reveals no secret.
+ * only (mode 0600; access control lists, on macOS and Windows, are the operator's), and never overwritten. A copy of
+ * the database alone then reveals no secret.
  *
  * The file holds one key per line and nothing else: the first line is the current key, the lines below are old keys
  * that still open what they wrote. The operator rotates by putting a new key on top.
@@ -179,8 +180,10 @@ const ownOrRefused = async (file: string, handle: FileHandle, info: Stats, user:
  * root is taken because root can rewrite every file anyway, whoever owns it, and because a mounted secret is root's,
  * as in Kubernetes; but not where uid 0 may be that of unmapped users, unless the app is root and the system says the
  * file is its own. An app that runs as root gets no exception: its file has to be root's. Closing the file would hide
- * that others could write to it, and keeps nobody out who has opened it before or reaches it through another mount of
- * the volume. The messages name the file, never what it says. Returns the mode and the owner the file was taken with.
+ * that others could write to it and keeps nobody out who has opened it before; where the app sees the file read-only,
+ * it cannot close it at all, while others may write to it through a writable mount of the volume. On macOS an access
+ * control list can give rights the mode does not show; Node does not read it, so keeping it off is the operator's. The
+ * messages name the file, never what it says. Returns the mode and the owner the file was taken with.
  */
 const judged = async (file: string, handle: FileHandle, info: Stats): Promise<Pick<Stats, "mode" | "uid">> => {
   // Windows has no such owners and no such modes: the checks are skipped there, and access to the file and to its
@@ -216,10 +219,10 @@ const judged = async (file: string, handle: FileHandle, info: Stats): Promise<Pi
 
 /**
  * Takes from the group and from others what they may do with the open file (mode 0600), and looks whether it is gone:
- * where the mount gives every file one mode (NTFS, exFAT, FAT, CIFS without Unix extensions), chmod reports success and
- * changes nothing, and the key would stay open without a word. Only a read-only file system (EROFS), as with a mounted
- * secret, is accepted: who may read the file is then the operator's choice. Any other failure (EPERM, EACCES) stops
- * the start instead of leaving the key open. `owner` is whom the file belongs to.
+ * where the mount gives every file one mode (ntfs-3g without `permissions`, exFAT, FAT, CIFS without Unix extensions),
+ * chmod reports success and changes nothing, and the key would stay open without a word. Only a read-only file system
+ * (EROFS), as with a mounted secret, is accepted: who may read the file is then the operator's choice. Any other
+ * failure (EPERM, EACCES) stops the start instead of leaving the key open. `owner` is whom the file belongs to.
  */
 const keepOthersOut = async (file: string, handle: FileHandle, owner: number): Promise<void> => {
   try {
@@ -267,9 +270,10 @@ const contentOf = async (file: string, handle: FileHandle): Promise<string> => {
 
 /**
  * One look at the file: its keys, "empty" while it holds none yet, or undefined if there is no file. The file is opened
- * once, and its kind, its permissions, its content and the chmod all go through that one handle: the path may name
- * another file from one call to the next, an open file stays the file it is. Its owner, its permissions and its content
- * do not stay what they were, so owner and permissions are read twice, before and after the content.
+ * by its path once, and its kind, its permissions, its content and the chmod all go through that one handle: the path
+ * may name another file from one call to the next, an open file stays the file it is. The question about its owner
+ * (ownership) opens that open file once more, through /proc/self/fd, not through the path. Its owner, its permissions
+ * and its content do not stay what they were, so owner and permissions are read twice, before and after the content.
  */
 const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
   const handle = await opened(file);
@@ -312,9 +316,11 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
 /**
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
  * 0700; an existing file is read, and refused if it is not a regular file, if it belongs to another user than the app's
- * or root, if its group or others may write to it, if it is larger than 64 KiB, if a line of it is not a key or if it
- * holds no key. Any other right of its group or others is taken away (mode 0600), except on a read-only file system,
- * where the file is left as it is; where it cannot be taken away, the file is refused.
+ * or root, if it shows a uid that may be that of users a user namespace does not map and the system does not say it is
+ * the app's own (README, "Key file"), if its group or others may write to it, if it is larger than 64 KiB, if a line of
+ * it is not a key or repeats one, or if it holds no key. Any other right of its group or others is taken away (mode
+ * 0600), except on a read-only file system, where the file is left as it is; where it cannot be taken away, the file is
+ * refused. Without a file left to open or memory to spare for the checks, the start fails.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);
