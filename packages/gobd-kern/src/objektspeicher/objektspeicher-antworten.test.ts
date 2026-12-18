@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { sha256Of } from "../dateispeicher.ts";
+import { type Objekteintrag, objektspeicher } from "./index.ts";
+
+// Antworten, die Garage nicht gibt (bedingtes Schreiben, Versionierung) oder die sich schlecht herbeiführen lassen,
+// vorgegeben über ein eigenes fetch
+
+interface Gesehen {
+  methode: string;
+  adresse: URL;
+  kopf: Headers;
+}
+
+function dienst(antworten: (anfrage: Gesehen) => Response) {
+  const gesehen: Gesehen[] = [];
+  const fetch = (async (adresse: string, init?: RequestInit) => {
+    const anfrage = { methode: init?.method ?? "GET", adresse: new URL(adresse), kopf: new Headers(init?.headers) };
+    gesehen.push(anfrage);
+    return antworten(anfrage);
+  }) as typeof globalThis.fetch;
+  const speicher = objektspeicher({
+    endpunkt: "https://s3.example.org",
+    region: "eu-central-1",
+    bucket: "belege",
+    zugang: { schluesselId: "AKID", geheimnis: "geheim" },
+    fetch,
+  });
+  return { speicher, gesehen };
+}
+
+const xml = (text: string, status = 200) =>
+  new Response(`<?xml version="1.0" encoding="UTF-8"?>${text}`, { status, headers: { "content-type": "application/xml" } });
+const inhalt = new TextEncoder().encode("Rechnung 2026-001");
+const hash = sha256Of(inhalt);
+
+describe("objektspeicher, Antworten des Dienstes", () => {
+  it("schreibt nur, wenn es den Namen noch nicht gibt: erst HEAD, dann PUT mit If-None-Match: *", async () => {
+    const { speicher, gesehen } = dienst(({ methode }) => (methode === "HEAD" ? new Response(null, { status: 404 }) : new Response(null)));
+    expect(await speicher.speichern(inhalt)).toBe(hash);
+    expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD", "PUT"]);
+    const put = gesehen[1] as Gesehen;
+    expect(put.adresse.href).toBe(`https://s3.example.org/belege/${hash.slice(0, 2)}/${hash}`);
+    expect(put.kopf.get("if-none-match")).toBe("*");
+    expect(put.kopf.get("x-amz-content-sha256")).toBe(hash);
+    expect(put.kopf.get("authorization")).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=AKID\/\d{8}\/eu-central-1\/s3\/aws4_request, SignedHeaders=content-type;host;if-none-match;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/,
+    );
+  });
+
+  it("schreibt nicht, wenn das Objekt schon da ist", async () => {
+    const { speicher, gesehen } = dienst(() => new Response(null));
+    expect(await speicher.speichern(inhalt)).toBe(hash);
+    expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD"]);
+  });
+
+  it("nimmt 412 (zwischen HEAD und PUT geschrieben) als gespeichert und versucht es nach 409 erneut", async () => {
+    let puts = 0;
+    const { speicher } = dienst(({ methode }) => {
+      if (methode === "HEAD") return new Response(null, { status: 404 });
+      puts++;
+      return puts === 1 ? xml("<Error><Code>ConditionalRequestConflict</Code></Error>", 409) : xml("<Error><Code>PreconditionFailed</Code></Error>", 412);
+    });
+    expect(await speicher.speichern(inhalt)).toBe(hash);
+    expect(puts).toBe(2);
+  });
+
+  it("gibt nach drei Konflikten (409) auf und nennt den Code", async () => {
+    const { speicher } = dienst(({ methode }) =>
+      methode === "HEAD" ? new Response(null, { status: 404 }) : xml("<Error><Code>ConditionalRequestConflict</Code><Message>busy</Message></Error>", 409),
+    );
+    await expect(speicher.speichern(inhalt)).rejects.toThrow(`Datei ${hash} speichern: der Dienst antwortet 409 (ConditionalRequestConflict: busy)`);
+  });
+
+  it.each([
+    ["Enabled", "an"],
+    ["Suspended", "ausgesetzt"],
+  ])("liest die Versionierung %s als „%s“", async (status, erwartet) => {
+    const { speicher, gesehen } = dienst(() =>
+      xml(`<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>${status}</Status></VersioningConfiguration>`),
+    );
+    expect(await speicher.versionierung()).toBe(erwartet);
+    expect(gesehen[0]?.adresse.href).toBe("https://s3.example.org/belege?versioning=");
+  });
+
+  it("nennt beim fehlenden Recht, die Versionierung zu lesen, den Grund", async () => {
+    const { speicher } = dienst(() => xml("<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>", 403));
+    await expect(speicher.versionierung()).rejects.toThrow(
+      "Versionierung des Buckets belege abfragen: dem Zugang fehlt das Recht dazu (AccessDenied: Access Denied)",
+    );
+  });
+
+  it("liest alle Seiten der Liste und entschlüsselt Entitäten im XML", async () => {
+    const zweiter = sha256Of(new TextEncoder().encode("zwei"));
+    const { speicher, gesehen } = dienst(({ adresse }) =>
+      adresse.searchParams.get("continuation-token") === "weiter&mehr"
+        ? xml(
+            `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>${zweiter.slice(0, 2)}/${zweiter}</Key><LastModified>2026-12-18T10:00:00.000Z</LastModified><ETag>&quot;b&quot;</ETag><Size>4</Size></Contents></ListBucketResult>`,
+          )
+        : xml(
+            `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>weiter&amp;mehr</NextContinuationToken><Contents><Key>${hash.slice(0, 2)}/${hash}</Key><LastModified>2026-12-18T09:00:00.000Z</LastModified><ETag>&quot;a&quot;</ETag><Size>17</Size></Contents><Contents><Key>x&amp;y</Key><Size>1</Size></Contents></ListBucketResult>`,
+          ),
+    );
+    const liste: Objekteintrag[] = [];
+    for await (const eintrag of speicher.auflisten()) liste.push(eintrag);
+    expect(liste).toEqual([
+      { name: `${hash.slice(0, 2)}/${hash}`, sha256: hash, groesse: 17, geaendert: new Date("2026-12-18T09:00:00.000Z"), etag: '"a"' },
+      { name: `${zweiter.slice(0, 2)}/${zweiter}`, sha256: zweiter, groesse: 4, geaendert: new Date("2026-12-18T10:00:00.000Z"), etag: '"b"' },
+    ]);
+    expect(gesehen.map((anfrage) => anfrage.adresse.search)).toEqual(["?list-type=2", "?continuation-token=weiter%26mehr&list-type=2"]);
+  });
+
+  it("wirft bei einem fehlenden Bucket beim Laden, statt die Datei als fehlend zu melden", async () => {
+    const { speicher } = dienst(() => xml("<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>", 404));
+    await expect(speicher.laden(hash)).rejects.toThrow("den Bucket belege gibt es unter https://s3.example.org nicht");
+    await expect(speicher.pruefen(hash)).rejects.toThrow("NoSuchBucket");
+    expect((await speicher.pruefenAlle([hash])).befunde).toEqual([{ sha256: hash, befund: "nicht lesbar", ursache: "NoSuchBucket" }]);
+  });
+
+  it("folgt keiner Umleitung", async () => {
+    const { speicher } = dienst(() => new Response(null, { status: 301, headers: { location: "https://anderswo.example.org/" } }));
+    await expect(speicher.laden(hash)).rejects.toThrow("der Dienst antwortet 301");
+  });
+});

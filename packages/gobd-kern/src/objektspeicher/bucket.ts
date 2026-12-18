@@ -1,0 +1,72 @@
+import { s3Fehler } from "./anfrage.ts";
+import { type Kontext, VERSCHLUESSELT, verwerfen } from "./kontext.ts";
+import type { Objekteintrag } from "./typen.ts";
+import { xmlAbschnitte, xmlWert } from "./xml.ts";
+
+/** Prüfobjekt von `zugangPruefen`; außerhalb beider Schemata, `auflisten` übergeht es */
+const PRUEFOBJEKT = "gobd-kern-zugang";
+
+/** Die Seiten von ListObjectsV2 als XML */
+async function* seiten(k: Kontext, query: [string, string][]): AsyncGenerator<string> {
+  let weiter: string | undefined;
+  do {
+    const fortsetzung: [string, string][] = weiter ? [["continuation-token", weiter]] : [];
+    const antwort = await k.aufruf({ methode: "GET", query: [["list-type", "2"], ...query, ...fortsetzung] });
+    if (!antwort.ok) throw await s3Fehler(antwort, `Bucket ${k.ziel.bucket} auflisten`, k.ziel);
+    const text = await antwort.text();
+    yield text;
+    weiter = xmlWert(text, "IsTruncated") === "true" ? xmlWert(text, "NextContinuationToken") : undefined;
+  } while (weiter);
+}
+
+export async function* auflisten(k: Kontext): AsyncGenerator<Objekteintrag> {
+  for await (const seite of seiten(k, k.verschluesselung ? [["prefix", VERSCHLUESSELT]] : [])) {
+    for (const abschnitt of xmlAbschnitte(seite, "Contents")) {
+      const objekt = xmlWert(abschnitt, "Key");
+      if (objekt === undefined || !k.eigen(objekt)) continue;
+      const geaendert = new Date(xmlWert(abschnitt, "LastModified") ?? Number.NaN);
+      yield k.eintrag(objekt, Number(xmlWert(abschnitt, "Size")), geaendert, xmlWert(abschnitt, "ETag") ?? "");
+    }
+  }
+}
+
+export async function nachsehen(k: Kontext, objekt: string): Promise<Objekteintrag | undefined> {
+  const antwort = await k.aufruf({ methode: "HEAD", name: k.eigenerName(objekt) });
+  await verwerfen(antwort);
+  if (antwort.status === 404) return undefined;
+  if (!antwort.ok) throw await s3Fehler(antwort, `${k.bezeichnung} ${objekt} nachsehen`, k.ziel);
+  const { headers } = antwort;
+  const geaendert = new Date(headers.get("last-modified") ?? Number.NaN);
+  return k.eintrag(objekt, Number(headers.get("content-length")), geaendert, headers.get("etag") ?? "");
+}
+
+export async function zugangPruefen(k: Kontext): Promise<void> {
+  const was = `Zugang zum Bucket ${k.ziel.bucket} prüfen`;
+  const inhalt = new TextEncoder().encode("Prüfobjekt von gobd-kern: Schreiben und Lesen im Bucket gehen.\n");
+  const kopf = { "if-none-match": "*", "content-type": "text/plain; charset=utf-8" };
+  const geschrieben = await k.aufruf({ methode: "PUT", name: PRUEFOBJEKT, inhalt, kopf });
+  if (!geschrieben.ok && geschrieben.status !== 412) throw await s3Fehler(geschrieben, was, k.ziel);
+  await verwerfen(geschrieben);
+  const gelesen = await k.aufruf({ methode: "GET", name: PRUEFOBJEKT });
+  if (!gelesen.ok) throw await s3Fehler(gelesen, was, k.ziel);
+  await verwerfen(gelesen);
+}
+
+export async function versionierung(k: Kontext): Promise<"an" | "ausgesetzt" | "aus"> {
+  const antwort = await k.aufruf({ methode: "GET", query: [["versioning", ""]] });
+  if (!antwort.ok) throw await s3Fehler(antwort, `Versionierung des Buckets ${k.ziel.bucket} abfragen`, k.ziel);
+  const status = xmlWert(await antwort.text(), "Status");
+  return status === "Enabled" ? "an" : status === "Suspended" ? "ausgesetzt" : "aus";
+}
+
+export async function inhalt(k: Kontext): Promise<{ unverschluesselt: boolean; verschluesselt: boolean }> {
+  const ergebnis = { unverschluesselt: false, verschluesselt: false };
+  for await (const seite of seiten(k, [["delimiter", "/"]])) {
+    for (const abschnitt of xmlAbschnitte(seite, "CommonPrefixes")) {
+      const praefix = xmlWert(abschnitt, "Prefix") ?? "";
+      if (praefix === VERSCHLUESSELT) ergebnis.verschluesselt = true;
+      if (/^[0-9a-f]{2}\/$/.test(praefix)) ergebnis.unverschluesselt = true;
+    }
+  }
+  return ergebnis;
+}

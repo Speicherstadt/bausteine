@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, type Dirent } from "node:fs";
 import { lstat, mkdir, open, opendir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { pruefenAlleMit } from "./pruefen-alle.ts";
 
 const HASH = /^[0-9a-f]{64}$/;
 const ORDNER = /^[0-9a-f]{2}$/;
@@ -53,12 +54,17 @@ export type Speichereintrag =
   | { art: "datei"; sha256: string; groesse: number; geaendert: Date }
   | { art: "rest"; name: string; groesse: number; geaendert: Date };
 
-export interface Dateispeicher {
-  /** Pfad der Datei zu einem Hash: <verzeichnis>/ab/abcdef… */
-  pfad(sha256: string): string;
+/**
+ * Was jeder Speicher unter dem SHA-256 kann, ob im Dateisystem (`dateispeicher`) oder in S3 (`objektspeicher` aus
+ * `@speicherstadt/gobd-kern/objektspeicher`).
+ */
+export interface Speicher {
   /** Speichert die Datei und gibt ihren SHA-256 zurück */
   speichern(bytes: Uint8Array): Promise<string>;
-  /** Liest die Datei und prüft ihren Hash; eine veränderte Datei wirft einen Fehler */
+  /**
+   * Liest die Datei und prüft ihren Hash; eine veränderte Datei wirft einen Fehler. Eine fehlende wirft einen Fehler mit
+   * `code` „ENOENT“, auch in S3.
+   */
   laden(sha256: string): Promise<Buffer>;
   /**
    * Prüft die Datei gegen ihren Hash, ohne sie ganz in den Speicher zu laden. Andere Lesefehler als eine fehlende Datei,
@@ -71,6 +77,11 @@ export interface Dateispeicher {
    */
   pruefenAlle(hashes: Iterable<string>, optionen?: PruefenAlleOptionen): Promise<PruefenAlleErgebnis>;
   entfernen(sha256: string): Promise<void>;
+}
+
+export interface Dateispeicher extends Speicher {
+  /** Pfad der Datei zu einem Hash: <verzeichnis>/ab/abcdef… */
+  pfad(sha256: string): string;
 }
 
 /**
@@ -155,29 +166,7 @@ export function dateispeicher({ verzeichnis, bezeichnung = "Datei" }: Dateispeic
     return hash.digest("hex") === sha256 ? "ok" : "beschädigt";
   }
 
-  async function befundZu(sha256: string, nochGenutzt?: PruefenAlleOptionen["nochGenutzt"]) {
-    let ergebnis: Awaited<ReturnType<typeof pruefen>>;
-    try {
-      ergebnis = await pruefen(sha256);
-    } catch (error) {
-      return { befund: "nicht lesbar" as const, ursache: (error as NodeJS.ErrnoException).code ?? String(error) };
-    }
-    if (ergebnis === "ok") return null;
-    if (ergebnis === "fehlt" && nochGenutzt && !(await nochGenutzt(sha256))) return null;
-    return { befund: ergebnis };
-  }
-
-  async function pruefenAlle(hashes: Iterable<string>, { nochGenutzt, maxBefunde = Number.POSITIVE_INFINITY }: PruefenAlleOptionen = {}) {
-    const ergebnis: PruefenAlleErgebnis = { dateien: 0, befundAnzahl: 0, befunde: [] };
-    for (const sha256 of hashes) {
-      ergebnis.dateien++;
-      const befund = await befundZu(sha256, nochGenutzt);
-      if (!befund) continue;
-      ergebnis.befundAnzahl++;
-      if (ergebnis.befunde.length < maxBefunde) ergebnis.befunde.push({ sha256, ...befund });
-    }
-    return ergebnis;
-  }
+  const pruefenAlle = pruefenAlleMit(pruefen);
 
   async function entfernen(sha256: string): Promise<void> {
     await rm(pfad(sha256), { force: true });

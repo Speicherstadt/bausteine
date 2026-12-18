@@ -22,6 +22,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./dateispeicher": "./src/dateispeicher.ts",
+    "./objektspeicher": "./src/objektspeicher/index.ts",
     "./dateityp": "./src/dateityp.ts",
     "./pruefwert": "./src/pruefwert.ts",
     "./beschreibung": "./src/beschreibung.ts",
