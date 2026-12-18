@@ -11,8 +11,9 @@ interface Attachment {
 
 /**
  * Finds the embedded invoice XML in a PDF (ZUGFeRD 1/2, Factur-X, XRechnung attachment).
- * Returns null if the PDF has no XML attachment or cannot be read; throws EInvoiceParseError if an attached XML is in
- * an encoding decodeXmlBytes refuses.
+ * Returns null if the PDF has no XML attachment or cannot be read; skips an attachment that no XML parser reads as a
+ * document (mayBeXml); throws EInvoiceParseError if the first one that may be XML is in an encoding decodeXmlBytes
+ * refuses, so that einvoice never reads a later attachment than another parser would.
  */
 export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: string; xml: string } | null> {
   let doc: PDFDocument;
@@ -35,9 +36,7 @@ export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: s
     if (tried.size >= MAX_EMBEDDED_ATTEMPTS) break;
     tried.add(stream);
     const bytes = await embeddedBytes(stream, doc.context);
-    if (!bytes) continue;
-    const xml = decodeXmlBytes(bytes);
-    if (xml.trimStart().startsWith("<")) return { filename: attachment.filename, xml };
+    if (bytes && mayBeXml(bytes)) return { filename: attachment.filename, xml: decodeXmlBytes(bytes) };
   }
   return null;
 }
@@ -227,6 +226,50 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
 
 const startsWith = (bytes: Uint8Array, prefix: number[]) => prefix.every((byte, i) => bytes[i] === byte);
 
+/** Byte order marks of UCS-4 in the four byte orders (XML 1.0, Appendix F.1) */
+const UCS4_MARKS = [
+  [0x00, 0x00, 0xfe, 0xff],
+  [0xff, 0xfe, 0x00, 0x00],
+  [0x00, 0x00, 0xff, 0xfe],
+  [0xfe, 0xff, 0x00, 0x00],
+];
+
+interface Unit {
+  size: number;
+  at: number;
+}
+
+/** How an ASCII character is laid out: in units of `size` bytes, at byte `at`, the other bytes zero */
+const UTF8: Unit = { size: 1, at: 0 };
+const UTF16: Record<string, Unit> = { "utf-16be": { size: 2, at: 1 }, "utf-16le": { size: 2, at: 0 } };
+/** UTF-8, both orders of UTF-16 and UCS-4 in the orders 1234, 4321, 2143 and 3412 */
+const DETECTED: Unit[] = [UTF8, ...Object.values(UTF16), ...[3, 0, 2, 1].map((at) => ({ size: 4, at }))];
+
+const XML_SPACE = new Set([0x20, 0x09, 0x0d, 0x0a]);
+
+/**
+ * Whether an XML parser could read the bytes as a document: behind a byte order mark in its encoding, otherwise in
+ * UTF-8 or any encoding parsers detect from the first bytes (XML 1.0, Appendix F.1; expat takes a NUL as first or
+ * second byte for UTF-16), they start with white space and "<" (§2.8), or they start like UCS-4 or EBCDIC. Anything else,
+ * such as an attached spreadsheet, is no XML for any of them.
+ */
+function mayBeXml(bytes: Uint8Array): boolean {
+  if (startsWith(bytes, EBCDIC_START) || UCS4_MARKS.some((mark) => startsWith(bytes, mark))) return true;
+  const bom = BYTE_ORDER_MARKS.find(({ mark }) => startsWith(bytes, mark));
+  const units = bom ? [UTF16[bom.encoding] ?? UTF8] : DETECTED;
+  return units.some((unit) => startsWithTag(bytes.subarray(bom?.mark.length ?? 0), unit));
+}
+
+function startsWithTag(bytes: Uint8Array, { size, at }: Unit): boolean {
+  for (let unit = 0; unit + size <= bytes.length; unit += size) {
+    for (let i = 0; i < size; i++) if (i !== at && bytes[unit + i] !== 0) return false;
+    const char = bytes[unit + at] ?? 0;
+    if (char === 0x3c) return true;
+    if (!XML_SPACE.has(char)) return false;
+  }
+  return false;
+}
+
 /**
  * Refuses the starts by which XML parsers detect an encoding without reading a declaration (XML 1.0, Appendix F.1):
  * UCS-4 with or without byte order mark, UTF-16 without one, EBCDIC. A NUL among the first bytes is no XML character in
@@ -281,11 +324,12 @@ function decode(decoder: TextDecoder, bytes: Uint8Array): string {
 }
 
 /**
- * Whether a declared encoding is the one the byte order mark fixes. "UTF-16" and its aliases leave the byte order to the
- * mark (XML 1.0, Appendix F.1), TextDecoder reads them as utf-16le; "UTF-16LE" and "UTF-16BE" name one order.
+ * Whether a declared encoding is the one the byte order mark fixes. Behind a UTF-16 mark only "UTF-16", which leaves the
+ * byte order to the mark (XML 1.0, Appendix F.1), and the name of that order count: TextDecoder reads aliases such as
+ * "UCS-2" or "unicode" as UTF-16LE, libxml2 reads some of them in the other order.
  */
 function fitsByteOrderMark(label: string, bom: string): boolean {
-  const encoding = decoderFor(label).encoding;
-  if (encoding === bom) return true;
-  return bom === "utf-16be" && encoding === "utf-16le" && label.toLowerCase() !== "utf-16le";
+  const name = label.toLowerCase();
+  if (bom.startsWith("utf-16")) return name === "utf-16" || name === bom;
+  return decoderFor(label).encoding === bom;
 }
