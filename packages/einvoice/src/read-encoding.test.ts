@@ -83,6 +83,7 @@ describe("Angriff: an attachment in an encoding that XML parsers detect without 
     ["UCS-4 in the order 2143", ucs4Unusual(inUcs4, 2)],
     ["UCS-4 in the order 3412", ucs4Unusual(inUcs4, 1)],
     ["UTF-16BE without byte order mark behind a line break", utf16(`\n${inUtf16}`, false)],
+    ["UTF-16LE without byte order mark behind a line break", utf16(`\n${inUtf16}`, true)],
     ["EBCDIC (“<?xml” in IBM037)", [0x4c, 0x6f, 0xa7, 0x94, 0x93]],
   ])("rejects a PDF whose factur-x.xml is in %s", async (_how, facturX) => {
     const pdf = await pdfWith({ "factur-x.xml": new Uint8Array(facturX), "zugferd-invoice.xml": bytes(invoice) });
@@ -162,9 +163,54 @@ describe("PDF attachments that no XML parser reads as a document", () => {
     expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "rechnung.xml", xml: ` \r\n\t${invoice}` });
   });
 
+  const undeclared = invoice.split("\n").slice(1).join("\n");
+  const inUtf16 = invoice.replace('encoding="UTF-8"', 'encoding="UTF-16"');
+  it.each([
+    ["behind a UTF-8 byte order mark", bytes([0xef, 0xbb, 0xbf], invoice), invoice],
+    ["in UTF-16LE behind its byte order mark and a line break", new Uint8Array([0xff, 0xfe, ...utf16(`\n${undeclared}`, true)]), `\n${undeclared}`],
+    ["in UTF-16BE behind its byte order mark", new Uint8Array([0xfe, 0xff, ...utf16(inUtf16, false)]), inUtf16],
+  ])("reads factur-x.xml %s, not the attachment behind it", async (_how, content, xml) => {
+    const pdf = await pdfWith({ "factur-x.xml": content, "zugferd-invoice.xml": bytes(fixture("cii-prefixes.xml")) });
+    expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "factur-x.xml", xml });
+  });
+
+  it.each([
+    ["no byte at all", new Uint8Array()],
+    ["only white space", bytes(" \r\n\t")],
+    ["a tag only in its second byte", bytes("x<y>")],
+  ])("skips an attachment with %s", async (_what, content) => {
+    const pdf = await pdfWith({ "anlage.xml": content, "rechnung.xml": bytes(invoice) });
+    expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "rechnung.xml", xml: invoice });
+  });
+
+  // libxml2 and expat reject a second byte order mark; einvoice read it from a file but skipped it in a PDF
+  it.each([
+    ["UTF-8", bytes([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf], invoice)],
+    ["UTF-16LE", new Uint8Array([0xff, 0xfe, 0xff, 0xfe, ...utf16(invoice, true)])],
+  ])("rejects factur-x.xml behind a doubled %s byte order mark, as a file and in a PDF", async (_encoding, xml) => {
+    await expect(readEInvoice({ bytes: xml, mimeType: "application/xml", filename: "factur-x.xml" })).rejects.toThrow(EInvoiceParseError);
+    const pdf = await pdfWith({ "factur-x.xml": xml, "zugferd-invoice.xml": bytes(fixture("cii-prefixes.xml")) });
+    await expect(readEInvoice({ bytes: pdf, mimeType: "application/pdf", filename: "invoice.pdf" })).rejects.toThrow(EInvoiceParseError);
+  });
+
   it("skips an attachment named .xml that starts with NUL bytes but no tag in any encoding", async () => {
     const pdf = await pdfWith({ "icon.xml": new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16]), "rechnung.xml": bytes(invoice) });
     expect(await extractEmbeddedXml(pdf)).toEqual({ filename: "rechnung.xml", xml: invoice });
+  });
+});
+
+describe("files that are neither XML nor PDF", () => {
+  it.each([
+    ["a CSV in windows-1252", bytes("Datum;Betrag;Zweck\n01.12.2026;12,00;Geb", [0xfc], "hr\n"), "text/csv", "umsaetze.csv"],
+    [
+      "a JPEG sent as octet-stream",
+      new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]),
+      "application/octet-stream",
+      "scan.jpg",
+    ],
+    ["a HEIC photo without MIME type", bytes([0, 0, 0, 0x18], "ftypheic", [0, 0, 0, 0]), "", "IMG_0001.HEIC"],
+  ])("returns null for %s", async (_what, file, mimeType, filename) => {
+    expect(await readEInvoice({ bytes: file, mimeType, filename })).toBeNull();
   });
 });
 
@@ -209,6 +255,11 @@ describe("decodeXmlBytes", () => {
       `<?xml version="1.0"?><a b=' encoding="UTF-7"'>ü</a>`,
     ],
     ["ISO-8859-15 declared", bytes("<?xml version='1.0' encoding='ISO-8859-15'?><a>", [0xa4], "</a>"), "<?xml version='1.0' encoding='ISO-8859-15'?><a>€</a>"],
+    ...["utf8", "unicode-1-1-utf-8"].map((label): [string, Uint8Array, string] => [
+      `UTF-8 behind its byte order mark, declared as ${label}`,
+      bytes([0xef, 0xbb, 0xbf], `<?xml version="1.0" encoding="${label}"?><a>ü</a>`),
+      `<?xml version="1.0" encoding="${label}"?><a>ü</a>`,
+    ]),
   ])("decodes %s", (_what, input, expected) => {
     expect(decodeXmlBytes(input)).toBe(expected);
   });
