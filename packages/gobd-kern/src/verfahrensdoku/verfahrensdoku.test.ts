@@ -160,6 +160,25 @@ describe("Textbausteine zum Kern", () => {
     expect(KERN_TEXTE.dateienVerschluesselt).toMatch(/im Ursprungsformat aufbewahrt \(Rz\. 131, 133\)/);
   });
 
+  // Der Absatz zu verschlüsselten Dateien (Rz. 134 und 135) gehört nur in die Doku einer App, die verschlüsselt
+  it.each([
+    ["Dateisystem", { dateien: true }],
+    ["Dateisystem, ausdrücklich unverschlüsselt", { dateien: true, verschluesselt: false }],
+    ["Bucket", { dateien: true, objektspeicher: true }],
+  ])("%s: kein Wort von Verschlüsselung, Schlüssel oder Umwandlung des Formats", (_, stand) => {
+    const absaetze = kernAbschnitt("U", { versiegelt: ["Belege"], ...stand }).absaetze;
+    expect(absaetze).not.toContain(KERN_TEXTE.dateienVerschluesselt);
+    expect(absaetze.join("\n")).not.toMatch(/Umwandlung|Rz\. 135|Ohne den Schlüssel/);
+  });
+
+  it.each([
+    ["Dateisystem", { dateien: true, verschluesselt: true }],
+    ["Bucket", { dateien: true, objektspeicher: true, verschluesselt: true }],
+  ])("%s verschlüsselt: der Absatz steht genau einmal da", (_, stand) => {
+    const absaetze = kernAbschnitt("U", { versiegelt: ["Belege"], ...stand }).absaetze;
+    expect(absaetze.filter((absatz) => absatz === KERN_TEXTE.dateienVerschluesselt)).toHaveLength(1);
+  });
+
   it("beschreibt verschlüsselte Dateien im Dateisystem unter Namen, die den Hash nicht verraten", () => {
     const geheim = kernAbschnitt("U", { versiegelt: [], dateien: true, verschluesselt: true }).absaetze;
     expect(geheim).toContain(KERN_TEXTE.dateienImDateisystem);
