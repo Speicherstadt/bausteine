@@ -35,6 +35,9 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      # Für die S3-Tests von gobd-kern (objektspeicher); ohne TEST_S3_URL würden sie übersprungen
+      - name: Garage (S3) starten
+        run: bash scripts/garage-test.sh >> "$GITHUB_ENV"
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test

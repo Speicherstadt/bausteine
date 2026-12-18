@@ -1,6 +1,6 @@
 ---
 name: checks
-description: "Prüfungen der Bausteine ausführen (Biome, Typen, Vitest, SQL-Tests von gobd-kern gegen PostgreSQL). Vor jedem Push, im Review und wenn Bun oder die Testdatenbank fehlt."
+description: "Prüfungen der Bausteine ausführen (Biome, Typen, Vitest, SQL- und S3-Tests von gobd-kern gegen PostgreSQL und Garage). Vor jedem Push, im Review und wenn Bun, die Testdatenbank oder TEST_S3_URL fehlt."
 ---
 
 # Prüfungen
@@ -34,6 +34,16 @@ podman stop bausteine-pg
 ```
 
 Einen anderen Port als eine laufende Datenbank nehmen; laufende Container und Prozesse nicht stoppen.
+
+**S3-Tests von `gobd-kern` (`objektspeicher`):** Ohne `TEST_S3_URL` werden sie übersprungen, wie die SQL-Tests.
+`scripts/garage-test.sh` startet Garage, nur mit Docker (nicht Podman), legt Zugang und Buckets an und gibt die Variable aus; mit eigenem
+Namen und Port, damit es keinen laufenden Container trifft:
+
+```sh
+export $(GARAGE_NAME=bausteine-garage-$$ GARAGE_PORT=39000 bash scripts/garage-test.sh)
+bun --bun vitest run packages/gobd-kern/src/objektspeicher
+docker rm -f bausteine-garage-$$
+```
 
 **Ändert sich ein Paket für eine App,** die App mit `bun add file:../bausteine/packages/<paket>` dagegen prüfen,
 den `file:`-Pfad aber nie committen.

@@ -52,7 +52,7 @@ TypeScript für Bun und Bundler wie Vite.
 | 🔐 [`auth-baseline`](packages/auth-baseline) | Mindestwerte für Better Auth: Rate-Limits, Passwortlänge, gesperrte Kontopfade, keine Tokens der Anbieter, OIDC-Konto aus Issuer und `sub` |
 | ✉️ [`mail`](packages/mail) | SMTP und IMAP mit TLS-Pflicht, SMTP-Zugang aus einer URL, gezieltes Löschen per IMAP, RFC 2047 und Base64 |
 | 🧾 [`einvoice`](packages/einvoice) | E-Rechnung nach EN 16931: XRechnung und Factur-X als CII, UBL, ZUGFeRD im PDF einbetten, eingehende E-Rechnungen lesen |
-| 🗄️ [`gobd-kern`](packages/gobd-kern) | Unveränderbare Aufbewahrung nach GoBD: Dateispeicher unter SHA-256, Hash-Kette, Siegel und Sperren in Postgres, Beschreibungsstandard, Verfahrensdoku |
+| 🗄️ [`gobd-kern`](packages/gobd-kern) | Unveränderbare Aufbewahrung nach GoBD: Datei- und Objektspeicher (S3) unter SHA-256, Hash-Kette, Siegel und Sperren in Postgres, Beschreibungsstandard, Verfahrensdoku |
 | 🤖 [`mcp`](packages/mcp) | MCP-Endpunkt für KI-Assistenten auf dem offiziellen SDK: Protokoll 2026-07-28 und älter ohne Sitzung, Origin exakt geprüft, keine internen Fehlermeldungen an das Modell |
 | 📄 [`pdf`](packages/pdf) | Fremde PDFs anzeigen, ohne sie im Prozess der App zu lesen: Seitenbilder und Wörter mit Position aus einem Arbeitsprozess mit Zeit- und Speichergrenze (MuPDF als WebAssembly), Suche, im Browser ein Viewer mit Leiste (Seite, Zoom, Drehen, Suche, Download, Drucken) und seine Teile einzeln: Textebene zum Markieren und Kopieren, Markierungen, Zoomgesten, Rechnung der Ansicht |
 | 🔑 [`secrets`](packages/secrets) | Geheimnisse in Datenbankspalten und Dateien verschlüsseln (AES-256-GCM): an einen Zweck gebunden, Schlüsselwechsel über die Schlüssel-ID, eigener Schlüssel je Datei, Prüfwert beim Start, Schlüsseldatei mit Modus `0600` |
@@ -153,7 +153,8 @@ Reihenfolge und Entscheidungen stehen in [PLAN.md](PLAN.md).
 [![Biome](https://img.shields.io/badge/Biome-60a5fa?logo=biome&logoColor=white)](https://biomejs.dev)
 
 Voraussetzungen: Bun in der Version aus `packageManager` in `package.json`, für die SQL-Tests von `gobd-kern`
-PostgreSQL (`TEST_DATABASE_URL`, sonst werden sie übersprungen).
+PostgreSQL (`TEST_DATABASE_URL`), für die S3-Tests Docker (`scripts/garage-test.sh` gibt `TEST_S3_URL` aus); ohne die
+Variablen werden diese Tests übersprungen.
 
 ```bash
 bun install

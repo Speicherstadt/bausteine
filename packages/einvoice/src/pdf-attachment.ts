@@ -1,4 +1,5 @@
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, type PDFContext, type PDFObject } from "pdf-lib";
+import { EInvoiceParseError } from "./read-tree.ts";
 
 // Well-known invoice XML filenames in hybrid PDFs, preferred in this order
 const KNOWN_NAMES = ["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"];
@@ -10,7 +11,9 @@ interface Attachment {
 
 /**
  * Finds the embedded invoice XML in a PDF (ZUGFeRD 1/2, Factur-X, XRechnung attachment).
- * Returns null if the PDF has no XML attachment or cannot be read.
+ * Returns null if the PDF has no XML attachment or cannot be read; skips an attachment that no XML parser reads as a
+ * document (mayBeXml); throws EInvoiceParseError if decodeXmlBytes refuses the first one that may be XML, so that
+ * einvoice does not read a later attachment where another XML parser reads the same bytes.
  */
 export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: string; xml: string } | null> {
   let doc: PDFDocument;
@@ -33,9 +36,7 @@ export async function extractEmbeddedXml(pdf: Uint8Array): Promise<{ filename: s
     if (tried.size >= MAX_EMBEDDED_ATTEMPTS) break;
     tried.add(stream);
     const bytes = await embeddedBytes(stream, doc.context);
-    if (!bytes) continue;
-    const xml = decodeXmlBytes(bytes);
-    if (xml.trimStart().startsWith("<")) return { filename: attachment.filename, xml };
+    if (bytes && mayBeXml(bytes)) return { filename: attachment.filename, xml: decodeXmlBytes(bytes) };
   }
   return null;
 }
@@ -186,18 +187,171 @@ async function embeddedBytes(stream: PDFRawStream, context: PDFContext): Promise
   return null;
 }
 
-/** Decodes UTF-8 (with or without BOM), UTF-16 with BOM, or declared encoding such as ISO-8859-1 */
+/** Byte order marks and the encoding each one fixes (XML 1.0, 5th edition, Appendix F.1) */
+const BYTE_ORDER_MARKS = [
+  { mark: [0xef, 0xbb, 0xbf], encoding: "utf-8" },
+  { mark: [0xfe, 0xff], encoding: "utf-16be" },
+  { mark: [0xff, 0xfe], encoding: "utf-16le" },
+];
+
+/** How far to look for the end of the XML declaration; it holds version, encoding and standalone, nothing more */
+const DECLARATION_BYTES = 1024;
+
+/** "<?xm" in EBCDIC, by which XML parsers recognise it (XML 1.0, Appendix F.1) */
+const EBCDIC_START = [0x4c, 0x6f, 0xa7, 0x94];
+
+/**
+ * Decodes XML in the encoding its byte order mark or XML declaration names: UTF-8 by default, UTF-16 only with a byte
+ * order mark, otherwise one of ENCODINGS. Throws EInvoiceParseError for any other encoding, for a declaration of UTF-16
+ * without byte order mark, for a declaration that contradicts the byte order mark (XML 1.0, §4.3.3: fatal errors, and a
+ * byte order mark a MUST for UTF-16), for bytes that are not valid in the encoding, for a declaration that does not end
+ * within the first KB, for a second byte order mark, and for bytes that start like UCS-4, UTF-16 without byte order mark
+ * or EBCDIC. Whatever einvoice reads otherwise, another XML parser could read differently: in UTF-7 it saw a DOCTYPE
+ * where einvoice saw the text of a processing instruction, and a PDF attachment in UCS-4 looked like no XML to einvoice,
+ * which read the next one.
+ */
 export function decodeXmlBytes(bytes: Uint8Array): string {
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
-  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 200));
-  const encoding = /^\s*<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)["']/i.exec(head)?.[1]?.toLowerCase();
-  if (encoding && encoding !== "utf-8" && encoding !== "utf8") {
-    try {
-      return new TextDecoder(encoding as ConstructorParameters<typeof TextDecoder>[0]).decode(bytes);
-    } catch {
-      // Unknown encoding: fall back to UTF-8
+  const bom = BYTE_ORDER_MARKS.find(({ mark }) => startsWith(bytes, mark));
+  refuseDetectedEncoding(bytes, bom);
+  const declared = declaredEncoding(new TextDecoder(bom?.encoding ?? "latin1").decode(bytes.subarray(0, DECLARATION_BYTES)));
+  if (bom) {
+    if (declared && !fitsByteOrderMark(declared, bom.encoding)) {
+      throw new EInvoiceParseError(`XML encoding ${declared} contradicts the byte order mark (${bom.encoding})`);
     }
+    const text = decode(decoderFor(bom.encoding), bytes);
+    if (text.startsWith("\uFEFF")) throw new EInvoiceParseError("XML starts with a second byte order mark");
+    return text;
   }
-  return new TextDecoder("utf-8").decode(bytes);
+  const decoder = decoderFor(declared ?? "utf-8");
+  if (decoder.encoding.startsWith("utf-16")) throw new EInvoiceParseError("XML in UTF-16 needs a byte order mark");
+  return decode(decoder, bytes);
+}
+
+const startsWith = (bytes: Uint8Array, prefix: number[]) => prefix.every((byte, i) => bytes[i] === byte);
+
+/** Byte order marks of UCS-4 in the four byte orders (XML 1.0, Appendix F.1) */
+const UCS4_MARKS = [
+  [0x00, 0x00, 0xfe, 0xff],
+  [0xff, 0xfe, 0x00, 0x00],
+  [0x00, 0x00, 0xff, 0xfe],
+  [0xfe, 0xff, 0x00, 0x00],
+];
+
+interface Unit {
+  size: number;
+  at: number;
+  /** UCS-4 only: the most and second most significant byte of a unit */
+  high?: [number, number];
+}
+
+/** How an ASCII character is laid out: in units of `size` bytes, at byte `at`, the other bytes zero */
+const UTF8: Unit = { size: 1, at: 0 };
+const UTF16: Record<string, Unit> = { "utf-16be": { size: 2, at: 1 }, "utf-16le": { size: 2, at: 0 } };
+/** UCS-4 in the orders 1234, 4321, 2143 and 3412 */
+const UCS4: Unit[] = [
+  { size: 4, at: 3, high: [0, 1] },
+  { size: 4, at: 0, high: [3, 2] },
+  { size: 4, at: 2, high: [1, 0] },
+  { size: 4, at: 1, high: [2, 3] },
+];
+const DETECTED: Unit[] = [UTF8, ...Object.values(UTF16), ...UCS4];
+
+const XML_SPACE = new Set([0x20, 0x09, 0x0d, 0x0a]);
+
+/**
+ * Whether an XML parser could read the bytes as a document: behind a byte order mark in its encoding, otherwise in
+ * UTF-8 or any encoding parsers detect from the first bytes (XML 1.0, Appendix F.1; expat takes a NUL as first or
+ * second byte for UTF-16), they start with white space and "<" (§2.8). Bytes that start like UCS-4, EBCDIC or with a
+ * second byte order mark count too, so that decodeXmlBytes refuses them. Anything else, such as an attached
+ * spreadsheet, is no XML for any of them.
+ */
+export function mayBeXml(bytes: Uint8Array): boolean {
+  if (startsWith(bytes, EBCDIC_START) || UCS4_MARKS.some((mark) => startsWith(bytes, mark))) return true;
+  const bom = BYTE_ORDER_MARKS.find(({ mark }) => startsWith(bytes, mark));
+  const rest = bytes.subarray(bom?.mark.length ?? 0);
+  if (bom && startsWith(rest, bom.mark)) return true;
+  const units = bom ? [UTF16[bom.encoding] ?? UTF8] : DETECTED;
+  return units.some((unit) => startsWithTag(rest, unit));
+}
+
+function startsWithTag(bytes: Uint8Array, { size, at, high }: Unit): boolean {
+  for (let unit = 0; unit + size <= bytes.length; unit += size) {
+    for (let i = 0; i < size; i++) if (i !== at && bytes[unit + i] !== 0) return false;
+    const char = bytes[unit + at] ?? 0;
+    if (char === 0x3c) return !high || isCharacter(bytes.subarray(unit + size, unit + 2 * size), high);
+    if (!XML_SPACE.has(char)) return false;
+  }
+  return false;
+}
+
+/**
+ * Whether the UCS-4 unit behind "<" is a character, at most U+10FFFF (§2.2). A video or HEIC photo whose first box is
+ * 60 bytes long starts with 00 00 00 3C and its type ("ftyp") behind; no parser reads that as a document.
+ */
+function isCharacter(unit: Uint8Array, [first, second]: [number, number]): boolean {
+  return (unit[first] ?? 0) === 0 && (unit[second] ?? 0) <= 0x10;
+}
+
+/**
+ * Refuses the starts by which XML parsers detect an encoding without reading a declaration (XML 1.0, Appendix F.1):
+ * UCS-4 with or without byte order mark, UTF-16 without one, EBCDIC. A NUL among the first bytes is no XML character in
+ * UTF-8 (§2.2), so it can only mean one of the first two.
+ */
+function refuseDetectedEncoding(bytes: Uint8Array, bom: (typeof BYTE_ORDER_MARKS)[number] | undefined): void {
+  const start = bytes.subarray(bom?.mark.length ?? 0).subarray(0, 4);
+  const wide = bom?.encoding.startsWith("utf-16") ? start[0] === 0 && start[1] === 0 : start.includes(0);
+  if (wide) throw new EInvoiceParseError("XML in UCS-4 or in UTF-16 without byte order mark is not supported");
+  if (!bom && startsWith(bytes, EBCDIC_START)) throw new EInvoiceParseError("Unsupported XML encoding EBCDIC");
+}
+
+/** The encoding the XML declaration at the start names (XML 1.0, productions [23], [80], [81]), if there is one */
+function declaredEncoding(head: string): string | undefined {
+  const start = /^\s*<\?xml[\s?]/.exec(head);
+  if (!start) return undefined;
+  const end = head.indexOf("?>", start[0].length - 1);
+  if (end < 0) throw new EInvoiceParseError(`XML declaration does not end within the first ${DECLARATION_BYTES} bytes`);
+  return /\sencoding\s*=\s*(["'])([A-Za-z][\w.-]*)\1/.exec(head.slice(0, end))?.[2];
+}
+
+/**
+ * Encodings einvoice reads, as TextDecoder names them: UTF-8, which XRechnung (3.0.2, section 6.1) and Peppol (rule XML-1)
+ * require, UTF-16 and Latin-1 as windows-1252 (TextDecoder reads ISO-8859-1 and US-ASCII so) or ISO-8859-15. Multibyte
+ * encodings such as ISO-2022-JP, Big5 or GB2312 are left out: TextDecoder and libxml2 split the same bytes differently
+ * there, so a comment or CDATA section ended for only one of them.
+ */
+const ENCODINGS = new Set(["utf-8", "utf-16le", "utf-16be", "windows-1252", "iso-8859-15"]);
+
+/** A strict decoder for an encoding in ENCODINGS, by any of its labels */
+function decoderFor(label: string): TextDecoder {
+  const decoder = knownDecoder(label);
+  if (!decoder || !ENCODINGS.has(decoder.encoding)) throw new EInvoiceParseError(`Unsupported XML encoding ${label}`);
+  return decoder;
+}
+
+function knownDecoder(label: string): TextDecoder | undefined {
+  try {
+    return new TextDecoder(label as ConstructorParameters<typeof TextDecoder>[0], { fatal: true });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Invalid bytes throw: TextDecoder would read U+FFFD where other XML parsers stop or read something else */
+function decode(decoder: TextDecoder, bytes: Uint8Array): string {
+  try {
+    return decoder.decode(bytes);
+  } catch {
+    throw new EInvoiceParseError(`XML is not valid ${decoder.encoding}`);
+  }
+}
+
+/**
+ * Whether a declared encoding is the one the byte order mark fixes. Behind a UTF-16 mark only "UTF-16", which leaves the
+ * byte order to the mark (XML 1.0, Appendix F.1), and the name of that order count: TextDecoder reads aliases such as
+ * "UCS-2" or "unicode" as UTF-16LE, libxml2 reads some of them in the other order.
+ */
+function fitsByteOrderMark(label: string, bom: string): boolean {
+  const name = label.toLowerCase();
+  if (bom.startsWith("utf-16")) return name === "utf-16" || name === bom;
+  return decoderFor(label).encoding === bom;
 }
