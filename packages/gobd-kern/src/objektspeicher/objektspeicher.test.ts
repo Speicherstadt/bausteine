@@ -307,6 +307,13 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
       await expect(geheim().laden(weg)).rejects.toMatchObject({ code: "ENOENT" });
     });
 
+    it("unverschlüsselt fehlt ein fehlendes Objekt weiter, auch wenn im Bucket verschlüsselte liegen", async () => {
+      await geheim().speichern(neuerInhalt());
+      const weg = sha256Of(neuerInhalt());
+      await expect(speicher().laden(weg)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await speicher().pruefen(weg)).toBe("fehlt");
+    });
+
     it("trennt die Schlüssel: Objekte eines anderen listet, sieht und entfernt dieser Speicher nicht", async () => {
       const anderer = objektspeicher({ ...s3, verschluesselung: testVerschluesselung(undefined, "t2") });
       const fremd = await anderer.speichern(neuerInhalt());

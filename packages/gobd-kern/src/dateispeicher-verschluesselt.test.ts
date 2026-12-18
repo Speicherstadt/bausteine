@@ -1,4 +1,4 @@
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -135,6 +135,44 @@ describe("dateispeicher mit Verschlüsselung", () => {
     await zweiter().speichern(text("alter Schlüssel"));
     await speicher().speichern(inhalt);
     await fehlt();
+  });
+
+  // Als root liest jeder Ordner; dann lässt sich der Fall nicht herbeiführen. In der CI läuft der Test nicht als root.
+  it.runIf(process.platform !== "win32" && process.getuid?.() !== 0)(
+    "liegt unter dem eigenen Schlüssel eine Datei, fehlt eine fehlende, ohne die Ordner anderer Schlüssel oder unverschlüsselte zu lesen",
+    async () => {
+      await speicher().speichern(inhalt);
+      await zweiter().speichern(text("alter Schlüssel"));
+      const klarerHash = await klar().speichern(text("unverschlüsselt"));
+      const gesperrt = [join(dir, "enc", "t2"), join(dir, klarerHash.slice(0, 2))];
+      for (const ordner of gesperrt) await chmod(ordner, 0o000);
+      try {
+        const weg = sha256Of(text("nie gespeichert"));
+        expect(await speicher().pruefen(weg)).toBe("fehlt");
+        await expect(speicher().laden(weg)).rejects.toMatchObject({ code: "ENOENT" });
+      } finally {
+        for (const ordner of gesperrt) await chmod(ordner, 0o750);
+      }
+    },
+  );
+
+  it("ein Rest unter der Kennung des falschen Schlüssels ist keine Datei: eine fehlende meldet sich weiter wie eine beschädigte", async () => {
+    const hash = await speicher().speichern(inhalt);
+    const falsch = dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei", verschluesselung: testVerschluesselung(undefined, "t9") });
+    // Ein speichern mit dem falschen Schlüssel brach zwischen Schreiben und Umbenennen ab (etwa Platte voll)
+    await ablegen(join(dir, ...`${falsch.name(sha256Of(text("Upload")))}.0123456789ab.tmp`.split("/")), "halb");
+    expect(await falsch.pruefen(hash)).toBe("beschädigt");
+    await expect(falsch.laden(hash)).rejects.toThrow(`Belegdatei ${hash} ist beschädigt`);
+  });
+
+  it("mit einem falschen Schlüssel bleibt ein anderer Lesefehler als ein fehlender Name ein Fehler", async () => {
+    const hash = await speicher().speichern(inhalt);
+    const falsch = dateispeicher({ verzeichnis: () => dir, verschluesselung: testVerschluesselung(undefined, "t9") });
+    // Unter dem Namen der Datei liegt beim falschen Schlüssel ein Ordner: keine Datei für inhalt, readFile wirft EISDIR
+    await mkdir(falsch.pfad(hash), { recursive: true });
+    expect((await falsch.inhalt()).verschluesselt).toEqual(["t1"]);
+    await expect(falsch.laden(hash)).rejects.toMatchObject({ code: "EISDIR" });
+    await expect(falsch.pruefen(hash)).rejects.toMatchObject({ code: "EISDIR" });
   });
 
   it("ersetzt eine beschädigte oder fremde Datei beim erneuten Speichern durch das Original", async () => {

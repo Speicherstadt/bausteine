@@ -20,7 +20,6 @@ const klartext = (a: Ablage, roh: Uint8Array, name: string) => (a.verschluesselu
 
 const beschaedigt = (a: Ablage, sha256: string) => new Error(`${a.bezeichnung} ${sha256} ist beschädigt`);
 
-/** Eine fehlende Datei, während verschlüsselte nur unter anderen Schlüsseln liegen: Der Schlüssel ist falsch */
 const falscherSchluessel = async (a: Ablage) =>
   a.verschluesselung !== undefined && nurAndereSchluessel(a.verschluesselung.id, (await inhalt(a)).verschluesselt);
 
@@ -78,10 +77,7 @@ export async function laden(a: Ablage, sha256: string): Promise<Buffer> {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-/**
- * Unverschlüsselt gestreamt; verschlüsselt liegt die Datei dafür ganz im Speicher, denn sie geht nur ganz auf. Fehlt sie
- * bei einem falschen Schlüssel, ist sie beschädigt.
- */
+/** Unverschlüsselt gestreamt; verschlüsselt liegt die Datei dafür ganz im Speicher, denn sie geht nur ganz auf */
 export async function pruefen(a: Ablage, sha256: string): Promise<"ok" | "fehlt" | "beschädigt"> {
   const name = a.name(sha256);
   try {

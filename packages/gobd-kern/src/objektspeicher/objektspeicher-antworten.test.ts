@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { sha256Of } from "../dateispeicher.ts";
+import { testVerschluesselung } from "../testing/verschluesselung.ts";
 import { PRUEFTEXT } from "./bucket.ts";
 import { type Objekteintrag, objektspeicher } from "./index.ts";
 
@@ -15,7 +16,7 @@ interface Gesehen {
   kopf: Headers;
 }
 
-function dienst(antworten: (anfrage: Gesehen) => Response) {
+function dienst(antworten: (anfrage: Gesehen) => Response, verschluesselung?: ReturnType<typeof testVerschluesselung>) {
   const gesehen: Gesehen[] = [];
   const fetch = (async (adresse: string, init?: RequestInit) => {
     const anfrage = { methode: init?.method ?? "GET", adresse: new URL(adresse), kopf: new Headers(init?.headers) };
@@ -27,6 +28,7 @@ function dienst(antworten: (anfrage: Gesehen) => Response) {
     region: "eu-central-1",
     bucket: "belege",
     zugang: { schluesselId: "AKID", geheimnis: "geheim" },
+    verschluesselung,
     fetch,
   });
   return { speicher, gesehen };
@@ -284,5 +286,43 @@ describe("objektspeicher, echte Verbindungen", () => {
     } finally {
       await stumm.schliessen();
     }
+  });
+});
+
+describe("objektspeicher, falscher Schlüssel: Anfragen", () => {
+  const verschluesselung = testVerschluesselung(Buffer.alloc(32, 7), "t1");
+  const nichtDa = () => xml("<Error><Code>NoSuchKey</Code></Error>", 404);
+  const kennungen = (...ids: string[]) =>
+    xml(`<ListBucketResult>${ids.map((id) => `<CommonPrefixes><Prefix>enc/${id}/</Prefix></CommonPrefixes>`).join("")}</ListBucketResult>`);
+  const listen = (gesehen: Gesehen[]) => gesehen.filter((anfrage) => anfrage.adresse.searchParams.has("list-type"));
+
+  it("ein vorhandenes Objekt prüft er ohne Liste", async () => {
+    let chiffrat = new Uint8Array();
+    const { speicher, gesehen } = dienst(({ adresse }) => (adresse.searchParams.has("list-type") ? kennungen("t1") : new Response(chiffrat.slice())), verschluesselung);
+    chiffrat = verschluesselung.verschluesseln(inhalt, speicher.name(hash));
+    expect(await speicher.pruefen(hash)).toBe("ok");
+    expect(gesehen).toHaveLength(1);
+  });
+
+  it("ein fehlendes kostet eine Liste der Kennungen unter enc/; liegt die eigene darunter, fehlt es", async () => {
+    const { speicher, gesehen } = dienst(({ adresse }) => (adresse.searchParams.has("list-type") ? kennungen("t1", "t2") : nichtDa()), verschluesselung);
+    expect(await speicher.pruefen(hash)).toBe("fehlt");
+    await expect(speicher.laden(hash)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(listen(gesehen).map((anfrage) => anfrage.adresse.searchParams.get("prefix"))).toEqual(["enc/", "enc/"]);
+  });
+
+  it("liegen nur andere Kennungen unter enc/, meldet sich ein fehlendes wie ein beschädigtes", async () => {
+    const { speicher } = dienst(({ adresse }) => (adresse.searchParams.has("list-type") ? kennungen("t2") : nichtDa()), verschluesselung);
+    expect(await speicher.pruefen(hash)).toBe("beschädigt");
+    await expect(speicher.laden(hash)).rejects.toThrow(`Datei ${hash} ist beschädigt`);
+  });
+
+  it("lässt der Dienst nicht auflisten, bleibt es bei „fehlt“ und ENOENT", async () => {
+    const { speicher } = dienst(
+      ({ adresse }) => (adresse.searchParams.has("list-type") ? xml("<Error><Code>AccessDenied</Code></Error>", 403) : nichtDa()),
+      verschluesselung,
+    );
+    expect(await speicher.pruefen(hash)).toBe("fehlt");
+    await expect(speicher.laden(hash)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

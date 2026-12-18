@@ -48,9 +48,8 @@ export function kennung(verschluesselung: Verschluesselung): string {
 
 /**
  * Ob eine Datei, die unter diesem Schlüssel fehlt, als beschädigt gilt: Verschlüsselte Dateien liegen nur unter anderen
- * Kennungen (`verschluesselt` aus `inhalt`), der Schlüssel passt also nicht zum Bestand. Ein falscher Schlüssel meldet
- * sich so wie eine beschädigte Datei, nicht wie eine fehlende; unter dem eigenen Schlüssel fehlt eine Datei weiter, auch
- * mitten im Wechsel des Schlüssels.
+ * Kennungen (`verschluesselt` aus `inhalt`), der Schlüssel passt also nicht zum Bestand. Vor der ersten Datei unter einer
+ * neuen Kennung und nach der letzten unter der alten gilt das auch beim Wechsel des Schlüssels.
  */
 export function nurAndereSchluessel(id: string, verschluesselt: string[]): boolean {
   return verschluesselt.length > 0 && !verschluesselt.includes(id);

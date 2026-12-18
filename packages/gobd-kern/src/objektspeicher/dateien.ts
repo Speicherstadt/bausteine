@@ -14,7 +14,6 @@ async function holen(k: Kontext, objekt: string, was: string): Promise<Response 
   throw fehler;
 }
 
-/** Ein fehlendes Objekt, während verschlüsselte nur unter anderen Schlüsseln liegen: Der Schlüssel ist falsch */
 const falscherSchluessel = async (k: Kontext) =>
   k.verschluesselung !== undefined && nurAndereSchluessel(k.verschluesselung.id, (await inhalt(k)).verschluesselt);
 
@@ -65,7 +64,6 @@ export async function laden(k: Kontext, sha256: string): Promise<Buffer> {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-/** Wie im Dateisystem: Fehlt ein Objekt bei einem falschen Schlüssel, ist es beschädigt */
 export async function pruefen(k: Kontext, sha256: string): Promise<"ok" | "fehlt" | "beschädigt"> {
   const befund = await befundVon(k, sha256, `${k.bezeichnung} ${sha256} prüfen`);
   return befund === "fehlt" && (await falscherSchluessel(k)) ? "beschädigt" : befund;
