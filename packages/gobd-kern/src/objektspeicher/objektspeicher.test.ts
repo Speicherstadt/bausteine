@@ -189,7 +189,7 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
       const inhalt = neuerInhalt("Rechnung an Erika Mustermann");
       const hash = await geheim().speichern(inhalt);
       const name = geheim().name(hash);
-      expect(name).toMatch(/^enc\/t1\/[0-9a-f]{64}$/);
+      expect(name).toMatch(/^enc\/t1\/([0-9a-f]{2})\/\1[0-9a-f]{62}$/);
       expect(name).not.toContain(hash);
       const roh = (await vorbei(s3, name)) as Uint8Array;
       expect(Buffer.from(roh).includes(Buffer.from("Erika"))).toBe(false);
@@ -248,6 +248,8 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
       const hash = await geheim().speichern(neuerInhalt());
       const anderer = objektspeicher({ ...s3, verschluesselung: testVerschluesselung(undefined, "t2") });
       const zweiter = anderer.name(sha256Of(neuerInhalt()));
+      const hmac = geheim().name(hash).slice(-64);
+      const fach = hmac.slice(0, 2);
       const falsche = [
         speicher().name(klar),
         `enc/../${speicher().name(klar)}`,
@@ -255,8 +257,12 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
         "enc/t1",
         "enc/t1//x",
         "enc/t1/authorized_keys",
-        `enc/t1/fach/${geheim().name(hash).slice("enc/t1/".length)}`,
-        `enc/${geheim().name(hash).slice("enc/t1/".length)}`,
+        `enc/t1/fach/${hmac}`,
+        `enc/t1/${hmac}`,
+        `enc/t1/${fach === "00" ? "11" : "00"}/${hmac}`,
+        `enc/t1/${fach}//${hmac}`,
+        `enc/t1/${fach}/../${fach}/${hmac}`,
+        `enc/${fach}/${hmac}`,
         `${geheim().name(hash)}.tmp`,
         zweiter,
         `enc/t1/../${zweiter.slice("enc/".length)}`,

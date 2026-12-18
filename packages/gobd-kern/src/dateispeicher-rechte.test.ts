@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dateispeicher, sha256Of } from "./dateispeicher.ts";
 import { testVerschluesselung } from "./testing/verschluesselung.ts";
@@ -41,11 +41,13 @@ describe.skipIf(process.platform === "win32")("dateispeicher, Rechte der Ordner"
     expect(await rechte(speicher.pfad(hash))).toBe("640");
   });
 
-  it("Angriff: verschlüsselt gilt dasselbe für enc und den Ordner des Schlüssels", async () => {
+  it("Angriff: verschlüsselt gilt dasselbe für enc, den Ordner des Schlüssels und die Ordner darin", async () => {
     const wurzel = join(dir, "archiv");
     const speicher = dateispeicher({ verzeichnis: () => wurzel, verschluesselung: testVerschluesselung() });
     const hash = await ohneUmask(() => speicher.speichern(inhalt));
-    expect(await Promise.all([wurzel, join(wurzel, "enc"), join(wurzel, "enc", "t1")].map(rechte))).toEqual(["750", "750", "750"]);
+    const angelegt = [wurzel, join(wurzel, "enc"), join(wurzel, "enc", "t1"), dirname(speicher.pfad(hash))];
+    expect(angelegt[3]).toBe(join(wurzel, "enc", "t1", speicher.name(hash).slice(-64, -62)));
+    expect(await Promise.all(angelegt.map(rechte))).toEqual(["750", "750", "750", "750"]);
     expect(await rechte(speicher.pfad(hash))).toBe("640");
   });
 

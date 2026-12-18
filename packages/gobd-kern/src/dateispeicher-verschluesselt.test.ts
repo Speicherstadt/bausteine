@@ -41,14 +41,18 @@ const schluessel2 = testVerschluesselung(undefined, "t2");
 const speicher = () => dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei", verschluesselung: schluessel });
 const zweiter = () => dateispeicher({ verzeichnis: () => dir, verschluesselung: schluessel2 });
 const klar = () => dateispeicher({ verzeichnis: () => dir });
+/** Verschlüsselt wie unverschlüsselt: ein Ordner aus den ersten zwei Zeichen des Namens */
+const SCHEMA = /^enc\/t1\/([0-9a-f]{2})\/\1[0-9a-f]{62}$/;
+/** Ein Ordner aus zwei Hex-Zeichen, der nicht zu `praefix` passt */
+const anderer = (praefix: string) => (praefix === "00" ? "11" : "00");
 
 describe("dateispeicher mit Verschlüsselung", () => {
-  it("legt jede Datei verschlüsselt unter enc/<id>/<name> ab: kein Klartext, kein Hash im Namen", async () => {
+  it("legt jede Datei verschlüsselt unter enc/<id>/ab/<name> ab, in Ordnern wie unverschlüsselt: kein Klartext, kein Hash im Namen", async () => {
     const inhalte = [inhalt, text("Quittung 12,50 €"), text("")];
     const hashes: string[] = [];
     for (const einer of inhalte) hashes.push(await speicher().speichern(einer));
     const [hash] = hashes as [string];
-    expect(speicher().name(hash)).toMatch(/^enc\/t1\/[0-9a-f]{64}$/);
+    expect(speicher().name(hash)).toMatch(SCHEMA);
     expect(speicher().pfad(hash)).toBe(join(dir, ...speicher().name(hash).split("/")));
 
     const dateien = await dateienUnter(dir);
@@ -204,12 +208,22 @@ describe("auflisten und entfernen, verschlüsselt", () => {
     await ablegen(join(dir, "enc", "a b", "x"), "Kennung mit Leerzeichen");
     await writeFile(join(ordner, ".DS_Store"), "fremd");
     await writeFile(join(ordner, "ä"), "fremd");
-    await writeFile(join(ordner, `${speicher().name(hash).split("/")[2]}.tmp`), "anderes Muster");
+    await writeFile(join(ordner, `${speicher().name(hash).slice(-64)}.tmp`), "anderes Muster");
     await ablegen(join(ordner, "a.b", "x"), "Ordner mit Punkt");
     // Unterordner, auch mit Namen wie aus `name`, und Namen anderer Form gehören nicht zum Schema
     await ablegen(join(ordner, "cd", "c".repeat(64)), "Unterordner");
     await writeFile(join(ordner, "authorized_keys"), "anderer Name");
     await symlink(speicher().pfad(hash), join(ordner, "verknuepfung"));
+    // Unter enc/<id>/ nur Ordner aus zwei Hex-Zeichen und darin nur Namen, die zum Ordner passen
+    const hmac = speicher().name(hash).slice(-64);
+    const kennung = join(dir, "enc", "t1");
+    await writeFile(join(kennung, hmac), await readFile(speicher().pfad(hash)));
+    await ablegen(join(kennung, anderer(hmac.slice(0, 2)), hmac), await readFile(speicher().pfad(hash)));
+    await ablegen(join(kennung, "fach", hmac), "Ordner anderer Form");
+    await writeFile(join(kennung, "authorized_keys"), "anderer Name");
+    const verlegt = hmac.startsWith("22") ? "33" : "22";
+    await ablegen(join(dir, "verlegt", `${verlegt}${hmac.slice(2)}`), "hinter einer Verknüpfung");
+    await symlink(join(dir, "verlegt"), join(kennung, verlegt));
 
     expect(await alle(speicher().auflisten())).toEqual([
       { art: "verschluesselt", name: speicher().name(hash), groesse: expect.any(Number), geaendert: expect.any(Date) },
@@ -225,6 +239,7 @@ describe("auflisten und entfernen, verschlüsselt", () => {
       ["enc", aussen, "s1"],
       [join("enc", "t1"), aussen, "s2"],
       [join("enc", "t1", "unter"), aussen, "s3"],
+      [join("enc", "t1", "bb"), aussen, "s4"],
     ];
     for (const [wo, ziel, wurzelName] of faelle) {
       const wurzel = join(dir, wurzelName);
@@ -243,7 +258,8 @@ describe("auflisten und entfernen, verschlüsselt", () => {
     const klarHash = await klar().speichern(text("klar"));
     await writeFile(join(dir, "geheim"), "außerhalb");
     await writeFile(join(dir, "geheim.0123456789ab.tmp"), "außerhalb");
-    const innen = name.slice("enc/t1/".length);
+    const hmac = name.slice(-64);
+    const fach = hmac.slice(0, 2);
 
     for (const falsch of [
       zweiter().name(fremd),
@@ -256,10 +272,15 @@ describe("auflisten und entfernen, verschlüsselt", () => {
       `/${name}`,
       `${name}/`,
       `${name}\n`,
-      `enc/t1//${innen}`,
-      `enc/t1/fach/${innen}`,
-      `enc/t1/${innen.slice(0, 2)}/${innen}`,
+      `enc/t1//${hmac}`,
+      `enc/t1/${fach}//${hmac}`,
+      `enc/t1/fach/${hmac}`,
+      `enc/t1/${hmac}`,
+      `enc/t1/${anderer(fach)}/${hmac}`,
+      `enc/t1/${fach}/../${fach}/${hmac}`,
+      `enc/t1/${fach}/authorized_keys`,
       "enc/t1/authorized_keys",
+      `enc/t1/${fach}`,
       "enc/t1",
       "enc/",
       "",
@@ -275,6 +296,7 @@ describe("auflisten und entfernen, verschlüsselt", () => {
       "enc/t1/../../geheim.0123456789ab.tmp",
       "geheim.0123456789ab.tmp",
       `${name}.0123456789a.tmp`,
+      `enc/t1/${hmac}.0123456789ab.tmp`,
       `${name}.0123456789ab.tmp\n`,
       `/${name}.0123456789ab.tmp`,
     ]) {
@@ -347,7 +369,7 @@ describe("inhalt", () => {
   it("zählt Reste mit, denn auch sie enthalten Klartext oder Chiffrat", async () => {
     const hash = sha256Of(text("abgebrochen"));
     await ablegen(join(dir, hash.slice(0, 2), `${hash}.0123456789ab.tmp`), "halb");
-    await ablegen(join(dir, "enc", "t3", `${"c".repeat(64)}.0123456789ab.tmp`), "halb");
+    await ablegen(join(dir, "enc", "t3", "cc", `${"c".repeat(64)}.0123456789ab.tmp`), "halb");
     expect(await klar().inhalt()).toEqual({ unverschluesselt: true, verschluesselt: ["t3"] });
   });
 
@@ -355,8 +377,11 @@ describe("inhalt", () => {
     await mkdir(join(dir, "enc", "t9"), { recursive: true });
     await ablegen(join(dir, "enc", "t8", "unter", "c".repeat(64)), "Unterordner");
     await ablegen(join(dir, "enc", "t7", ".DS_Store"), "fremd");
-    await ablegen(join(dir, "enc", "a b", "c".repeat(64)), "fremd");
-    await ablegen(join(dir, "enc", "T1", "c".repeat(64)), "Kennung mit Großbuchstaben");
+    await ablegen(join(dir, "enc", "t6", "c".repeat(64)), "ohne Ordner");
+    await ablegen(join(dir, "enc", "t5", "dd", "c".repeat(64)), "passt nicht zum Ordner");
+    await mkdir(join(dir, "enc", "t4", "cc"), { recursive: true });
+    await ablegen(join(dir, "enc", "a b", "cc", "c".repeat(64)), "fremd");
+    await ablegen(join(dir, "enc", "T1", "cc", "c".repeat(64)), "Kennung mit Großbuchstaben");
     await writeFile(join(dir, "enc", "ohne-kennung"), "fremd");
     await ablegen(join(dir, "ab", "notiz.txt"), "fremd");
     await mkdir(join(dir, "cd"));

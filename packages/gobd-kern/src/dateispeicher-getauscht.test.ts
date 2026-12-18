@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dateispeicher, type Speichereintrag } from "./dateispeicher.ts";
 import { testVerschluesselung } from "./testing/verschluesselung.ts";
@@ -8,8 +8,8 @@ import { testVerschluesselung } from "./testing/verschluesselung.ts";
 /*
  * Angriffe aus der Sicherheitsprüfung von Speicherstadt/bausteine#97: Wer unter der Wurzel schreiben darf, tauscht
  * einen Ordner unter enc/<id>/ gegen eine Verknüpfung nach außen, nachdem die App ihn als echten Ordner gesehen hat.
- * Liste und Entfernen kennen nur Namen in der Form eines Hashes direkt unter enc/<id>/, also trifft kein Name aus der
- * Liste eine Datei mit anderem Namen außerhalb der Wurzel.
+ * Liste und Entfernen kennen nur Namen in der Form eines Hashes, also trifft kein Name aus der Liste eine Datei mit
+ * anderem Namen außerhalb der Wurzel; `nachsehen` unter der Sperre erkennt den getauschten Ordner.
  */
 
 let dir: string;
@@ -30,6 +30,7 @@ afterEach(async () => {
 const schluessel = testVerschluesselung();
 const speicher = () => dateispeicher({ verzeichnis: () => wurzel, bezeichnung: "Belegdatei", verschluesselung: schluessel });
 const text = (wert: string) => new TextEncoder().encode(wert);
+const SCHEMA = /^enc\/t1\/([0-9a-f]{2})\/\1[0-9a-f]{62}$/;
 
 async function alle(eintraege: AsyncIterable<Speichereintrag>): Promise<Speichereintrag[]> {
   const liste: Speichereintrag[] = [];
@@ -44,10 +45,19 @@ async function verwaisteEntfernen(eintraege: Speichereintrag[], bekannt: Set<str
   }
 }
 
+/** Wie `verwaisteEntfernen`, aber erst nach einem Blick mit `nachsehen`, wie eine App es unter ihrer Sperre tut */
+async function verwaisteNachsehenUndEntfernen(eintraege: Speichereintrag[], bekannt: Set<string>) {
+  for (const eintrag of eintraege) {
+    if (eintrag.art !== "verschluesselt" || bekannt.has(eintrag.name)) continue;
+    const jetzt = await speicher().nachsehen(eintrag.name);
+    if (jetzt?.groesse === eintrag.groesse && jetzt.geaendert.getTime() === eintrag.geaendert.getTime()) await speicher().dateiEntfernen(eintrag.name);
+  }
+}
+
 const namen = (liste: Speichereintrag[]) => liste.map((eintrag) => (eintrag.art === "datei" ? eintrag.sha256 : eintrag.name));
 
 describe("dateispeicher verschlüsselt, Ordner nach dem Auflisten getauscht", () => {
-  it("Angriff: ein nach dem Auflisten gegen eine Verknüpfung getauschter Ordner unter enc/<id> lässt dateiEntfernen keine Datei außerhalb löschen", async () => {
+  it("Angriff: ein nach dem Auflisten gegen eine Verknüpfung getauschter fremder Ordner unter enc/<id> lässt dateiEntfernen keine Datei außerhalb löschen", async () => {
     const hash = await speicher().speichern(text("Rechnung"));
     // Ein echter Ordner mit einer Datei, die das Aufräumen für verwaist halten könnte
     await mkdir(join(wurzel, "enc", "t1", "fach"));
@@ -65,6 +75,24 @@ describe("dateispeicher verschlüsselt, Ordner nach dem Auflisten getauscht", ()
     expect(await speicher().pruefen(hash)).toBe("ok");
   });
 
+  it("Angriff: ein nach dem Auflisten gegen eine Verknüpfung getauschter Ordner enc/<id>/ab erkennt nachsehen, und das Aufräumen entfernt nichts außerhalb", async () => {
+    const verwaist = await speicher().speichern(text("verwaist"));
+    const name = speicher().name(verwaist);
+    const liste = await alle(speicher().auflisten());
+    expect(namen(liste)).toEqual([name]);
+
+    // Draußen eine Datei, die wie die verwaiste heißt, etwa die eines anderen Speichers
+    await writeFile(join(aussen, name.slice(-64)), "Datei eines anderen Speichers");
+    const ordner = dirname(speicher().pfad(verwaist));
+    await rename(ordner, `${ordner}-weg`);
+    await symlink(aussen, ordner);
+
+    expect(await speicher().nachsehen(name)).toBeUndefined();
+    await verwaisteNachsehenUndEntfernen(liste, new Set());
+    expect((await readdir(aussen)).sort()).toEqual(["authorized_keys", name.slice(-64)].sort());
+    expect(await readFile(join(aussen, name.slice(-64)), "utf8")).toBe("Datei eines anderen Speichers");
+  });
+
   it("Angriff: ein nach dem Auflisten gegen eine Verknüpfung getauschtes enc/<id> lässt dateiEntfernen keine Datei außerhalb löschen", async () => {
     const hash = await speicher().speichern(text("Rechnung"));
     await writeFile(join(wurzel, "enc", "t1", "authorized_keys"), "Müll");
@@ -74,6 +102,7 @@ describe("dateispeicher verschlüsselt, Ordner nach dem Auflisten getauscht", ()
     await rename(join(wurzel, "enc", "t1"), join(wurzel, "enc", "t1-weg"));
     await symlink(aussen, join(wurzel, "enc", "t1"));
 
+    expect(await speicher().nachsehen(speicher().name(hash))).toBeUndefined();
     await verwaisteEntfernen(liste, new Set([speicher().name(hash)]));
     await expect(speicher().dateiEntfernen("enc/t1/authorized_keys")).rejects.toThrow("Ungültiger Name einer Datei");
     expect(await readdir(aussen)).toEqual(["authorized_keys"]);
@@ -82,17 +111,19 @@ describe("dateispeicher verschlüsselt, Ordner nach dem Auflisten getauscht", ()
   it("Angriff: dateiEntfernen und restEntfernen entfernen keinen Ordner samt Inhalt unter einem gültigen Namen", async () => {
     const hash = await speicher().speichern(text("Rechnung"));
     const name = speicher().name(hash);
-    const ordner = join(wurzel, "enc", "t1", "c".repeat(64));
+    expect(name).toMatch(SCHEMA);
+    const gueltig = `enc/t1/cc/${"c".repeat(64)}`;
+    const ordner = join(wurzel, ...gueltig.split("/"));
     const restOrdner = `${ordner}.0123456789ab.tmp`;
-    await mkdir(ordner);
+    await mkdir(ordner, { recursive: true });
     await writeFile(join(ordner, "inhalt"), await readFile(speicher().pfad(hash)));
     await mkdir(restOrdner);
     await writeFile(join(restOrdner, "inhalt"), "Teil");
 
-    await expect(speicher().dateiEntfernen(`enc/t1/${"c".repeat(64)}`)).rejects.toThrow();
-    await expect(speicher().restEntfernen(`enc/t1/${"c".repeat(64)}.0123456789ab.tmp`)).rejects.toThrow();
+    await expect(speicher().dateiEntfernen(gueltig)).rejects.toThrow();
+    await expect(speicher().restEntfernen(`${gueltig}.0123456789ab.tmp`)).rejects.toThrow();
+    expect(await speicher().nachsehen(gueltig)).toBeUndefined();
     expect(await readdir(ordner)).toEqual(["inhalt"]);
     expect(await readdir(restOrdner)).toEqual(["inhalt"]);
-    expect(name).toMatch(/^enc\/t1\/[0-9a-f]{64}$/);
   });
 });
