@@ -83,6 +83,21 @@ describe("decodeXmlBytes", () => {
       bytes('<?xml-stylesheet encoding="UTF-7"?><a>ü</a>'),
       '<?xml-stylesheet encoding="UTF-7"?><a>ü</a>',
     ],
+    [
+      "UTF-16LE behind its byte order mark, declared as UTF-16LE",
+      new Uint8Array([0xff, 0xfe, ...utf16('<?xml version="1.0" encoding="UTF-16LE"?><a>ü</a>', true)]),
+      '<?xml version="1.0" encoding="UTF-16LE"?><a>ü</a>',
+    ],
+    [
+      "an encoding declared between byte 200 and 1024",
+      bytes(`<?xml version="1.0"${" ".repeat(500)}encoding="ISO-8859-1"?><a>`, [0xfc], "</a>"),
+      `<?xml version="1.0"${" ".repeat(500)}encoding="ISO-8859-1"?><a>ü</a>`,
+    ],
+    [
+      "“encoding=” behind the end of the declaration",
+      bytes(`<?xml version="1.0"?><a b=' encoding="UTF-7"'>ü</a>`),
+      `<?xml version="1.0"?><a b=' encoding="UTF-7"'>ü</a>`,
+    ],
   ])("decodes %s", (_what, input, expected) => {
     expect(decodeXmlBytes(input)).toBe(expected);
   });
@@ -95,6 +110,16 @@ describe("decodeXmlBytes", () => {
       "a declaration that contradicts the UTF-8 byte order mark",
       bytes([0xef, 0xbb, 0xbf], '<?xml version="1.0" encoding="ISO-8859-1"?><a/>'),
       "XML encoding ISO-8859-1 contradicts the byte order mark (utf-8)",
+    ],
+    [
+      "UTF-16BE declared behind a UTF-16LE byte order mark",
+      new Uint8Array([0xff, 0xfe, ...utf16('<?xml version="1.0" encoding="UTF-16BE"?><a/>', true)]),
+      "XML encoding UTF-16BE contradicts the byte order mark (utf-16le)",
+    ],
+    [
+      "UTF-16LE declared behind a UTF-16BE byte order mark",
+      new Uint8Array([0xfe, 0xff, ...utf16('<?xml version="1.0" encoding="UTF-16LE"?><a/>', false)]),
+      "XML encoding UTF-16LE contradicts the byte order mark (utf-16be)",
     ],
     [
       "a declaration that contradicts the UTF-16 byte order mark",
