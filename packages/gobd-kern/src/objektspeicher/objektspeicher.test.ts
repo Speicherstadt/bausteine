@@ -26,14 +26,6 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
     expect(await speicher().pruefen(hash)).toBe("ok");
   });
 
-  it("legt gleichen Inhalt nur einmal ab", async () => {
-    const inhalt = neuerInhalt();
-    const a = await speicher().speichern(inhalt);
-    const b = await speicher().speichern(new Uint8Array(inhalt));
-    expect(b).toBe(a);
-    expect((await alle(speicher().auflisten())).filter((eintrag) => eintrag.sha256 === a)).toHaveLength(1);
-  });
-
   it("Angriff: ein im Bucket veränderter Inhalt fällt beim Laden und Prüfen auf", async () => {
     const hash = await speicher().speichern(neuerInhalt());
     await vorbei(s3, speicher().name(hash), neuerInhalt("Fälschung"));
@@ -112,11 +104,30 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
   it("Angriff: Namen außerhalb des eigenen Schemas lassen sich weder nachsehen noch entfernen", async () => {
     const hash = sha256Of(neuerInhalt());
     await vorbei(s3, `fremd/${hash}`, neuerInhalt());
-    for (const name of [`fremd/${hash}`, `${hash.slice(0, 2)}/../fremd/${hash}`, `00/${hash}`, `enc/t1/${hash}`, "", hash]) {
+    const anderesPraefix = hash.startsWith("00") ? "01" : "00";
+    for (const name of [`fremd/${hash}`, `${hash.slice(0, 2)}/../fremd/${hash}`, `${anderesPraefix}/${hash}`, `enc/t1/${hash}`, "", hash]) {
       await expect(speicher().objektEntfernen(name), name).rejects.toThrow("Ungültiger Name");
       await expect(speicher().nachsehen(name), name).rejects.toThrow("Ungültiger Name");
     }
     expect(await vorbei(s3, `fremd/${hash}`)).toBeDefined();
+  });
+
+  it("meldet beim Entfernen einen Fehler des Dienstes, statt Erfolg vorzutäuschen", async () => {
+    const hash = await speicher().speichern(neuerInhalt());
+    const ohneBucket = objektspeicher({ ...s3, bucket: "gibt-es-nicht" });
+    await expect(ohneBucket.entfernen(hash)).rejects.toThrow("NoSuchBucket");
+    await expect(ohneBucket.objektEntfernen(speicher().name(hash))).rejects.toThrow("NoSuchBucket");
+  });
+
+  it("nennt auch beim Speichern und Nachsehen mit abgelehnten Zugangsdaten Grund und Code des Dienstes", async () => {
+    const falsch = objektspeicher({ ...s3, bezeichnung: "Belegdatei", zugang: { ...s3.zugang, geheimnis: "0".repeat(64) } });
+    await expect(falsch.speichern(neuerInhalt())).rejects.toThrow(/speichern: .*\(AccessDenied/);
+    await expect(falsch.nachsehen(speicher().name(sha256Of(neuerInhalt())))).rejects.toThrow(/nachsehen: .*\(AccessDenied/);
+  });
+
+  it("meldet beim Nachsehen einen fehlenden Bucket als Fehler, nicht als fehlendes Objekt", async () => {
+    const ohneBucket = objektspeicher({ ...s3, bucket: "gibt-es-nicht" });
+    await expect(ohneBucket.nachsehen(speicher().name(sha256Of(neuerInhalt())))).rejects.toThrow("den Bucket gibt-es-nicht gibt es unter");
   });
 
   it("prüft den Zugang: Schreiben und Lesen im Bucket", async () => {
@@ -202,6 +213,17 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
       const fremd = objektspeicher({ ...s3, bezeichnung: "Belegdatei", verschluesselung: { ...anderer, name: schluessel.name } });
       await expect(fremd.laden(hash)).rejects.toThrow(`Belegdatei ${hash} ist beschädigt`);
       expect(await fremd.pruefen(hash)).toBe("beschädigt");
+    });
+
+    it("Angriff: auch verschlüsselt lassen sich Namen außerhalb von enc/<name> weder nachsehen noch entfernen", async () => {
+      const klar = await speicher().speichern(neuerInhalt());
+      const hash = await geheim().speichern(neuerInhalt());
+      const falsche = [speicher().name(klar), `enc/../${speicher().name(klar)}`, "enc/", "enc/t1//x", `${geheim().name(hash)}.tmp`, "gobd-kern-zugang"];
+      for (const name of falsche) {
+        await expect(geheim().objektEntfernen(name), name).rejects.toThrow("Ungültiger Name");
+        await expect(geheim().nachsehen(name), name).rejects.toThrow("Ungültiger Name");
+      }
+      expect(await speicher().pruefen(klar)).toBe("ok");
     });
 
     it("lehnt einen Namen aus der Verschlüsselung ab, der den Bucket verlassen oder ein Schema kreuzen könnte", async () => {

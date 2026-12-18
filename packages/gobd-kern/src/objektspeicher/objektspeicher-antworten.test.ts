@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { sha256Of } from "../dateispeicher.ts";
 import { type Objekteintrag, objektspeicher } from "./index.ts";
@@ -43,8 +46,51 @@ describe("objektspeicher, Antworten des Dienstes", () => {
     expect(put.kopf.get("if-none-match")).toBe("*");
     expect(put.kopf.get("x-amz-content-sha256")).toBe(hash);
     expect(put.kopf.get("authorization")).toMatch(
-      /^AWS4-HMAC-SHA256 Credential=AKID\/\d{8}\/eu-central-1\/s3\/aws4_request, SignedHeaders=content-type;host;if-none-match;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/,
+      /^AWS4-HMAC-SHA256 Credential=AKID\/\d{8}\/eu-central-1\/s3\/aws4_request, SignedHeaders=content-md5;content-type;host;if-none-match;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/,
     );
+  });
+
+  it("schickt beim Schreiben Content-MD5 mit, wie es AWS für Buckets mit Object Lock verlangt", async () => {
+    const md5 = createHash("md5").update(inhalt).digest("base64");
+    const { speicher, gesehen } = dienst(({ methode }) => (methode === "HEAD" ? new Response(null, { status: 404 }) : new Response(null)));
+    await speicher.speichern(inhalt);
+    await speicher.zugangPruefen();
+    const puts = gesehen.filter((anfrage) => anfrage.methode === "PUT");
+    expect(puts[0]?.kopf.get("content-md5")).toBe(md5);
+    expect(puts[1]?.kopf.get("content-md5")).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+  });
+
+  it("schreibt bedingt, wenn HEAD nicht 404 sagt (AWS ohne s3:ListBucket: 403), und nennt den Grund aus dem PUT", async () => {
+    const erlaubt = dienst(({ methode }) => (methode === "HEAD" ? new Response(null, { status: 403 }) : new Response(null)));
+    expect(await erlaubt.speicher.speichern(inhalt)).toBe(hash);
+    expect(erlaubt.gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD", "PUT"]);
+    const verboten = dienst(({ methode }) =>
+      methode === "HEAD" ? new Response(null, { status: 403 }) : xml("<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>", 403),
+    );
+    await expect(verboten.speicher.speichern(inhalt)).rejects.toMatchObject({
+      code: "AccessDenied",
+      message: `Datei ${hash} speichern: dem Zugang fehlt das Recht dazu (AccessDenied: Access Denied)`,
+    });
+  });
+
+  it("liest beim Nachsehen den Grund eines Fehlers aus einem GET, weil HEAD keinen Inhalt hat", async () => {
+    const name = `${hash.slice(0, 2)}/${hash}`;
+    const fehlt = dienst(({ methode }) => (methode === "HEAD" ? new Response(null, { status: 404 }) : xml("<Error><Code>NoSuchKey</Code></Error>", 404)));
+    expect(await fehlt.speicher.nachsehen(name)).toBeUndefined();
+    expect(fehlt.gesehen.map((anfrage) => anfrage.methode)).toEqual(["HEAD", "GET"]);
+    const ohneBucket = dienst(({ methode }) =>
+      methode === "HEAD" ? new Response(null, { status: 404 }) : xml("<Error><Code>NoSuchBucket</Code></Error>", 404),
+    );
+    await expect(ohneBucket.speicher.nachsehen(name)).rejects.toMatchObject({ code: "NoSuchBucket" });
+  });
+
+  it("prüft den Zugang mit bedingtem Schreiben und nimmt 412 (Prüfobjekt liegt schon) als Erfolg", async () => {
+    const { speicher, gesehen } = dienst(({ methode }) =>
+      methode === "PUT" ? xml("<Error><Code>PreconditionFailed</Code></Error>", 412) : new Response("Prüfobjekt"),
+    );
+    await expect(speicher.zugangPruefen()).resolves.toBeUndefined();
+    expect(gesehen.map((anfrage) => anfrage.methode)).toEqual(["PUT", "GET"]);
+    expect(gesehen[0]?.kopf.get("if-none-match")).toBe("*");
   });
 
   it("schreibt nicht, wenn das Objekt schon da ist", async () => {
@@ -119,5 +165,51 @@ describe("objektspeicher, Antworten des Dienstes", () => {
   it("folgt keiner Umleitung", async () => {
     const { speicher } = dienst(() => new Response(null, { status: 301, headers: { location: "https://anderswo.example.org/" } }));
     await expect(speicher.laden(hash)).rejects.toThrow("der Dienst antwortet 301");
+  });
+});
+
+/** Ein HTTP-Dienst auf 127.0.0.1, der die Anfragen mitschreibt */
+async function httpDienst(antwort: (anfrage: IncomingMessage, rueck: ServerResponse) => void) {
+  const anfragen: string[] = [];
+  const server = createServer((anfrage, rueck) => {
+    anfragen.push(`${anfrage.method} ${anfrage.url}`);
+    antwort(anfrage, rueck);
+  });
+  await new Promise<void>((fertig) => server.listen(0, "127.0.0.1", fertig));
+  const adresse = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const schliessen = () =>
+    new Promise<void>((fertig) => {
+      server.closeAllConnections();
+      server.close(() => fertig());
+    });
+  return { adresse, anfragen, schliessen };
+}
+
+describe("objektspeicher, echte Verbindungen", () => {
+  const zugang = { schluesselId: "AKID", geheimnis: "geheim", sitzungstoken: "token" };
+
+  it("Angriff: eine Umleitung auf einen anderen Host bekommt weder die Datei noch das Sitzungstoken", async () => {
+    const fremd = await httpDienst((_anfrage, rueck) => rueck.end());
+    const dienst = await httpDienst((anfrage, rueck) => {
+      anfrage.resume();
+      rueck.writeHead(anfrage.method === "HEAD" ? 404 : 307, { location: `${fremd.adresse}/abgefangen` }).end();
+    });
+    try {
+      const speicher = objektspeicher({ endpunkt: dienst.adresse, region: "eu-central-1", bucket: "belege", zugang });
+      await expect(speicher.speichern(inhalt)).rejects.toThrow("der Dienst antwortet 307");
+      expect(fremd.anfragen).toEqual([]);
+    } finally {
+      await Promise.all([fremd.schliessen(), dienst.schliessen()]);
+    }
+  });
+
+  it("bricht eine Anfrage nach dem Zeitlimit ab, wenn der Dienst nicht antwortet", async () => {
+    const stumm = await httpDienst(() => {});
+    try {
+      const speicher = objektspeicher({ endpunkt: stumm.adresse, region: "eu-central-1", bucket: "belege", zugang, zeitlimit: 300 });
+      await expect(speicher.laden(hash)).rejects.toThrow(`Objektspeicher ${stumm.adresse} nicht erreichbar`);
+    } finally {
+      await stumm.schliessen();
+    }
   });
 });
