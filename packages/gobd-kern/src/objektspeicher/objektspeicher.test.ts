@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -284,6 +285,19 @@ describe.skipIf(!ziel)("objektspeicher gegen S3", () => {
         const speicherMit = objektspeicher({ ...s3, verschluesselung: { ...schluessel, id } });
         await expect(speicherMit.speichern(neuerInhalt()), id).rejects.toThrow("Ungültige Kennung");
       }
+    });
+
+    it("mit einem falschen Schlüssel (andere Kennung) meldet sich ein Objekt wie ein beschädigtes; unter dem eigenen fehlt ein fehlendes", async () => {
+      const hash = await geheim().speichern(neuerInhalt());
+      // Eine Kennung, unter der in diesem Bucket noch nichts liegt
+      const falsch = objektspeicher({ ...s3, bezeichnung: "Belegdatei", verschluesselung: testVerschluesselung(undefined, `f${randomBytes(6).toString("hex")}`) });
+      const fehler = await falsch.laden(hash).catch((error: unknown) => error as Error & { code?: string });
+      expect(fehler.message).toBe(`Belegdatei ${hash} ist beschädigt`);
+      expect(fehler.code).toBeUndefined();
+      expect(await falsch.pruefen(hash)).toBe("beschädigt");
+      const weg = sha256Of(neuerInhalt());
+      expect(await geheim().pruefen(weg)).toBe("fehlt");
+      await expect(geheim().laden(weg)).rejects.toMatchObject({ code: "ENOENT" });
     });
 
     it("trennt die Schlüssel: Objekte eines anderen listet, sieht und entfernt dieser Speicher nicht", async () => {

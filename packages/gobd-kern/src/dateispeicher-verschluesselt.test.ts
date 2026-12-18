@@ -94,11 +94,44 @@ describe("dateispeicher mit Verschlüsselung", () => {
     expect(await speicher().pruefen(b)).toBe("beschädigt");
   });
 
-  it("mit einem anderen Schlüssel unter denselben Namen: dieselbe Meldung wie bei einer beschädigten Datei", async () => {
+  it("mit einem anderen Schlüssel unter derselben Kennung und denselben Namen: dieselbe Meldung wie bei einer beschädigten Datei", async () => {
     const hash = await speicher().speichern(inhalt);
     const fremd = dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei", verschluesselung: { ...testVerschluesselung(), name: schluessel.name } });
     await expect(fremd.laden(hash)).rejects.toThrow(`Belegdatei ${hash} ist beschädigt`);
     expect(await fremd.pruefen(hash)).toBe("beschädigt");
+  });
+
+  it("mit einem falschen Schlüssel (andere Kennung, andere Namen) meldet sich jede Datei wie eine beschädigte, nicht als fehlend", async () => {
+    const hash = await speicher().speichern(inhalt);
+    const anderes = await speicher().speichern(text("zweite"));
+    const falsch = dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei", verschluesselung: testVerschluesselung(undefined, "t9") });
+    const fehler = await falsch.laden(hash).catch((error: unknown) => error as NodeJS.ErrnoException);
+    expect(fehler.message).toBe(`Belegdatei ${hash} ist beschädigt`);
+    expect(fehler.code).toBeUndefined();
+    expect(await falsch.pruefen(hash)).toBe("beschädigt");
+    expect(await falsch.pruefenAlle([hash, anderes])).toEqual({
+      dateien: 2,
+      befundAnzahl: 2,
+      befunde: [
+        { sha256: hash, befund: "beschädigt" },
+        { sha256: anderes, befund: "beschädigt" },
+      ],
+    });
+  });
+
+  it("eine Datei, die unter dem eigenen Schlüssel fehlt, fehlt: im leeren Speicher, neben unverschlüsselten und halb umgeschlüsselt", async () => {
+    const weg = sha256Of(text("nie gespeichert"));
+    const fehlt = async () => {
+      expect(await speicher().pruefen(weg)).toBe("fehlt");
+      await expect(speicher().laden(weg)).rejects.toMatchObject({ code: "ENOENT" });
+    };
+    await fehlt();
+    await klar().speichern(text("unverschlüsselt"));
+    await fehlt();
+    // Unter dem eigenen und einem anderen Schlüssel, wie mitten im Wechsel des Schlüssels
+    await zweiter().speichern(text("alter Schlüssel"));
+    await speicher().speichern(inhalt);
+    await fehlt();
   });
 
   it("ersetzt eine beschädigte oder fremde Datei beim erneuten Speichern durch das Original", async () => {
