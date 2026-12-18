@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { sha256Of } from "../dateispeicher.ts";
-import { kennung } from "../schema.ts";
+import { hashUnter, kennung } from "../schema.ts";
 import { s3Fehler } from "./anfrage.ts";
 import { nurAndereSchluessel } from "./bucket.ts";
 import { type Kontext, verwerfen } from "./kontext.ts";
@@ -21,7 +21,31 @@ const klartext = (k: Kontext, roh: Uint8Array, objekt: string) => (k.verschluess
 export async function speichern(k: Kontext, bytes: Uint8Array): Promise<string> {
   const sha256 = sha256Of(bytes);
   const objekt = k.name(sha256);
-  const was = `${k.bezeichnung} ${sha256} speichern`;
+  const inhalt = () => (k.verschluesselung ? k.verschluesselung.verschluesseln(bytes, objekt) : bytes);
+  await ablegen(k, sha256, inhalt, `${k.bezeichnung} ${sha256} speichern`);
+  return sha256;
+}
+
+/** Wie `speichern`, aber mit den Bytes, wie sie unter `name` liegen sollen; nur, wenn sie das Objekt unter dem Namen sind */
+export async function rohSpeichern(k: Kontext, name: string, roh: Uint8Array): Promise<string> {
+  const sha256 = hashUnter(k.eigenerName(name), roh, k.verschluesselung);
+  if (!sha256) throw new Error(`${k.bezeichnung} ${name} ist beschädigt`);
+  await ablegen(k, sha256, () => roh, `${k.bezeichnung} ${name} speichern`);
+  return sha256;
+}
+
+/** Das Objekt unter `name`, wie es liegt, geprüft wie in `laden` */
+export async function rohLaden(k: Kontext, name: string): Promise<Buffer> {
+  const antwort = await holen(k, k.eigenerName(name), `${k.bezeichnung} ${name} laden`);
+  if (!antwort) throw Object.assign(new Error(`ENOENT: ${k.bezeichnung} ${name} fehlt im Bucket ${k.ziel.bucket}`), { code: "ENOENT" });
+  const roh = Buffer.from(await antwort.arrayBuffer());
+  if (!hashUnter(name, roh, k.verschluesselung)) throw new Error(`${k.bezeichnung} ${name} ist beschädigt`);
+  return roh;
+}
+
+/** Legt `inhalt` unter dem Namen zum Hash ab, falls dort nicht schon das unbeschädigte Objekt liegt */
+async function ablegen(k: Kontext, sha256: string, inhalt: () => Uint8Array, was: string): Promise<void> {
+  const objekt = k.name(sha256);
   // Erst nachsehen, dann bedingt schreiben: Nicht jeder Dienst beachtet If-None-Match (Garage überschreibt). Schreiben
   // dort zwei zugleich dieselbe Datei, liegt danach derselbe Inhalt, verschlüsselt mit anderer Nonce.
   // Nur „da“ entscheidet. Jede andere Antwort führt zum bedingten Schreiben, auch 403: Ohne s3:ListBucket meldet AWS ein
@@ -33,18 +57,18 @@ export async function speichern(k: Kontext, bytes: Uint8Array): Promise<string> 
   // Namen darf keinen Erfolg melden, es wird ersetzt (mit Versionierung bleibt es als älterer Stand). Ein voller Abruf
   // kostet das nur bei einer Dublette, nicht je Upload.
   const befund = vorhanden.ok ? await befundVon(k, sha256, was) : "fehlt";
-  if (befund === "ok") return sha256;
-  const inhalt = k.verschluesselung ? k.verschluesselung.verschluesseln(bytes, objekt) : bytes;
+  if (befund === "ok") return;
+  const daten = inhalt();
   const bedingt: Record<string, string> = befund === "fehlt" ? { "if-none-match": "*" } : {};
   const kopf = { ...bedingt, "content-type": "application/octet-stream" };
   for (let versuch = 1; ; versuch++) {
-    const antwort = await k.aufruf({ methode: "PUT", name: objekt, inhalt, kopf });
+    const antwort = await k.aufruf({ methode: "PUT", name: objekt, inhalt: daten, kopf });
     // 412: Ein anderes bedingtes Schreiben auf denselben Namen war zuerst fertig, die Datei liegt. 409: Ein Löschen
     // desselben Namens wurde fertig, während dieses Schreiben lief; AWS empfiehlt, es zu wiederholen. Quelle: AWS S3 User
     // Guide, „How to prevent object overwrites with conditional writes“.
     if (antwort.ok || antwort.status === 412) {
       await verwerfen(antwort);
-      return sha256;
+      return;
     }
     if (antwort.status !== 409 || versuch === 3) throw await s3Fehler(antwort, was, k.ziel);
     await verwerfen(antwort);

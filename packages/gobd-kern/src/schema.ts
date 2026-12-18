@@ -1,3 +1,5 @@
+import { sha256Of } from "./sha256.ts";
+
 /*
  * Namen der Dateien, gleich im Dateisystem (relativ zum Verzeichnis) und im Bucket: unverschlüsselt `ab/abcdef…`,
  * verschlüsselt `enc/<id>/ab/abcdef…` mit dem Namen aus `name`, beide in Ordnern aus ihren ersten zwei Zeichen. Eine
@@ -61,4 +63,15 @@ export function imSchema(name: string, verschluesselung?: Verschluesselung): boo
   if (!verschluesselung) return KLAR.test(name);
   const praefix = `${VERSCHLUESSELT}${verschluesselung.id}/`;
   return KENNUNG.test(verschluesselung.id) && name.startsWith(praefix) && KLAR.test(name.slice(praefix.length));
+}
+
+/**
+ * Der SHA-256 des Inhalts, wenn `roh` die Datei unter `name` ist, wie sie liegt: Sie lässt sich mit dem Schlüssel unter
+ * diesem Namen öffnen, und ihr Inhalt hat genau diesen Namen. Sonst `undefined`.
+ */
+export function hashUnter(name: string, roh: Uint8Array, verschluesselung?: Verschluesselung): string | undefined {
+  const bytes = verschluesselung ? verschluesselung.entschluesseln(roh, name) : roh;
+  if (!bytes) return undefined;
+  const sha256 = sha256Of(bytes);
+  return dateiname(sha256, verschluesselung) === name ? sha256 : undefined;
 }

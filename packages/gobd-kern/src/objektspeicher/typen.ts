@@ -31,6 +31,10 @@ export interface Objektspeicher extends Speicher {
   auflisten(): AsyncIterable<Objekteintrag>;
   /** Wie in `auflisten`, oder `undefined`, wenn es das Objekt nicht gibt; etwa um unter einer Sperre nachzusehen */
   nachsehen(name: string): Promise<Objekteintrag | undefined>;
+  /** Das Objekt unter `name`, wie es liegt, geprüft wie in `laden`; siehe `AuflistbarerDateispeicher.rohLaden` */
+  rohLaden(name: string): Promise<Buffer>;
+  /** Legt ein Objekt Byte für Byte unter `name` ab; siehe `AuflistbarerDateispeicher.rohSpeichern` */
+  rohSpeichern(name: string, roh: Uint8Array): Promise<string>;
   /** Entfernt ein Objekt unter seinem Namen, nur im eigenen Schema; ein fehlendes ist kein Fehler */
   objektEntfernen(name: string): Promise<void>;
   /**

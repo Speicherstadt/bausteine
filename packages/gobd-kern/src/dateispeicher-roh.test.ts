@@ -24,10 +24,11 @@ const arten = [
   { art: "verschlüsselt", verschluesselung: schluessel },
   { art: "unverschlüsselt", verschluesselung: undefined },
 ];
-const fehlt = (pfad: string) => lstat(pfad).then(
-  () => false,
-  (error: NodeJS.ErrnoException) => error.code === "ENOENT",
-);
+const fehlt = (pfad: string) =>
+  lstat(pfad).then(
+    () => false,
+    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+  );
 
 describe.each(arten)("rohLaden und rohSpeichern, $art", ({ verschluesselung }) => {
   const quelle = () => dateispeicher({ verzeichnis: () => quelleDir, bezeichnung: "Belegdatei", verschluesselung });

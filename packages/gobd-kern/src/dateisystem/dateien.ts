@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
-import { kennung } from "../schema.ts";
+import { hashUnter, kennung } from "../schema.ts";
 import { sha256Of } from "../sha256.ts";
 import type { Ablage } from "./ablage.ts";
 import { nurAndereSchluessel } from "./auflisten.ts";
@@ -34,13 +34,32 @@ const istInhalt = (a: Ablage, roh: Uint8Array, name: string, sha256: string) => 
 export async function speichern(a: Ablage, bytes: Uint8Array): Promise<string> {
   const sha256 = sha256Of(bytes);
   const name = a.name(sha256);
-  const ziel = a.pfad(name);
+  await ablegen(a, sha256, name, a.pfad(name), () => (a.verschluesselung ? a.verschluesselung.verschluesseln(bytes, name) : bytes));
+  return sha256;
+}
+
+/** Wie `speichern`, aber mit den Bytes, wie sie unter `name` liegen sollen; nur, wenn sie die Datei unter dem Namen sind */
+export async function rohSpeichern(a: Ablage, name: string, roh: Uint8Array): Promise<string> {
+  const ziel = a.dateiPfad(name);
+  const sha256 = hashUnter(name, roh, a.verschluesselung);
+  if (!sha256) throw new Error(`${a.bezeichnung} ${name} ist beschädigt`);
+  await ablegen(a, sha256, name, ziel, () => roh);
+  return sha256;
+}
+
+/** Die Datei unter `name`, wie sie liegt, geprüft wie in `laden` */
+export async function rohLaden(a: Ablage, name: string): Promise<Buffer> {
+  const roh = await readFile(a.dateiPfad(name));
+  if (!hashUnter(name, roh, a.verschluesselung)) throw new Error(`${a.bezeichnung} ${name} ist beschädigt`);
+  return roh;
+}
+
+async function ablegen(a: Ablage, sha256: string, name: string, ziel: string, inhalt: () => Uint8Array): Promise<void> {
   const intakt = await readFile(ziel).then(
     (vorhanden) => istInhalt(a, vorhanden, name, sha256),
     () => false,
   );
-  if (!intakt) await atomarSchreiben(ziel, a.verschluesselung ? a.verschluesselung.verschluesseln(bytes, name) : bytes);
-  return sha256;
+  if (!intakt) await atomarSchreiben(ziel, inhalt());
 }
 
 async function atomarSchreiben(ziel: string, bytes: Uint8Array): Promise<void> {

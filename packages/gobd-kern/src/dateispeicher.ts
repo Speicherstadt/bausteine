@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { ablage } from "./dateisystem/ablage.ts";
 import { auflisten, inhalt, nachsehen } from "./dateisystem/auflisten.ts";
-import { laden, pruefen, speichern } from "./dateisystem/dateien.ts";
+import { laden, pruefen, rohLaden, rohSpeichern, speichern } from "./dateisystem/dateien.ts";
 import { pruefenAlleMit } from "./pruefen-alle.ts";
 import type { Verschluesselung } from "./schema.ts";
 
@@ -112,6 +112,20 @@ export interface AuflistbarerDateispeicher extends Dateispeicher {
    */
   dateiEntfernen(name: string): Promise<void>;
   /**
+   * Die Datei unter ihrem Namen aus `name` oder `auflisten`, wie sie liegt (verschlüsselt das Chiffrat), geprüft wie in
+   * `laden`: Eine fehlende wirft mit `code` „ENOENT“, eine, die sich nicht öffnen lässt oder deren Inhalt nicht zum Namen
+   * passt, wie eine beschädigte. Mit `rohSpeichern` zieht eine Datei unter demselben Schlüssel um, ohne neu
+   * verschlüsselt zu werden, auch zwischen Dateisystem und Bucket.
+   */
+  rohLaden(name: string): Promise<Buffer>;
+  /**
+   * Legt die Bytes aus `rohLaden` Byte für Byte unter `name` ab, wie `speichern` atomar, und gibt den SHA-256 des Inhalts
+   * zurück. Nur, wenn sie die Datei unter dem Namen sind: Sie lassen sich mit dem Schlüssel unter diesem Namen öffnen,
+   * und ihr Inhalt hat genau diesen Namen; sonst wirft sie wie bei einer beschädigten und schreibt nichts. Eine
+   * unbeschädigte Datei unter dem Namen bleibt, wie sie ist.
+   */
+  rohSpeichern(name: string, roh: Uint8Array): Promise<string>;
+  /**
    * Entfernt einen Rest aus `auflisten` unter seinem Namen; ein fehlender Rest ist kein Fehler. Ein junger Rest kann zu
    * einem laufenden `speichern` gehören, das dann fehlschlägt: Die App entfernt nur Reste, die älter als ihre Schonfrist
    * sind.
@@ -140,6 +154,8 @@ export function dateispeicher(optionen: DateispeicherOptionen): AuflistbarerDate
     pruefenAlle: pruefenAlleMit(pruefenEine),
     entfernen: async (sha256) => rm(a.pfad(a.name(sha256)), { force: true }),
     dateiEntfernen: async (name) => rm(a.dateiPfad(name), { force: true }),
+    rohLaden: (name) => rohLaden(a, name),
+    rohSpeichern: (name, roh) => rohSpeichern(a, name, roh),
     restEntfernen: async (name) => rm(a.restPfad(name), { force: true }),
     auflisten: () => auflisten(a),
     nachsehen: (name) => nachsehen(a, name),
