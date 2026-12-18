@@ -31,6 +31,32 @@ const parser = new XMLParser({
 });
 
 /**
+ * Removes CDATA sections and comments in one pass, in document order: whichever opening comes first ends at its own
+ * closing, so a "<![CDATA[" inside a comment cannot swallow the markup after the comment (a DOCTYPE hid there). Uses
+ * indexOf, not a regular expression with a lazy `[\s\S]*?`, which takes quadratic time for many openings without an
+ * end (400 KB took seconds). An opening without an end removes the rest.
+ */
+function withoutCdataAndComments(xml: string): string {
+  const kept: string[] = [];
+  let at = 0;
+  let comment = xml.indexOf("<!--");
+  let cdata = xml.indexOf("<![CDATA[");
+  while (comment >= 0 || cdata >= 0) {
+    const isComment = cdata < 0 || (comment >= 0 && comment < cdata);
+    const [start, open, close] = isComment ? [comment, "<!--", "-->"] : [cdata, "<![CDATA[", "]]>"];
+    kept.push(xml.slice(at, start));
+    const end = xml.indexOf(close, start + open.length);
+    if (end < 0) return kept.join("");
+    at = end + close.length;
+    // Search again only behind the end, so every part of the text is searched once
+    if (comment >= 0 && comment < at) comment = xml.indexOf("<!--", at);
+    if (cdata >= 0 && cdata < at) cdata = xml.indexOf("<![CDATA[", at);
+  }
+  kept.push(xml.slice(at));
+  return kept.join("");
+}
+
+/**
  * Parses an e-invoice in CII (ZUGFeRD 1/2, Factur-X, XRechnung) or UBL (Invoice, CreditNote) format.
  * Throws EInvoiceParseError on invalid XML, unknown document type, missing required field, or invalid amount.
  */
@@ -39,8 +65,7 @@ export function parseEInvoiceXml(xml: string): IncomingInvoice {
   // EN 16931 e-invoices never use DTDs; rejecting <!DOCTYPE> prevents internal DTD entity expansion (OWASP XXE).
   // Strip CDATA and comments first to avoid false positives, and do not require whitespace after DOCTYPE because
   // fast-xml-parser accepts <!DOCTYPEInvoice [...]>.
-  const withoutCdataAndComments = source.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "").replace(/<!--[\s\S]*?-->/g, "");
-  if (/<!DOCTYPE/i.test(withoutCdataAndComments)) {
+  if (/<!DOCTYPE/i.test(withoutCdataAndComments(source))) {
     throw new EInvoiceParseError("XML with DOCTYPE declaration is not allowed");
   }
   const valid = XMLValidator.validate(source);
