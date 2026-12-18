@@ -84,7 +84,8 @@ export function extractFacturXXml(pdf: Uint8Array): string | null {
   const head = /\/Type\s*\/EmbeddedFile\b[\s\S]*?\/Subtype\s*\/text#2Fxml[\s\S]*?stream\r?\n/.exec(text);
   if (!head) return null;
   const dict = head[0];
-  const length = /\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(dict);
+  // Only a direct length: (?!\d) keeps the regex from backtracking to a shorter number in "/Length 12 0 R"
+  const length = /\/Length\s+(\d+)(?!\d|\s+\d+\s+R)/.exec(dict);
   const start = head.index + dict.length;
   const end = length ? start + Number(length[1]) : text.slice(0, text.indexOf("endstream", start)).trimEnd().length;
   const body = pdf.subarray(start, end);
