@@ -198,16 +198,21 @@ const BYTE_ORDER_MARKS = [
 /** How far to look for the end of the XML declaration; it holds version, encoding and standalone, nothing more */
 const DECLARATION_BYTES = 1024;
 
+/** "<?xm" in EBCDIC, by which XML parsers recognise it (XML 1.0, Appendix F.1) */
+const EBCDIC_START = [0x4c, 0x6f, 0xa7, 0x94];
+
 /**
  * Decodes XML in the encoding its byte order mark or XML declaration names: UTF-8 by default, UTF-16 only with a byte
  * order mark, otherwise any encoding TextDecoder knows, such as ISO-8859-1 or windows-1252. Throws EInvoiceParseError for
  * an encoding TextDecoder does not know, for UTF-16 without byte order mark, for a declaration that contradicts the byte
- * order mark and for one that does not end within the first KB (XML 1.0, §4.3.3 makes the first three fatal errors).
- * Reading such bytes as UTF-8 instead let another XML parser read them differently: in UTF-7 it saw a DOCTYPE where
- * einvoice saw the text of a processing instruction.
+ * order mark and for one that does not end within the first KB (XML 1.0, §4.3.3 makes the first three fatal errors),
+ * and for bytes that start like UCS-4, UTF-16 without byte order mark or EBCDIC. Reading such bytes as UTF-8 instead let
+ * another XML parser read them differently: in UTF-7 it saw a DOCTYPE where einvoice saw the text of a processing
+ * instruction, and a PDF attachment in UCS-4 looked like no XML to einvoice, which read the next one.
  */
 export function decodeXmlBytes(bytes: Uint8Array): string {
-  const bom = BYTE_ORDER_MARKS.find(({ mark }) => mark.every((byte, i) => bytes[i] === byte));
+  const bom = BYTE_ORDER_MARKS.find(({ mark }) => startsWith(bytes, mark));
+  refuseDetectedEncoding(bytes, bom);
   const declared = declaredEncoding(new TextDecoder(bom?.encoding ?? "latin1").decode(bytes.subarray(0, DECLARATION_BYTES)));
   if (bom) {
     if (declared && !fitsByteOrderMark(declared, bom.encoding)) {
@@ -219,6 +224,20 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
   const decoder = decoderFor(declared);
   if (decoder.encoding.startsWith("utf-16")) throw new EInvoiceParseError("XML in UTF-16 needs a byte order mark");
   return decoder.decode(bytes);
+}
+
+const startsWith = (bytes: Uint8Array, prefix: number[]) => prefix.every((byte, i) => bytes[i] === byte);
+
+/**
+ * Refuses the starts by which XML parsers detect an encoding without reading a declaration (XML 1.0, Appendix F.1):
+ * UCS-4 with or without byte order mark, UTF-16 without one, EBCDIC. A NUL among the first bytes is no XML character in
+ * UTF-8 (§2.2), so it can only mean one of the first two.
+ */
+function refuseDetectedEncoding(bytes: Uint8Array, bom: (typeof BYTE_ORDER_MARKS)[number] | undefined): void {
+  const start = bytes.subarray(bom?.mark.length ?? 0).subarray(0, 4);
+  const wide = bom?.encoding.startsWith("utf-16") ? start[0] === 0 && start[1] === 0 : start.includes(0);
+  if (wide) throw new EInvoiceParseError("XML in UCS-4 or in UTF-16 without byte order mark is not supported");
+  if (!bom && startsWith(bytes, EBCDIC_START)) throw new EInvoiceParseError("Unsupported XML encoding EBCDIC");
 }
 
 /** The encoding the XML declaration at the start names (XML 1.0, productions [23], [80], [81]), if there is one */
