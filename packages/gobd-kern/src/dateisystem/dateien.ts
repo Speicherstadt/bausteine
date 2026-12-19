@@ -119,24 +119,26 @@ const ordnerUeberWurzelSichern = (ordner: string) =>
 
 /** Läufe von `wurzelAnlegen`, solange sie laufen */
 const wurzelLaeufe = new Map<string, Promise<void>>();
-/** Wurzeln, über denen dieser Prozess einmal jeden Ordner bis zur Wurzel des Dateisystems gesichert hat */
+/** Wurzeln, über denen der letzte Lauf dieses Prozesses gelang; der erste davon sicherte jeden Ordner bis ganz oben */
 const wurzelnGesichert = new Set<string>();
 
 /**
- * Legt die Wurzel samt fehlender Ordner darüber an. Der erste erfolgreiche Lauf je Prozess und Wurzel sichert jeden
- * Ordner über ihr bis zur Wurzel des Dateisystems, nicht nur, was `mkdir` neu anlegt: Das meldet es nur dem Aufruf, der
- * anlegt (Node.js, fs.mkdir mit `recursive`; Bun ebenso), und ein früherer Lauf kann zwischen `mkdir` und fsync
- * abgebrochen sein. Danach sichert jeder Lauf die Ordner über der Wurzel, die sein `mkdir` neu anlegt, etwa wenn die
- * Wurzel im laufenden Prozess neu entsteht. Wer gleichzeitig speichert, wartet auf denselben Lauf; scheitert er,
- * versucht es der nächste Aufruf neu.
+ * Legt die Wurzel samt fehlender Ordner darüber an. Solange kein Lauf je Prozess und Wurzel gelungen ist, sichert jeder
+ * jeden Ordner über ihr bis zur Wurzel des Dateisystems, nicht nur, wo `mkdir` einen Eintrag anlegt: Das meldet es nur
+ * dem Aufruf, der anlegt (Node.js, fs.mkdir mit `recursive`; Bun ebenso), und ein früherer Lauf kann zwischen `mkdir`
+ * und fsync abgebrochen sein. Danach sichert jeder Lauf die Ordner über der Wurzel, in denen sein `mkdir` einen Eintrag
+ * anlegt, etwa wenn die Wurzel im laufenden Prozess neu entsteht; scheitert er, sichert der nächste wieder bis ganz
+ * oben. Wer gleichzeitig speichert, wartet auf denselben Lauf.
  */
 function wurzelAnlegen(wurzel: string): Promise<void> {
   const laufend = wurzelLaeufe.get(wurzel);
   if (laufend) return laufend;
   const lauf = (async () => {
+    // Bis dieser Lauf gelingt, gilt die Wurzel als nicht gesichert
+    const warGesichert = wurzelnGesichert.delete(wurzel);
     const ersterNeuer = await mkdir(wurzel, { recursive: true, mode: ORDNER_RECHTE });
     if (dirname(wurzel) === wurzel) return;
-    const oben = !wurzelnGesichert.has(wurzel) ? parse(wurzel).root : ersterNeuer && dirname(ersterNeuer);
+    const oben = !warGesichert ? parse(wurzel).root : ersterNeuer && dirname(ersterNeuer);
     if (oben !== undefined) await Promise.all(bisHinauf(dirname(wurzel), oben).map(ordnerUeberWurzelSichern));
     wurzelnGesichert.add(wurzel);
   })().finally(() => wurzelLaeufe.delete(wurzel));
