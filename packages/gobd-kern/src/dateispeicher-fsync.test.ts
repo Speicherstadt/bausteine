@@ -1,6 +1,6 @@
 import type * as fs from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,7 +45,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const feld of Object.keys(eingriff)) delete eingriff[feld as keyof typeof eingriff];
-  await chmod(join(dir, "ablage"), 0o700).catch(() => {});
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -231,30 +230,6 @@ describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf eine sch
     expect(nach100ms).toBe("wartet");
   });
 
-  it("scheitert der fsync auf den Ordner einer schon liegenden Datei, scheitert speichern", async () => {
-    const speicher = dateispeicher({ verzeichnis: () => dir });
-    await speicher.speichern(inhalt);
-    eingriff.ordner = ordnerVon(speicher, inhalt);
-    eingriff.fehler = fehlerMit("EIO");
-    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EIO" });
-  });
-});
-
-// Über der Wurzel kann ein Eintrag aus einem früheren, abgebrochenen Lauf ungesichert sein: `mkdir` meldet neue Ordner
-// nur dem Aufruf, der sie anlegt. Deshalb sichert der erste Aufruf je Prozess alle Ordner über der Wurzel.
-describe.skipIf(process.platform === "win32")("dateispeicher, fsync über der Wurzel nach einem abgebrochenen Lauf", () => {
-  it("bricht der erste Lauf zwischen mkdir der Wurzel und dem fsync darüber ab, sichert der nächste die Ordner über ihr", async () => {
-    const wurzel = join(dir, "daten", "archiv");
-    const speicher = dateispeicher({ verzeichnis: () => wurzel });
-    eingriff.ordner = dir;
-    eingriff.fehler = fehlerMit("EIO");
-    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EIO" });
-    delete eingriff.fehler;
-    gesichert.length = 0;
-    await speicher.speichern(inhalt);
-    expect(gesichert).toEqual(expect.arrayContaining([join(dir, "daten"), dir]));
-  });
-
   it.each(Object.entries(aufrufe))("liegen Wurzel und Datei schon, ungesichert, sichert %s auch die Ordner über der Wurzel", async (_, aufruf) => {
     const wurzel = join(dir, "daten", "archiv");
     const speicher = dateispeicher({ verzeichnis: () => wurzel });
@@ -263,23 +238,12 @@ describe.skipIf(process.platform === "win32")("dateispeicher, fsync über der Wu
     expect(gesichert).toEqual(expect.arrayContaining(darueber(wurzel)));
   });
 
-  // Aus dem TDD-Review der Commits des Maintainers, Befund 1: Unter #102 sicherte jeder Aufruf, was sein mkdir anlegte
-  it("legt ein späteres speichern die Wurzel und den Ordner über ihr neu an, sichert es die Ordner über der Wurzel", async () => {
-    const wurzel = join(dir, "daten", "archiv");
-    const speicher = dateispeicher({ verzeichnis: () => wurzel });
+  it("scheitert der fsync auf den Ordner einer schon liegenden Datei, scheitert speichern", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
     await speicher.speichern(inhalt);
-    await rm(join(dir, "daten"), { recursive: true });
-    gesichert.length = 0;
-    await speicher.speichern(inhalt);
-    expect(gesichert).toEqual(expect.arrayContaining([join(dir, "daten"), dir]));
-  });
-
-  it.each(["EINVAL", "EBADF"])("kennt ein Ordner über der Wurzel keinen fsync (%s), speichert es ohne ihn", async (code) => {
-    const speicher = dateispeicher({ verzeichnis: () => join(dir, "archiv") });
-    eingriff.ordner = dir;
-    eingriff.fehler = fehlerMit(code);
-    const hash = await speicher.speichern(inhalt);
-    expect(await readFile(speicher.pfad(hash))).toEqual(Buffer.from(inhalt));
+    eingriff.ordner = ordnerVon(speicher, inhalt);
+    eingriff.fehler = fehlerMit("EIO");
+    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EIO" });
   });
 });
 
@@ -298,7 +262,7 @@ describe.skipIf(process.platform === "win32")("dateispeicher, Reihenfolge", () =
     expect(liegtBeimFsync).toBe(true);
   });
 
-  // Aus dem TDD-Review der Commits des Maintainers, Befund 2. README: „atomar geschrieben“
+  // README: „atomar geschrieben“
   it("scheitert der fsync der neuen Datei, liegt unter ihrem Namen nichts", async () => {
     const speicher = dateispeicher({ verzeichnis: () => dir });
     const ziel = speicher.pfad(sha256Of(inhalt));
@@ -309,9 +273,8 @@ describe.skipIf(process.platform === "win32")("dateispeicher, Reihenfolge", () =
   });
 });
 
-// Wie in secrets (`key-file-durable.ts`, #108): EINVAL meldet ein Dateisystem ohne fsync, EBADF ein System, das nur
-// sichert, was zum Schreiben offen ist (die schon liegende Datei ist nur zum Lesen offen). Jeder andere Fehler bleibt
-// einer, in der Wurzel auch EACCES.
+// EINVAL und EBADF übergeht `syncUeber` in dateien.ts, wie secrets (#108); Fehler an der Grenze zur Wurzel prüft
+// dateispeicher-fsync-wurzel.test.ts
 describe.skipIf(process.platform === "win32")("dateispeicher, Dateisystem ohne fsync", () => {
   it.each(["EINVAL", "EBADF"])("speichert weiter, wenn der fsync auf einen Ordner in der Wurzel mit %s scheitert", async (code) => {
     const speicher = dateispeicher({ verzeichnis: () => dir });
@@ -336,24 +299,5 @@ describe.skipIf(process.platform === "win32")("dateispeicher, Dateisystem ohne f
     eingriff.fehler = fehlerMit(code);
     await speicher.speichern(inhalt);
     expect(gesichert).toContain(dirname(ziel));
-  });
-
-  it("in der Wurzel lässt EACCES beim fsync speichern scheitern, anders als über ihr", async () => {
-    const speicher = dateispeicher({ verzeichnis: () => dir });
-    eingriff.ordner = ordnerVon(speicher, inhalt);
-    eingriff.fehler = fehlerMit("EACCES");
-    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EACCES" });
-  });
-});
-
-// Als root gelten die Rechte nicht
-describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)("dateispeicher, Ordner über der Wurzel ohne Leserecht", () => {
-  it("speichert in eine neue Wurzel unter einem Ordner, in den es schreiben, den es aber nicht lesen darf", async () => {
-    // Schreiben und Betreten (0300) reicht für mkdir; fsync braucht den Ordner zum Lesen geöffnet
-    await mkdir(join(dir, "ablage"), { mode: 0o300 });
-    await chmod(join(dir, "ablage"), 0o300);
-    const speicher = dateispeicher({ verzeichnis: () => join(dir, "ablage", "archiv") });
-    const hash = await speicher.speichern(inhalt);
-    expect(await readFile(speicher.pfad(hash))).toEqual(Buffer.from(inhalt));
   });
 });
