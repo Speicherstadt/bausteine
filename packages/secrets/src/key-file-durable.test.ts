@@ -50,7 +50,7 @@ const above = (folder: string): string[] => {
 
 // A new file, and a new entry in a folder, survive a crash only with an fsync on the file and on that folder (fsync(2),
 // DESCRIPTION). A key file lost that way takes with it everything encrypted with its key.
-describe("Key file, made durable when it is created", () => {
+describe("Key file, made durable at every start", () => {
   it("makes the new key file durable before it returns", async () => {
     const file = join(dir, "secret.key");
     await loadKeyFile(file);
@@ -79,13 +79,58 @@ describe("Key file, made durable when it is created", () => {
     },
   );
 
-  it("gives an existing key file no fsync", async () => {
-    const file = join(dir, "secret.key");
+  it.skipIf(process.platform === "win32")("makes an existing key file durable as well, and every folder up to the top", async () => {
+    const file = join(dir, "keys", "secret.key");
     await loadKeyFile(file);
     synced.files.length = 0;
     synced.folders.length = 0;
     await loadKeyFile(file);
-    expect(synced).toEqual({ files: [], folders: [] });
+    expect(synced.files).toEqual([file]);
+    expect([...synced.folders].sort()).toEqual([join(dir, "keys"), dir, ...above(dir)].sort());
+  });
+
+  // The start before may have failed at its fsync or stopped short of it, as before a restart by the orchestrator
+  it.skipIf(process.platform === "win32").each(["the key file", "its folder"])(
+    "makes the key file durable at the next start when the fsync of %s failed at the first",
+    async (what) => {
+      const file = join(dir, "secret.key");
+      failing.path = what === "the key file" ? file : dir;
+      failing.error = failure("EIO");
+      await expect(loadKeyFile(file)).rejects.toMatchObject({ code: "EIO" });
+      delete failing.path;
+      synced.files.length = 0;
+      synced.folders.length = 0;
+      expect(await loadKeyFile(file)).toHaveLength(1);
+      expect(synced.files).toEqual([file]);
+      expect(synced.folders).toContain(dir);
+    },
+  );
+
+  // Whichever loses the race (EEXIST) or finds the file first still empty must not go on before the file is durable
+  it.skipIf(process.platform === "win32")("makes the key file durable in each of two starts at once", async () => {
+    const file = join(dir, "secret.key");
+    const [first, second] = await Promise.all([loadKeyFile(file), loadKeyFile(file)]);
+    expect(second).toEqual(first);
+    expect(synced.files).toEqual([file, file]);
+    expect(synced.folders.filter((folder) => folder === dir)).toEqual([dir, dir]);
+  });
+
+  it.skipIf(process.platform === "win32")("fails the start when the fsync of an existing key file fails", async () => {
+    const file = join(dir, "secret.key");
+    await loadKeyFile(file);
+    failing.path = file;
+    failing.error = failure("EIO");
+    await expect(loadKeyFile(file)).rejects.toMatchObject({ code: "EIO", message: expect.stringContaining(file) });
+  });
+
+  // A file system without fsync (EINVAL, some EBADF for what is opened for reading) leaves nothing to do
+  it.each(["EINVAL", "EBADF"])("goes on when the fsync of the key file fails with %s, at the first start and the next", async (code) => {
+    const file = join(dir, "secret.key");
+    failing.path = file;
+    failing.error = failure(code);
+    const keys = await loadKeyFile(file);
+    expect(keys).toHaveLength(1);
+    expect(await loadKeyFile(file)).toEqual(keys);
   });
 
   it("fails the start when the fsync of the new key file fails", async () => {
@@ -114,12 +159,15 @@ describe("Key file, made durable when it is created", () => {
   });
 
   // Tells the package it runs on Windows, as key-file-owner.test.ts does
-  it("on Windows makes the new key file durable and leaves every folder out", async () => {
+  // Windows flushes a file only through a handle opened for writing (FlushFileBuffers), and a file that is there is
+  // opened for reading only
+  it("on Windows makes the new key file durable, leaves every folder out and an existing file", async () => {
     const file = join(dir, "data", "secret.key");
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
     if (!platform) throw new Error("process.platform cannot be replaced");
     try {
       Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+      expect(await loadKeyFile(file)).toHaveLength(1);
       expect(await loadKeyFile(file)).toHaveLength(1);
     } finally {
       Object.defineProperty(process, "platform", platform);
