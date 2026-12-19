@@ -1,13 +1,18 @@
 import type * as fs from "node:fs/promises";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dateispeicher } from "./dateispeicher.ts";
+import { type Dateispeicher, dateispeicher, sha256Of } from "./dateispeicher.ts";
 import { testVerschluesselung } from "./testing/verschluesselung.ts";
 
-/** Ordner, auf die `speichern` fsync aufgerufen hat, in der Reihenfolge der Aufrufe */
+/** Ordner, auf die `speichern` fsync aufgerufen hat */
 const gesichert: string[] = [];
+/**
+ * Eingriff in das fsync der temporären Datei zu `ziel` oder in das des Ordners `ordner`: anhalten, bis `weiter` erfüllt
+ * ist, oder mit `fehler` scheitern
+ */
+const eingriff: { ziel?: string; ordner?: string; erreicht?: () => void; weiter?: Promise<void>; fehler?: Error } = {};
 
 vi.mock("node:fs/promises", async (original) => {
   const echt = await original<typeof fs>();
@@ -15,6 +20,11 @@ vi.mock("node:fs/promises", async (original) => {
     const handle = await echt.open(pfad, ...rest);
     const sync = handle.sync.bind(handle);
     handle.sync = async () => {
+      if (String(pfad) === eingriff.ordner || (eingriff.ziel !== undefined && String(pfad).startsWith(`${eingriff.ziel}.`))) {
+        if (eingriff.fehler) throw eingriff.fehler;
+        eingriff.erreicht?.();
+        await eingriff.weiter;
+      }
       if ((await handle.stat()).isDirectory()) gesichert.push(String(pfad));
       return sync();
     };
@@ -29,13 +39,53 @@ beforeEach(async () => {
   gesichert.length = 0;
 });
 afterEach(async () => {
+  for (const feld of Object.keys(eingriff)) delete eingriff[feld as keyof typeof eingriff];
+  await chmod(join(dir, "ablage"), 0o700).catch(() => {});
   await rm(dir, { recursive: true, force: true });
 });
 
 const inhalt = new TextEncoder().encode("Rechnung 2026-001 über 119,00 €");
+const kandidaten = Array.from({ length: 2000 }, (_, i) => new TextEncoder().encode(`Rechnung 2026-${i} über 119,00 €`));
+const ordnerVon = (speicher: Dateispeicher, bytes: Uint8Array) => dirname(speicher.pfad(sha256Of(bytes)));
+
+/** Zwei Inhalte, deren Dateien im selben oder in verschiedenen Ordnern `ab/` liegen */
+function paar(speicher: Dateispeicher, selberOrdner: boolean): [Uint8Array, Uint8Array] {
+  const [a] = kandidaten as [Uint8Array];
+  const b = kandidaten.slice(1).find((k) => (ordnerVon(speicher, k) === ordnerVon(speicher, a)) === selberOrdner);
+  if (!b) throw new Error("kein passender Inhalt");
+  return [a, b];
+}
+
+/** Hält das fsync an, auf das `eingriff` zielt: `erreicht` erfüllt sich dort, `freigeben` lässt es weiterlaufen */
+function anhalten() {
+  const freigabe = { geben: () => {} };
+  eingriff.weiter = new Promise<void>((weiter) => {
+    freigabe.geben = weiter;
+  });
+  const erreicht = new Promise<void>((r) => {
+    eingriff.erreicht = r;
+  });
+  return { erreicht, freigeben: () => freigabe.geben() };
+}
+
+/**
+ * Der erste Aufruf legt die Ordner an und steht dann vor dem fsync seiner Datei; der zweite läuft in der Zeit ganz durch.
+ * Gibt zurück, welche Ordner gesichert waren, als der zweite zurückkehrte.
+ */
+async function zweiGleichzeitig(speicher: Dateispeicher, a: Uint8Array, b: Uint8Array): Promise<string[]> {
+  const { erreicht, freigeben } = anhalten();
+  eingriff.ziel = speicher.pfad(sha256Of(a));
+  const erster = speicher.speichern(a);
+  await erreicht;
+  await speicher.speichern(b);
+  const beimZweiten = [...gesichert];
+  freigeben();
+  await erster;
+  return beimZweiten;
+}
 
 // Ein neuer Eintrag in einem Ordner überlebt einen Absturz erst mit fsync auf diesen Ordner (fsync(2), DESCRIPTION).
-describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf neu angelegte Ordner", () => {
+describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf die Ordner", () => {
   it("sichert jeden Ordner, den speichern anlegt, und den Ordner darüber", async () => {
     const wurzel = join(dir, "daten", "archiv");
     const speicher = dateispeicher({ verzeichnis: () => wurzel });
@@ -52,12 +102,79 @@ describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf neu ange
     expect([...gesichert].sort()).toEqual([join(dir, "archiv"), join(dir, "archiv", "enc"), join(dir, "archiv", "enc", "t1"), ordner].sort());
   });
 
-  it("sichert ohne neuen Ordner nur den Ordner der Datei", async () => {
-    const speicher = dateispeicher({ verzeichnis: () => dir });
+  it("sichert ohne neuen Ordner die Ordner bis zur Wurzel, nicht darüber", async () => {
+    const wurzel = join(dir, "archiv");
+    const speicher = dateispeicher({ verzeichnis: () => wurzel });
     const hash = await speicher.speichern(inhalt);
     await rm(speicher.pfad(hash));
     gesichert.length = 0;
     await speicher.speichern(inhalt);
-    expect(gesichert).toEqual([dirname(speicher.pfad(hash))]);
+    expect([...gesichert].sort()).toEqual([wurzel, dirname(speicher.pfad(hash))].sort());
+  });
+});
+
+// Kehrt `speichern` zurück, ist jeder neue Eintrag auf dem Weg zur Datei gesichert, gleich welcher Aufruf ihn anlegte.
+describe.skipIf(process.platform === "win32")("dateispeicher, fsync bei gleichzeitigem Speichern in neue Ordner", () => {
+  it("zwei Dateien in denselben neuen Ordner ab/: der zweite Aufruf sichert auch dessen Eintrag in der Wurzel", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    const [a, b] = paar(speicher, true);
+    const beimZweiten = await zweiGleichzeitig(speicher, a, b);
+    expect(beimZweiten).toEqual(expect.arrayContaining([ordnerVon(speicher, b), dir]));
+  });
+
+  it("verschlüsselt, erster Schlüssel: der zweite Aufruf sichert auch enc/<id> und enc, die der erste gerade angelegt hat", async () => {
+    const wurzel = join(dir, "archiv");
+    await mkdir(wurzel);
+    const speicher = dateispeicher({ verzeichnis: () => wurzel, verschluesselung: testVerschluesselung(Buffer.alloc(32, 7)) });
+    const [a, b] = paar(speicher, false);
+    const beimZweiten = await zweiGleichzeitig(speicher, a, b);
+    expect(beimZweiten).toEqual(expect.arrayContaining([ordnerVon(speicher, b), join(wurzel, "enc", "t1"), join(wurzel, "enc"), wurzel]));
+  });
+
+  it("erster Start: der zweite Aufruf sichert auch die neue Wurzel und die neuen Ordner darüber", async () => {
+    const wurzel = join(dir, "daten", "archiv");
+    const speicher = dateispeicher({ verzeichnis: () => wurzel });
+    const [a, b] = paar(speicher, false);
+    const beimZweiten = await zweiGleichzeitig(speicher, a, b);
+    expect(beimZweiten).toEqual(expect.arrayContaining([ordnerVon(speicher, b), wurzel, join(dir, "daten"), dir]));
+  });
+
+  it("erster Start: wer speichert, während die Ordner über der neuen Wurzel gesichert werden, kehrt erst danach zurück", async () => {
+    const wurzel = join(dir, "daten", "archiv");
+    const speicher = dateispeicher({ verzeichnis: () => wurzel });
+    const [a, b] = paar(speicher, false);
+    const { erreicht, freigeben } = anhalten();
+    eingriff.ordner = dir;
+    const erster = speicher.speichern(a);
+    await erreicht;
+    const zweiter = speicher.speichern(b).then(() => [...gesichert]);
+    // Ohne zu warten wäre der zweite Aufruf in der Zeit durch, ohne dass `dir` gesichert ist
+    await new Promise((r) => setTimeout(r, 100));
+    freigeben();
+    expect(await zweiter).toContain(dir);
+    await erster;
+  });
+
+  it("nach einem abgebrochenen Speichern sind die Ordner gesichert, die der abgebrochene Aufruf angelegt hat", async () => {
+    const wurzel = join(dir, "daten", "archiv");
+    const speicher = dateispeicher({ verzeichnis: () => wurzel });
+    eingriff.ziel = speicher.pfad(sha256Of(inhalt));
+    eingriff.fehler = Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "ENOSPC" });
+    delete eingriff.ziel;
+    await speicher.speichern(inhalt);
+    expect(gesichert).toEqual(expect.arrayContaining([ordnerVon(speicher, inhalt), wurzel, join(dir, "daten"), dir]));
+  });
+});
+
+// Als root gelten die Rechte nicht
+describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)("dateispeicher, Ordner über der Wurzel ohne Leserecht", () => {
+  it("speichert in eine neue Wurzel unter einem Ordner, in den es schreiben, den es aber nicht lesen darf", async () => {
+    // Schreiben und Betreten (0300) reicht für mkdir; fsync braucht den Ordner zum Lesen geöffnet
+    await mkdir(join(dir, "ablage"), { mode: 0o300 });
+    await chmod(join(dir, "ablage"), 0o300);
+    const speicher = dateispeicher({ verzeichnis: () => join(dir, "ablage", "archiv") });
+    const hash = await speicher.speichern(inhalt);
+    expect(await readFile(speicher.pfad(hash))).toEqual(Buffer.from(inhalt));
   });
 });
