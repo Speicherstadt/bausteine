@@ -1,5 +1,5 @@
 import { constants, type FileHandle, open } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, sep } from "node:path";
 import { named } from "./named.ts";
 
 /**
@@ -45,9 +45,13 @@ const syncFolder = async (folder: string): Promise<void> => {
 
 /**
  * fsync on every folder from that of `file` up to the top, so that the entry of the file in its folder, and that of
- * each folder in the one above, survives a crash. From the absolute path: a relative one ends at the working directory.
- * One after the other, each with one file open: the folders need no more files left to open than reading the key file does.
+ * each folder in the one above, survives a crash. One after the other, each with one file open: the folders need no
+ * more files left to open than reading the key file does.
  */
 export const syncFolders = async (file: string): Promise<void> => {
-  for (const folder of upToTheTop(dirname(resolve(file)))) await syncFolder(folder);
+  // A relative path goes on from the working directory, put in front as text: a relative one would end there. Not
+  // resolve, which takes ".." away by the text of the path, where the system goes up from the folder it has reached,
+  // through a link too (path_resolution(7)).
+  const absolute = isAbsolute(file) ? file : `${process.cwd()}${sep}${file}`;
+  for (const folder of upToTheTop(dirname(absolute))) await syncFolder(folder);
 };
