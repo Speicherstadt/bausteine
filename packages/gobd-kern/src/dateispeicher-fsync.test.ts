@@ -179,18 +179,33 @@ const aufrufe = {
   },
 };
 
+/** Legt die Datei zu `inhalt` mit `roh` ab wie ein Aufruf, der nach dem Umbenennen abbrach: Datei und Ordner liegen, nichts ist gesichert */
+async function liegtUngesichert(speicher: Dateispeicher, roh: Uint8Array): Promise<string> {
+  const ziel = speicher.pfad(sha256Of(inhalt));
+  await mkdir(dirname(ziel), { recursive: true });
+  await writeFile(ziel, roh);
+  return ziel;
+}
+
 // Eine Datei, die schon liegt, ist damit nicht sicher: Ein Aufruf kann nach dem Umbenennen vor seinem fsync abgebrochen
 // sein oder noch laufen, oder sie kam von außen. `haben dateien-umstellen` löscht nach `speichern` die alte Fassung.
 describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf eine schon liegende Datei", () => {
   it.each(Object.entries(aufrufe))("liegt die Datei schon, ohne gesichert zu sein, sichert %s sie und jeden Ordner bis zur Wurzel", async (_, aufruf) => {
     const wurzel = join(dir, "archiv");
     const speicher = dateispeicher({ verzeichnis: () => wurzel });
-    const ziel = speicher.pfad(sha256Of(inhalt));
-    // Wie nach einem Aufruf, der nach dem Umbenennen abbrach: Datei und Ordner liegen, nichts davon ist gesichert
-    await mkdir(dirname(ziel), { recursive: true });
-    await writeFile(ziel, inhalt);
+    const ziel = await liegtUngesichert(speicher, inhalt);
     await aufruf(speicher);
     expect([...gesichert].sort()).toEqual([wurzel, dirname(ziel)].sort());
+    expect(dateienGesichert).toEqual([ziel]);
+  });
+
+  it.each(Object.entries(aufrufe))("verschlüsselt ebenso: %s sichert die Datei und jeden Ordner bis zur Wurzel, auch enc und enc/<id>", async (_, aufruf) => {
+    const wurzel = join(dir, "archiv");
+    const verschluesselung = testVerschluesselung(Buffer.alloc(32, 7));
+    const speicher = dateispeicher({ verzeichnis: () => wurzel, verschluesselung });
+    const ziel = await liegtUngesichert(speicher, verschluesselung.verschluesseln(inhalt, speicher.name(sha256Of(inhalt))));
+    await aufruf(speicher);
+    expect([...gesichert].sort()).toEqual([wurzel, join(wurzel, "enc"), join(wurzel, "enc", "t1"), dirname(ziel)].sort());
     expect(dateienGesichert).toEqual([ziel]);
   });
 
