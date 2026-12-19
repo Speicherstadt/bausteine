@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, type Stats } from "node:fs";
 import { constants, type FileHandle, mkdir, open } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Key, parseKey } from "./key.ts";
 
@@ -303,7 +303,7 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
 
 const read = async (file: string): Promise<KeyRing | undefined> => {
   let found = await look(file);
-  // Creating the file and writing the key into it are two steps (loadKeyFile): an empty file is most likely another
+  // Creating the file and writing the key into it are two steps (create): an empty file is most likely another
   // start between them and gets a moment to finish. Every look opens the file anew and judges it anew. The moment is
   // measured by the clock, not in looks: a look takes its time, more so under load.
   const until = performance.now() + WRITE_WAIT_MS;
@@ -321,17 +321,22 @@ const upToTheTop = (folder: string): string[] => (dirname(folder) === folder ? [
 /**
  * fsync on a folder, so that a new entry in it survives a crash (fsync(2), DESCRIPTION). Windows refuses it (EPERM), so
  * there it is left out. So is a folder the app may not read, which cannot be opened for it: a folder above the key file
- * need not be the app's, and PostgreSQL leaves such a folder out as well (fsync_fname_ext in src/backend/storage/file/fd.c).
+ * need not be the app's. And so is one whose file system has no fsync for folders (EINVAL, EBADF). PostgreSQL leaves out
+ * both as well (fsync_fname_ext in src/backend/storage/file/fd.c).
  */
 const syncFolder = async (folder: string): Promise<void> => {
   if (process.platform === "win32") return;
-  const handle = await open(folder, "r").catch((error: unknown) => {
+  // O_DIRECTORY: something else put in the place of the folder is refused at once; a FIFO would keep the start waiting
+  const handle = await open(folder, constants.O_RDONLY | constants.O_DIRECTORY).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === "EACCES") return undefined;
     throw error;
   });
   if (!handle) return;
   try {
     await handle.sync();
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== "EINVAL" && code !== "EBADF") throw named(folder, error);
   } finally {
     await handle.close();
   }
@@ -348,10 +353,13 @@ const create = async (file: string, line: Uint8Array): Promise<void> => {
   try {
     await handle.writeFile(line);
     await handle.sync();
+  } catch (error) {
+    throw named(file, error);
   } finally {
     await handle.close();
   }
-  await Promise.all(upToTheTop(dirname(file)).map(syncFolder));
+  // From the absolute path: a relative one ends at the working directory
+  await Promise.all(upToTheTop(dirname(resolve(file))).map(syncFolder));
 };
 
 /**

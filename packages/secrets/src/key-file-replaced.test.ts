@@ -81,9 +81,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     stat: followed(real.stat, "first step", "first look"),
     chmod: preceded(real.chmod, "before chmod"),
     open: async (...args: Parameters<typeof real.open>) => {
-      // Creating the key file ("wx") and opening a folder for its fsync ("r") are no looks at the key file
-      if (args[1] === "wx") await reached("before create");
-      if (args[1] === "wx" || args[1] === "r") return real.open(...args);
+      // Creating the key file ("wx") and opening a folder for its fsync (O_DIRECTORY) are no looks at the key file
+      const [, flags] = args;
+      if (flags === "wx") await reached("before create");
+      if (flags === "wx" || (typeof flags === "number" && (flags & real.constants.O_DIRECTORY) !== 0)) return real.open(...args);
       const handle = await real.open(...args);
       handle.read = followedRead(handle.read.bind(handle));
       handle.stat = followed(handle.stat.bind(handle), "first look") as typeof handle.stat;
