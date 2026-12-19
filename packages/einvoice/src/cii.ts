@@ -216,6 +216,7 @@ function settlement(invoice: Ubl) {
     txt("ram:PaymentReference", means[0]?.["cbc:PaymentID"]),
     txt("ram:TaxCurrencyCode", invoice["cbc:TaxCurrencyCode"]),
     txt("ram:InvoiceCurrencyCode", invoice["cbc:DocumentCurrencyCode"]),
+    elIf("ram:PayeeTradeParty", [txt("ram:Name", invoice["cac:PayeeParty"]?.["cac:PartyName"]["cbc:Name"])]),
     ...means.map(paymentMeans),
     ...invoice["cac:TaxTotal"].flatMap((total) => list(total["cac:TaxSubtotal"]).map(headerTax)),
     period &&

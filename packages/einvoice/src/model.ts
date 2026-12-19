@@ -136,6 +136,8 @@ export interface Invoice {
   "cac:AdditionalDocumentReference"?: AdditionalDocumentReference[];
   "cac:AccountingSupplierParty": { "cac:Party": Party };
   "cac:AccountingCustomerParty": { "cac:Party": Party };
+  /** BG-10, if the invoice is payable to a party other than the seller. */
+  "cac:PayeeParty"?: { "cac:PartyName": { "cbc:Name": string } };
   "cac:Delivery"?: Delivery;
   "cac:PaymentMeans"?: PaymentMeans[];
   "cac:PaymentTerms"?: { "cbc:Note": string };

@@ -71,6 +71,27 @@ const invoice: Invoice = {
   ],
 };
 
+const withPayee = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": "Factor & Partner" } } };
+
+it("keeps the separate payee between buyer and payment means in UBL (BG-10)", () => {
+  const xml = ublXml(withPayee).replace(/>\s+</g, "><");
+  expect(xml).toContain(
+    "</cac:AccountingCustomerParty><cac:PayeeParty><cac:PartyName><cbc:Name>Factor &amp; Partner</cbc:Name></cac:PartyName></cac:PayeeParty><cac:PaymentMeans>",
+  );
+  expect(xml).toContain("<cbc:RegistrationName>Muster &amp; Söhne GmbH</cbc:RegistrationName>");
+  expect(ublXml(invoice)).not.toContain("cac:PayeeParty");
+});
+
+it.each(["xrechnung", "factur-x"] as const)("keeps the separate payee in CII settlement for %s (BG-10)", (profile) => {
+  const xml = ciiXml(withPayee, profile).replace(/>\s+</g, "><");
+  expect(xml).toContain(
+    "</ram:InvoiceCurrencyCode><ram:PayeeTradeParty><ram:Name>Factor &amp; Partner</ram:Name></ram:PayeeTradeParty><ram:SpecifiedTradeSettlementPaymentMeans>",
+  );
+  expect(xml).toContain("<ram:SellerTradeParty>");
+  expect(xml).toContain("<ram:Name>Muster &amp; Söhne GmbH</ram:Name>");
+  expect(ciiXml(invoice, profile)).not.toContain("ram:PayeeTradeParty");
+});
+
 /** Well-formed tree check: every opened element is closed in reverse order; returns the root name */
 function rootOf(xml: string): string {
   expect(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>\n')).toBe(true);
