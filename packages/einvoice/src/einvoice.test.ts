@@ -92,6 +92,19 @@ it.each(["xrechnung", "factur-x"] as const)("keeps the separate payee in CII set
   expect(ciiXml(invoice, profile)).not.toContain("ram:PayeeTradeParty");
 });
 
+const payeeWriters = [
+  ["UBL", ublXml],
+  ["XRechnung CII", (data: Invoice) => ciiXml(data, "xrechnung")],
+  ["Factur-X", (data: Invoice) => ciiXml(data, "factur-x")],
+] as const;
+
+it.each(payeeWriters)("rejects a declared payee without BT-59 in %s", (_format, write) => {
+  for (const name of ["", " \t "]) {
+    const data = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": name } } };
+    expect(() => write(data)).toThrow("BT-59");
+  }
+});
+
 /** Well-formed tree check: every opened element is closed in reverse order; returns the root name */
 function rootOf(xml: string): string {
   expect(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>\n')).toBe(true);
