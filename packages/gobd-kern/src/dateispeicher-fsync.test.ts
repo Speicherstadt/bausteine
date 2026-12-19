@@ -1,13 +1,15 @@
 import type * as fs from "node:fs/promises";
-import { chmod, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Dateispeicher, dateispeicher, sha256Of } from "./dateispeicher.ts";
+import { type AuflistbarerDateispeicher, type Dateispeicher, dateispeicher, sha256Of } from "./dateispeicher.ts";
 import { testVerschluesselung } from "./testing/verschluesselung.ts";
 
 /** Ordner, auf die `speichern` fsync aufgerufen hat */
 const gesichert: string[] = [];
+/** Dateien, auf die `speichern` fsync aufgerufen hat, temporäre eingeschlossen */
+const dateienGesichert: string[] = [];
 /**
  * Eingriff in das fsync der temporären Datei zu `ziel` oder in das des Ordners `ordner`: anhalten, bis `weiter` erfüllt
  * ist, oder mit `fehler` scheitern
@@ -25,7 +27,7 @@ vi.mock("node:fs/promises", async (original) => {
         eingriff.erreicht?.();
         await eingriff.weiter;
       }
-      if ((await handle.stat()).isDirectory()) gesichert.push(String(pfad));
+      ((await handle.stat()).isDirectory() ? gesichert : dateienGesichert).push(String(pfad));
       return sync();
     };
     return handle;
@@ -37,6 +39,7 @@ let dir: string;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "gobd-kern-"));
   gesichert.length = 0;
+  dateienGesichert.length = 0;
 });
 afterEach(async () => {
   for (const feld of Object.keys(eingriff)) delete eingriff[feld as keyof typeof eingriff];
@@ -47,6 +50,7 @@ afterEach(async () => {
 const inhalt = new TextEncoder().encode("Rechnung 2026-001 über 119,00 €");
 const kandidaten = Array.from({ length: 2000 }, (_, i) => new TextEncoder().encode(`Rechnung 2026-${i} über 119,00 €`));
 const ordnerVon = (speicher: Dateispeicher, bytes: Uint8Array) => dirname(speicher.pfad(sha256Of(bytes)));
+const fehlerMit = (code: string) => Object.assign(new Error(`${code}: Fehler beim fsync`), { code });
 
 /** Zwei Inhalte, deren Dateien im selben oder in verschiedenen Ordnern `ab/` liegen */
 function paar(speicher: Dateispeicher, selberOrdner: boolean): [Uint8Array, Uint8Array] {
@@ -159,11 +163,57 @@ describe.skipIf(process.platform === "win32")("dateispeicher, fsync bei gleichze
     const wurzel = join(dir, "daten", "archiv");
     const speicher = dateispeicher({ verzeichnis: () => wurzel });
     eingriff.ziel = speicher.pfad(sha256Of(inhalt));
-    eingriff.fehler = Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+    eingriff.fehler = fehlerMit("ENOSPC");
     await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "ENOSPC" });
     delete eingriff.ziel;
     await speicher.speichern(inhalt);
     expect(gesichert).toEqual(expect.arrayContaining([ordnerVon(speicher, inhalt), wurzel, join(dir, "daten"), dir]));
+  });
+});
+
+const aufrufe = {
+  speichern: (speicher: Dateispeicher) => speicher.speichern(inhalt),
+  rohSpeichern: async (speicher: AuflistbarerDateispeicher) => {
+    const name = speicher.name(sha256Of(inhalt));
+    return speicher.rohSpeichern(name, await speicher.rohLaden(name));
+  },
+};
+
+// Eine Datei, die schon liegt, ist damit nicht sicher: Ein Aufruf kann nach dem Umbenennen vor seinem fsync abgebrochen
+// sein oder noch laufen, oder sie kam von außen. `haben dateien-umstellen` löscht nach `speichern` die alte Fassung.
+describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf eine schon liegende Datei", () => {
+  it.each(Object.entries(aufrufe))("liegt die Datei schon, ohne gesichert zu sein, sichert %s sie und jeden Ordner bis zur Wurzel", async (_, aufruf) => {
+    const wurzel = join(dir, "archiv");
+    const speicher = dateispeicher({ verzeichnis: () => wurzel });
+    const ziel = speicher.pfad(sha256Of(inhalt));
+    // Wie nach einem Aufruf, der nach dem Umbenennen abbrach: Datei und Ordner liegen, nichts davon ist gesichert
+    await mkdir(dirname(ziel), { recursive: true });
+    await writeFile(ziel, inhalt);
+    await aufruf(speicher);
+    expect([...gesichert].sort()).toEqual([wurzel, dirname(ziel)].sort());
+    expect(dateienGesichert).toEqual([ziel]);
+  });
+
+  it("von zwei gleichzeitigen Aufrufen mit demselben Inhalt kehrt der zweite erst nach einem fsync auf den Ordner zurück", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    const { erreicht, freigeben } = anhalten();
+    eingriff.ordner = ordnerVon(speicher, inhalt);
+    const erster = speicher.speichern(inhalt);
+    // Der erste hat umbenannt und steht vor dem fsync auf den Ordner; der zweite findet die Datei unbeschädigt
+    await erreicht;
+    const zweiter = speicher.speichern(inhalt).then(() => "zurück");
+    const nach100ms = await Promise.race([zweiter, new Promise((r) => setTimeout(() => r("wartet"), 100))]);
+    freigeben();
+    await Promise.all([erster, zweiter]);
+    expect(nach100ms).toBe("wartet");
+  });
+
+  it("scheitert der fsync auf den Ordner einer schon liegenden Datei, scheitert speichern", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    await speicher.speichern(inhalt);
+    eingriff.ordner = ordnerVon(speicher, inhalt);
+    eingriff.fehler = fehlerMit("EIO");
+    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EIO" });
   });
 });
 
