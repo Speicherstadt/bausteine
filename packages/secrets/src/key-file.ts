@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, type Stats } from "node:fs";
-import { constants, type FileHandle, mkdir, open, writeFile } from "node:fs/promises";
+import { constants, type FileHandle, mkdir, open } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Key, parseKey } from "./key.ts";
@@ -315,14 +315,54 @@ const read = async (file: string): Promise<KeyRing | undefined> => {
   return found === "empty" ? keysOf(file, "") : found;
 };
 
+/** The folder and every folder above it */
+const upToTheTop = (folder: string): string[] => (dirname(folder) === folder ? [folder] : [folder, ...upToTheTop(dirname(folder))]);
+
+/**
+ * fsync on a folder, so that a new entry in it survives a crash (fsync(2), DESCRIPTION). Windows refuses it (EPERM), so
+ * there it is left out. So is a folder the app may not read, which cannot be opened for it: a folder above the key file
+ * need not be the app's, and PostgreSQL leaves such a folder out as well (fsync_fname_ext in src/backend/storage/file/fd.c).
+ */
+const syncFolder = async (folder: string): Promise<void> => {
+  if (process.platform === "win32") return;
+  const handle = await open(folder, "r").catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === "EACCES") return undefined;
+    throw error;
+  });
+  if (!handle) return;
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+};
+
+/**
+ * Creates the key file with `line` in it, then makes it durable with fsync: the file, and every folder from its own up
+ * to the top, not only those this start created. mkdir names a new folder only to the start that created it, and another
+ * start may have created folders and stopped before the file. It happens once, at the first start.
+ */
+const create = async (file: string, line: Uint8Array): Promise<void> => {
+  // "wx" fails if the file appeared meanwhile, so two starts at once cannot end up with two keys
+  const handle = await open(file, "wx", OWNER_ONLY);
+  try {
+    await handle.writeFile(line);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await Promise.all(upToTheTop(dirname(file)).map(syncFolder));
+};
+
 /**
  * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
- * 0700; an existing file is read, and refused if it is not a regular file, if it belongs to another user than the app's
- * or root, if it shows a uid that may be that of users a user namespace does not map and the system does not say it is
- * the app's own (README, "Key file"), if its group or others may write to it, if it is larger than 64 KiB, if a line of
- * it is not a key or repeats one, or if it holds no key. Any other right of its group or others is taken away (mode
- * 0600), except on a read-only file system, where the file is left as it is; where it cannot be taken away, the file is
- * refused. Without a file left to open or memory to spare for the checks, the start fails.
+ * 0700, and made durable before the start goes on; an existing file is read, and refused if it is not a regular file,
+ * if it belongs to another user than the app's or root, if it shows a uid that may be that of users a user namespace
+ * does not map and the system does not say it is the app's own (README, "Key file"), if its group or others may write
+ * to it, if it is larger than 64 KiB, if a line of it is not a key or repeats one, or if it holds no key. Any other
+ * right of its group or others is taken away (mode 0600), except on a read-only file system, where the file is left as
+ * it is; where it cannot be taken away, the file is refused. Without a file left to open or memory to spare for the
+ * checks, the start fails.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const existing = await read(file);
@@ -331,9 +371,7 @@ export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   await mkdir(dirname(file), { recursive: true, mode: FOLDER_OWNER_ONLY });
   try {
     // As bytes of their own: of a text, writeFile makes a Buffer from the pool of Node's small Buffers (key.ts)
-    const line = new TextEncoder().encode(`${randomBytes(32).toString("base64")}\n`);
-    // "wx" fails if the file appeared meanwhile, so two starts at once cannot end up with two keys
-    await writeFile(file, line, { mode: OWNER_ONLY, flag: "wx" });
+    await create(file, new TextEncoder().encode(`${randomBytes(32).toString("base64")}\n`));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
