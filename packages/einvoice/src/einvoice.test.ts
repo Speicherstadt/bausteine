@@ -109,6 +109,12 @@ it.each(payeeWriters)("rejects a declared payee without BT-59 in %s", (_format, 
   }
 });
 
+it.each(payeeWriters)("rejects a payee that is the seller in %s (BR-17)", (_format, write) => {
+  const seller = invoice["cac:AccountingSupplierParty"]["cac:Party"]["cac:PartyLegalEntity"]["cbc:RegistrationName"];
+  const data = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": seller } } };
+  expect(() => write(data)).toThrow("BR-17");
+});
+
 /** Well-formed tree check: every opened element is closed in reverse order; returns the root name */
 function rootOf(xml: string): string {
   expect(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>\n')).toBe(true);
