@@ -1,7 +1,8 @@
 import type * as fs from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AuflistbarerDateispeicher, type Dateispeicher, dateispeicher, sha256Of } from "./dateispeicher.ts";
 import { testVerschluesselung } from "./testing/verschluesselung.ts";
@@ -50,6 +51,8 @@ afterEach(async () => {
 const inhalt = new TextEncoder().encode("Rechnung 2026-001 über 119,00 €");
 const kandidaten = Array.from({ length: 2000 }, (_, i) => new TextEncoder().encode(`Rechnung 2026-${i} über 119,00 €`));
 const ordnerVon = (speicher: Dateispeicher, bytes: Uint8Array) => dirname(speicher.pfad(sha256Of(bytes)));
+/** Jeder Ordner über `ordner` bis zur Wurzel des Dateisystems */
+const darueber = (ordner: string): string[] => (ordner === parse(ordner).root ? [] : [dirname(ordner), ...darueber(dirname(ordner))]);
 const fehlerMit = (code: string) => Object.assign(new Error(`${code}: Fehler beim fsync`), { code });
 
 /** Zwei Inhalte, deren Dateien im selben oder in verschiedenen Ordnern `ab/` liegen */
@@ -229,6 +232,46 @@ describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf eine sch
     eingriff.ordner = ordnerVon(speicher, inhalt);
     eingriff.fehler = fehlerMit("EIO");
     await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EIO" });
+  });
+});
+
+// Über der Wurzel kann ein Eintrag aus einem früheren, abgebrochenen Lauf ungesichert sein: `mkdir` meldet neue Ordner
+// nur dem Aufruf, der sie anlegt. Deshalb sichert der erste Aufruf je Prozess alle Ordner über der Wurzel.
+describe.skipIf(process.platform === "win32")("dateispeicher, fsync über der Wurzel nach einem abgebrochenen Lauf", () => {
+  it("bricht der erste Lauf zwischen mkdir der Wurzel und dem fsync darüber ab, sichert der nächste die Ordner über ihr", async () => {
+    const wurzel = join(dir, "daten", "archiv");
+    const speicher = dateispeicher({ verzeichnis: () => wurzel });
+    eingriff.ordner = dir;
+    eingriff.fehler = fehlerMit("EIO");
+    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EIO" });
+    delete eingriff.fehler;
+    gesichert.length = 0;
+    await speicher.speichern(inhalt);
+    expect(gesichert).toEqual(expect.arrayContaining([join(dir, "daten"), dir]));
+  });
+
+  it.each(Object.entries(aufrufe))("liegen Wurzel und Datei schon, ungesichert, sichert %s auch die Ordner über der Wurzel", async (_, aufruf) => {
+    const wurzel = join(dir, "daten", "archiv");
+    const speicher = dateispeicher({ verzeichnis: () => wurzel });
+    await liegtUngesichert(speicher, inhalt);
+    await aufruf(speicher);
+    expect(gesichert).toEqual(expect.arrayContaining(darueber(wurzel)));
+  });
+});
+
+// Erst nach dem Umbenennen steht der Eintrag im Ordner, den der fsync sichern soll
+describe.skipIf(process.platform === "win32")("dateispeicher, Reihenfolge", () => {
+  it("sichert den Ordner der Datei erst, wenn sie unter ihrem Namen liegt", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    const ziel = speicher.pfad(sha256Of(inhalt));
+    const { erreicht, freigeben } = anhalten();
+    eingriff.ordner = dirname(ziel);
+    const lauf = speicher.speichern(inhalt);
+    await erreicht;
+    const liegtBeimFsync = existsSync(ziel);
+    freigeben();
+    await lauf;
+    expect(liegtBeimFsync).toBe(true);
   });
 });
 
