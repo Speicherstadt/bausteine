@@ -16,7 +16,7 @@ EN 16931 e-invoicing extracted from [Haben](https://github.com/Speicherstadt/hab
 Everything is also re-exported from `@speicherstadt/einvoice` with zero Node built-ins; if you only parse XML in the browser and want to avoid pulling in `pdf-lib`, import `@speicherstadt/einvoice/read` directly.
 
 For a payment due to a party other than the seller, set `"cac:PayeeParty": { "cac:PartyName": { "cbc:Name": "Factor Ltd" } }`.
-Both UBL and CII include the separate payee (BG-10) and require a non-blank name (BT-59). Set the recipient's account under `cac:PaymentMeans[].cac:PayeeFinancialAccount` and add any assignment notice to the invoice-level `cbc:Note` list.
+Both UBL and CII include the separate payee (BG-10) and require a non-blank name (BT-59) that differs from the seller's registration name (BR-17). Set the recipient's account under `cac:PaymentMeans[].cac:PayeeFinancialAccount` and add any assignment notice to the invoice-level `cbc:Note` list.
 
 ```ts
 import { ciiXml, embedFacturX, type Invoice, ublXml } from "@speicherstadt/einvoice";
@@ -79,7 +79,7 @@ const xrechnungUbl = ublXml(invoice);
 const zugferd = await embedFacturX(pdfA3, ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
 ```
 
-Totals, taxes, and rounding are computed by the app; this package serializes what the model holds and checks UBL element ordering (a key without a schema slot throws an error) and requires a name when a separate payee is declared. The model covers the fields Haben populates, not every EN 16931 field. Additional supporting documents (BG-24) are passed as `cac:AdditionalDocumentReference` with Base64 content; in CII they are written as `ram:AdditionalReferencedDocument` with TypeCode 916. XML size and unique filenames (XRechnung BR-DE-22) are not checked here. Schema and business-rule compliance is verified by the [KoSIT validator](https://github.com/itplr-kosit/validator) for XRechnung and [Mustang](https://www.mustangproject.org/) for ZUGFeRD; Haben runs both on its sample invoices in CI.
+Totals, taxes, and rounding are computed by the app; this package serializes what the model holds and checks UBL element ordering (a key without a schema slot throws an error) and requires a separate payee to have a name other than the seller's. The model covers the fields Haben populates, not every EN 16931 field. Additional supporting documents (BG-24) are passed as `cac:AdditionalDocumentReference` with Base64 content; in CII they are written as `ram:AdditionalReferencedDocument` with TypeCode 916. XML size and unique filenames (XRechnung BR-DE-22) are not checked here. Schema and business-rule compliance is verified by the [KoSIT validator](https://github.com/itplr-kosit/validator) for XRechnung and [Mustang](https://www.mustangproject.org/) for ZUGFeRD; Haben runs both on its sample invoices in CI.
 
 `embedFacturX` expects a PDF/A-3b whose XMP already contains an extension schemas bag (`<pdfaExtension:schemas><rdf:Bag>`), such as PDFs produced by [Typst](https://typst.app/) with `pdf-standard: "a-3b"`; it adds the attachment, `/AF`, and Factur-X XMP metadata. Identical inputs produce identical PDFs.
 
