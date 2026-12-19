@@ -93,20 +93,21 @@ async function zweiGleichzeitig(speicher: Dateispeicher, a: Uint8Array, b: Uint8
 
 // Ein neuer Eintrag in einem Ordner überlebt einen Absturz erst mit fsync auf diesen Ordner (fsync(2), DESCRIPTION).
 describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf die Ordner", () => {
-  it("sichert jeden Ordner, den speichern anlegt, und den Ordner darüber", async () => {
+  it("sichert jeden Ordner, den speichern anlegt, und beim ersten Aufruf alle über der Wurzel", async () => {
     const wurzel = join(dir, "daten", "archiv");
     const speicher = dateispeicher({ verzeichnis: () => wurzel });
     const hash = await speicher.speichern(inhalt);
     const ordner = dirname(speicher.pfad(hash));
-    expect([...gesichert].sort()).toEqual([dir, join(dir, "daten"), wurzel, ordner].sort());
+    expect([...gesichert].sort()).toEqual([wurzel, ordner, ...darueber(wurzel)].sort());
   });
 
-  it("verschlüsselt ebenso bis über enc und den Ordner des Schlüssels", async () => {
-    await mkdir(join(dir, "archiv"));
-    const speicher = dateispeicher({ verzeichnis: () => join(dir, "archiv"), verschluesselung: testVerschluesselung() });
+  it("verschlüsselt ebenso bis über enc und den Ordner des Schlüssels, beim ersten Aufruf auch über der Wurzel", async () => {
+    const wurzel = join(dir, "archiv");
+    await mkdir(wurzel);
+    const speicher = dateispeicher({ verzeichnis: () => wurzel, verschluesselung: testVerschluesselung() });
     const hash = await speicher.speichern(inhalt);
     const ordner = dirname(speicher.pfad(hash));
-    expect([...gesichert].sort()).toEqual([join(dir, "archiv"), join(dir, "archiv", "enc"), join(dir, "archiv", "enc", "t1"), ordner].sort());
+    expect([...gesichert].sort()).toEqual([wurzel, join(wurzel, "enc"), join(wurzel, "enc", "t1"), ordner, ...darueber(wurzel)].sort());
   });
 
   it("sichert ohne neuen Ordner die Ordner bis zur Wurzel, nicht darüber", async () => {
@@ -193,14 +194,17 @@ async function liegtUngesichert(speicher: Dateispeicher, roh: Uint8Array): Promi
 // Eine Datei, die schon liegt, ist damit nicht sicher: Ein Aufruf kann nach dem Umbenennen vor seinem fsync abgebrochen
 // sein oder noch laufen, oder sie kam von außen. `haben dateien-umstellen` löscht nach `speichern` die alte Fassung.
 describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf eine schon liegende Datei", () => {
-  it.each(Object.entries(aufrufe))("liegt die Datei schon, ohne gesichert zu sein, sichert %s sie und jeden Ordner bis zur Wurzel", async (_, aufruf) => {
-    const wurzel = join(dir, "archiv");
-    const speicher = dateispeicher({ verzeichnis: () => wurzel });
-    const ziel = await liegtUngesichert(speicher, inhalt);
-    await aufruf(speicher);
-    expect([...gesichert].sort()).toEqual([wurzel, dirname(ziel)].sort());
-    expect(dateienGesichert).toEqual([ziel]);
-  });
+  it.each(Object.entries(aufrufe))(
+    "liegt die Datei schon, ohne gesichert zu sein, sichert %s sie, jeden Ordner bis zur Wurzel und beim ersten Aufruf die darüber",
+    async (_, aufruf) => {
+      const wurzel = join(dir, "archiv");
+      const speicher = dateispeicher({ verzeichnis: () => wurzel });
+      const ziel = await liegtUngesichert(speicher, inhalt);
+      await aufruf(speicher);
+      expect([...gesichert].sort()).toEqual([wurzel, dirname(ziel), ...darueber(wurzel)].sort());
+      expect(dateienGesichert).toEqual([ziel]);
+    },
+  );
 
   it.each(Object.entries(aufrufe))("verschlüsselt ebenso: %s sichert die Datei und jeden Ordner bis zur Wurzel, auch enc und enc/<id>", async (_, aufruf) => {
     const wurzel = join(dir, "archiv");
@@ -208,7 +212,7 @@ describe.skipIf(process.platform === "win32")("dateispeicher, fsync auf eine sch
     const speicher = dateispeicher({ verzeichnis: () => wurzel, verschluesselung });
     const ziel = await liegtUngesichert(speicher, verschluesselung.verschluesseln(inhalt, speicher.name(sha256Of(inhalt))));
     await aufruf(speicher);
-    expect([...gesichert].sort()).toEqual([wurzel, join(wurzel, "enc"), join(wurzel, "enc", "t1"), dirname(ziel)].sort());
+    expect([...gesichert].sort()).toEqual([wurzel, join(wurzel, "enc"), join(wurzel, "enc", "t1"), dirname(ziel), ...darueber(wurzel)].sort());
     expect(dateienGesichert).toEqual([ziel]);
   });
 
@@ -256,6 +260,14 @@ describe.skipIf(process.platform === "win32")("dateispeicher, fsync über der Wu
     await liegtUngesichert(speicher, inhalt);
     await aufruf(speicher);
     expect(gesichert).toEqual(expect.arrayContaining(darueber(wurzel)));
+  });
+
+  it.each(["EINVAL", "EBADF"])("kennt ein Ordner über der Wurzel keinen fsync (%s), speichert es ohne ihn", async (code) => {
+    const speicher = dateispeicher({ verzeichnis: () => join(dir, "archiv") });
+    eingriff.ordner = dir;
+    eingriff.fehler = fehlerMit(code);
+    const hash = await speicher.speichern(inhalt);
+    expect(await readFile(speicher.pfad(hash))).toEqual(Buffer.from(inhalt));
   });
 });
 
