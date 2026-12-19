@@ -71,6 +71,50 @@ const invoice: Invoice = {
   ],
 };
 
+const withPayee = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": "Factor & Partner" } } };
+
+it("keeps the separate payee between buyer and payment means in UBL (BG-10)", () => {
+  const xml = ublXml(withPayee).replace(/>\s+</g, "><");
+  expect(xml).toContain(
+    "</cac:AccountingCustomerParty><cac:PayeeParty><cac:PartyName><cbc:Name>Factor &amp; Partner</cbc:Name></cac:PartyName></cac:PayeeParty><cac:PaymentMeans>",
+  );
+  expect(xml).toContain("<cbc:RegistrationName>Muster &amp; Söhne GmbH</cbc:RegistrationName>");
+  expect(ublXml(invoice)).not.toContain("cac:PayeeParty");
+});
+
+it.each(["xrechnung", "factur-x"] as const)("keeps the separate payee in CII settlement for %s (BG-10)", (profile) => {
+  const xml = ciiXml(withPayee, profile).replace(/>\s+</g, "><");
+  expect(xml).toContain(
+    "</ram:InvoiceCurrencyCode><ram:PayeeTradeParty><ram:Name>Factor &amp; Partner</ram:Name></ram:PayeeTradeParty><ram:SpecifiedTradeSettlementPaymentMeans>",
+  );
+  expect(xml).toContain("<ram:SellerTradeParty>");
+  expect(xml).toContain("<ram:Name>Muster &amp; Söhne GmbH</ram:Name>");
+  expect(ciiXml(invoice, profile)).not.toContain("ram:PayeeTradeParty");
+});
+
+const payeeWriters = [
+  ["UBL", ublXml],
+  ["XRechnung CII", (data: Invoice) => ciiXml(data, "xrechnung")],
+  ["Factur-X", (data: Invoice) => ciiXml(data, "factur-x")],
+] as const;
+
+it.each(payeeWriters)("treats an undefined payee as omitted in %s", (_format, write) => {
+  expect(write({ ...invoice, "cac:PayeeParty": undefined })).toBe(write(invoice));
+});
+
+it.each(payeeWriters)("rejects a declared payee without BT-59 in %s", (_format, write) => {
+  for (const name of ["", " \t "]) {
+    const data = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": name } } };
+    expect(() => write(data)).toThrow("BT-59");
+  }
+});
+
+it.each(payeeWriters)("rejects a payee that is the seller in %s (BR-17)", (_format, write) => {
+  const seller = invoice["cac:AccountingSupplierParty"]["cac:Party"]["cac:PartyLegalEntity"]["cbc:RegistrationName"];
+  const data = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": seller } } };
+  expect(() => write(data)).toThrow("BR-17");
+});
+
 /** Well-formed tree check: every opened element is closed in reverse order; returns the root name */
 function rootOf(xml: string): string {
   expect(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>\n')).toBe(true);

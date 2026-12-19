@@ -55,7 +55,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         return led;
       }
       const handle = await real.open(...args);
-      lastOpened = handle.fd;
+      // The key file, not a folder opened for its fsync
+      if (typeof flags !== "number" || (flags & real.constants.O_DIRECTORY) === 0) lastOpened = handle.fd;
       const stat = handle.stat.bind(handle);
       handle.stat = (async () => {
         const info = await stat();

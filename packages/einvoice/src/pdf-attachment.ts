@@ -213,7 +213,9 @@ const EBCDIC_START = [0x4c, 0x6f, 0xa7, 0x94];
 export function decodeXmlBytes(bytes: Uint8Array): string {
   const bom = BYTE_ORDER_MARKS.find(({ mark }) => startsWith(bytes, mark));
   refuseDetectedEncoding(bytes, bom);
-  const declared = declaredEncoding(new TextDecoder(bom?.encoding ?? "latin1").decode(bytes.subarray(0, DECLARATION_BYTES)));
+  const declared = declaredEncoding(
+    new TextDecoder((bom?.encoding ?? "latin1") as ConstructorParameters<typeof TextDecoder>[0]).decode(bytes.subarray(0, DECLARATION_BYTES)),
+  );
   if (bom) {
     if (declared && !fitsByteOrderMark(declared, bom.encoding)) {
       throw new EInvoiceParseError(`XML encoding ${declared} contradicts the byte order mark (${bom.encoding})`);

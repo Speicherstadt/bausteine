@@ -136,6 +136,8 @@ export interface Invoice {
   "cac:AdditionalDocumentReference"?: AdditionalDocumentReference[];
   "cac:AccountingSupplierParty": { "cac:Party": Party };
   "cac:AccountingCustomerParty": { "cac:Party": Party };
+  /** BG-10, if the invoice is payable to a party other than the seller. */
+  "cac:PayeeParty"?: { "cac:PartyName": { "cbc:Name": string } };
   "cac:Delivery"?: Delivery;
   "cac:PaymentMeans"?: PaymentMeans[];
   "cac:PaymentTerms"?: { "cbc:Note": string };
@@ -156,4 +158,14 @@ export interface Invoice {
     "cbc:PayableAmount@currencyID": string;
   };
   "cac:InvoiceLine": InvoiceLine[];
+}
+
+/** BR-17: the optional payee group BG-10 needs a name (BT-59) that is not the seller's. */
+export function assertPayeeHasName(invoice: Invoice): void {
+  const payee = invoice["cac:PayeeParty"];
+  if (payee === undefined) return;
+  const name = payee?.["cac:PartyName"]?.["cbc:Name"];
+  if (typeof name !== "string" || !name.trim()) throw new TypeError("A separate payee requires a name (BT-59).");
+  const seller = invoice["cac:AccountingSupplierParty"]["cac:Party"]["cac:PartyLegalEntity"]["cbc:RegistrationName"];
+  if (name.trim() === seller.trim()) throw new TypeError("A separate payee must differ from the seller (BR-17).");
 }

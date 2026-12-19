@@ -7,23 +7,16 @@ import { loadKeyFile, startsEnded } from "./test-helpers.ts";
 /** The mode of each file at the moment it was created, before anything was written into it */
 const createdWith: string[] = [];
 
-// writeFile in its two steps, create and write, with a look at the file between them. What loadKeyFile does next does
-// not show it: a file created readable for others is closed when the key is read back, one created wide open is
-// refused only then.
+// The file right after open creates it, before anything is written into it. What loadKeyFile does next does not show
+// it: a file created readable for others is closed when the key is read back, one created wide open is refused only then.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
-  return {
-    ...real,
-    writeFile: async (file: string, data: string, options: { mode?: number; flag?: string }) => {
-      const handle = await real.open(file, options.flag, options.mode);
-      try {
-        createdWith.push(((await handle.stat()).mode & 0o777).toString(8));
-        await handle.writeFile(data);
-      } finally {
-        await handle.close();
-      }
-    },
+  const open: typeof real.open = async (file, flags, mode) => {
+    const handle = await real.open(file, flags, mode);
+    if (flags === "wx") createdWith.push(((await handle.stat()).mode & 0o777).toString(8));
+    return handle;
   };
+  return { ...real, open };
 });
 
 let dir: string;

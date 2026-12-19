@@ -1,9 +1,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, type Stats } from "node:fs";
-import { constants, type FileHandle, mkdir, open, writeFile } from "node:fs/promises";
+import { constants, type FileHandle, mkdir, open } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { syncFolders, sync } from "./key-file-durable.ts";
 import { type Key, parseKey } from "./key.ts";
+import { named } from "./named.ts";
 
 /*
  * A key kept in a file, for apps that run without configuration: made once on the first start, readable by the owner
@@ -51,12 +53,6 @@ const keysOf = (file: string, content: string): KeyRing => {
   const [current, ...old] = found.map((one) => one.key);
   if (!current) throw new Error(`${file}: not a key (expected 32 bytes as base64 or base64url); the file is left untouched`);
   return [current, ...old];
-};
-
-/** The system's error for an open file does not say which file it is, so the path is put in front; `wayOut` is what the error leaves to say */
-const named = (file: string, error: unknown, wayOut = ""): Error => {
-  const { code, message } = error as NodeJS.ErrnoException;
-  return Object.assign(new Error(`${file}: ${message}${wayOut}`, { cause: error }), { code });
 };
 
 /** The file opened for reading, or undefined if there is no file */
@@ -272,12 +268,13 @@ const contentOf = async (file: string, handle: FileHandle): Promise<string> => {
 
 /**
  * One look at the file: its keys, "empty" while it holds none yet, or undefined if there is no file. The file is opened
- * by its path once, and its kind, its permissions, its content and the chmod all go through that one handle: the path
- * may name another file from one call to the next, an open file stays the file it is. The question about its owner
- * (ownership) opens that open file once more, through /proc/self/fd, not through the path. Its owner, its permissions
- * and its content do not stay what they were, so owner and permissions are read twice, before and after the content.
+ * by its path once, and its kind, its permissions, its content, the chmod and, if `durable`, the fsync all go through
+ * that one handle: the path may name another file from one call to the next, an open file stays the file it is. The
+ * question about its owner (ownership) opens that open file once more, through /proc/self/fd, not through the path. Its
+ * owner, its permissions and its content do not stay what they were, so owner and permissions are read twice, before
+ * and after the content.
  */
-const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
+const look = async (file: string, durable: boolean): Promise<KeyRing | "empty" | undefined> => {
   const handle = await opened(file);
   if (!handle) return undefined;
   try {
@@ -295,54 +292,81 @@ const look = async (file: string): Promise<KeyRing | "empty" | undefined> => {
     if (content.trim() === "") return "empty";
     const keys = keysOf(file, content);
     if ((mode & GROUP_OR_OTHERS) !== 0) await keepOthersOut(file, handle, uid);
+    // Windows flushes a file only through a handle opened for writing (FlushFileBuffers), and this one is for reading
+    if (durable && process.platform !== "win32") await sync(file, handle);
     return keys;
   } finally {
     await handle.close();
   }
 };
 
-const read = async (file: string): Promise<KeyRing | undefined> => {
-  let found = await look(file);
-  // Creating the file and writing the key into it are two steps (loadKeyFile): an empty file is most likely another
+/** The keys in the file, or undefined if there is none; if `durable`, made durable with fsync once it holds them */
+const read = async (file: string, durable: boolean): Promise<KeyRing | undefined> => {
+  let found = await look(file, durable);
+  // Creating the file and writing the key into it are two steps (create): an empty file is most likely another
   // start between them and gets a moment to finish. Every look opens the file anew and judges it anew. The moment is
   // measured by the clock, not in looks: a look takes its time, more so under load.
   const until = performance.now() + WRITE_WAIT_MS;
   while (found === "empty" && performance.now() < until) {
     await sleep(WRITE_POLL_MS);
-    found = await look(file);
+    found = await look(file, durable);
   }
   // One that stays empty is refused like any other file without a key: of no content, keysOf makes that refusal
   return found === "empty" ? keysOf(file, "") : found;
 };
 
-/**
- * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
- * 0700; an existing file is read, and refused if it is not a regular file, if it belongs to another user than the app's
- * or root, if it shows a uid that may be that of users a user namespace does not map and the system does not say it is
- * the app's own (README, "Key file"), if its group or others may write to it, if it is larger than 64 KiB, if a line of
- * it is not a key or repeats one, or if it holds no key. Any other right of its group or others is taken away (mode
- * 0600), except on a read-only file system, where the file is left as it is; where it cannot be taken away, the file is
- * refused. Without a file left to open or memory to spare for the checks, the start fails.
- */
-export const loadKeyFile = async (file: string): Promise<KeyRing> => {
-  const existing = await read(file);
-  if (existing) return existing;
+/** Creates the key file with `line` in it and makes it durable with fsync through the handle it was written with */
+const create = async (file: string, line: Uint8Array): Promise<void> => {
+  // "wx" fails if the file appeared meanwhile, so two starts at once cannot end up with two keys
+  const handle = await open(file, "wx", OWNER_ONLY);
+  try {
+    await handle.writeFile(line).catch((error: unknown) => {
+      throw named(file, error);
+    });
+    await sync(file, handle);
+  } finally {
+    await handle.close();
+  }
+};
+
+/** Creates the missing key file with its folders, or reads the one another start created meanwhile */
+const createOrRead = async (file: string): Promise<KeyRing> => {
   // The mode goes to every folder that is made here; one that is already there keeps its own
   await mkdir(dirname(file), { recursive: true, mode: FOLDER_OWNER_ONLY });
-  try {
-    // As bytes of their own: of a text, writeFile makes a Buffer from the pool of Node's small Buffers (key.ts)
-    const line = new TextEncoder().encode(`${randomBytes(32).toString("base64")}\n`);
-    // "wx" fails if the file appeared meanwhile, so two starts at once cannot end up with two keys
-    await writeFile(file, line, { mode: OWNER_ONLY, flag: "wx" });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-  }
-  const keys = await read(file);
+  // As bytes of their own: of a text, writeFile makes a Buffer from the pool of Node's small Buffers (key.ts)
+  const created = await create(file, new TextEncoder().encode(`${randomBytes(32).toString("base64")}\n`)).then(
+    () => true,
+    (error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      return false;
+    },
+  );
+  // The file this start created is durable (create); one another start is creating gets its fsync here
+  const keys = await read(file, !created);
   // To the system the file was there when it was to be created and missing when it was to be opened
   if (!keys) {
     throw new Error(
       `${file}: the key file cannot be opened although it is there or was just created: a link that leads nowhere, or a file that disappeared while it was being created`,
     );
   }
+  return keys;
+};
+
+/**
+ * The keys in `file`, the current one first. A missing file is created with one random key, missing folders with mode
+ * 0700; an existing file is read, and refused if it is not a regular file,
+ * if it belongs to another user than the app's or root, if it shows a uid that may be that of users a user namespace
+ * does not map and the system does not say it is the app's own (README, "Key file"), if its group or others may write
+ * to it, if it is larger than 64 KiB, if a line of it is not a key or repeats one, or if it holds no key. Any other
+ * right of its group or others is taken away (mode 0600), except on a read-only file system, where the file is left as
+ * it is; where it cannot be taken away, the file is refused. Without a file left to open or memory to spare for the
+ * checks, the start fails. Before the start goes on, the file and every folder from its own up to the top are made
+ * durable with fsync, at every start: one before may have failed at its fsync or stopped short of it, and mkdir names a
+ * new folder only to the start that created it. A failed fsync fails the start, except for what README, "Key file",
+ * leaves out.
+ */
+export const loadKeyFile = async (file: string): Promise<KeyRing> => {
+  const keys = (await read(file, true)) ?? (await createOrRead(file));
+  await syncFolders(file);
   return keys;
 };
