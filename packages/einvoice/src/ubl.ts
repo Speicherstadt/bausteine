@@ -143,6 +143,7 @@ export function ublXml(data: Invoice): string {
   const invoice = { "cbc:CustomizationID": CUSTOMIZATION_ID, "cbc:ProfileID": PROFILE_ID, ...data } as unknown as {
     [key: string]: Value;
   };
+  if (invoice["cac:PayeeParty"] === undefined) delete invoice["cac:PayeeParty"];
   const credit = invoice["cbc:InvoiceTypeCode"] === "381";
   if (credit) delete invoice["cbc:DueDate"];
   const root = credit ? "CreditNote" : "Invoice";
