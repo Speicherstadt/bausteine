@@ -98,6 +98,10 @@ const payeeWriters = [
   ["Factur-X", (data: Invoice) => ciiXml(data, "factur-x")],
 ] as const;
 
+it.each(payeeWriters)("treats an undefined payee as omitted in %s", (_format, write) => {
+  expect(write({ ...invoice, "cac:PayeeParty": undefined })).toBe(write(invoice));
+});
+
 it.each(payeeWriters)("rejects a declared payee without BT-59 in %s", (_format, write) => {
   for (const name of ["", " \t "]) {
     const data = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": name } } };
