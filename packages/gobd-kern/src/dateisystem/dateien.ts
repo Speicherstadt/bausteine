@@ -37,6 +37,7 @@ const istInhalt = (a: Ablage, roh: Uint8Array, name: string, sha256: string) => 
 /**
  * Schreibt die Datei, falls sie noch nicht (unbeschädigt) liegt; atomar über eine temporäre Datei, mit fsync, damit
  * nach einem Absturz keine leere Datei unter dem Namen liegt. Verschlüsselt wird eine vorhandene Datei dafür geöffnet.
+ * Liegt sie schon, sichert es sie und ihre Ordner wie nach dem Schreiben per fsync.
  */
 export async function speichern(a: Ablage, bytes: Uint8Array): Promise<string> {
   const sha256 = sha256Of(bytes);
@@ -68,17 +69,23 @@ async function ablegen(a: Ablage, sha256: string, name: string, ziel: string, in
     (vorhanden) => istInhalt(a, vorhanden, name, sha256),
     () => false,
   );
-  if (!intakt) await atomarSchreiben(a.wurzel(), ziel, inhalt());
+  if (!intakt) return atomarSchreiben(a.wurzel(), ziel, inhalt());
+  // Dass sie liegt, heißt nicht, dass sie einen Absturz übersteht: Ein Aufruf kann nach dem Umbenennen vor seinem fsync
+  // abgebrochen sein oder noch laufen, oder sie kam von außen
+  await Promise.all([ziel, ...bisHinauf(dirname(ziel), a.wurzel())].map(sichern));
 }
 
 /** Der Ordner und die darüber bis einschließlich `oben`; an der Wurzel des Dateisystems ist Schluss */
 const bisHinauf = (ordner: string, oben: string): string[] =>
   ordner === oben || dirname(ordner) === ordner ? [ordner] : [ordner, ...bisHinauf(dirname(ordner), oben)];
 
-/** fsync auf einen Ordner lehnt Windows ab (EPERM); dort entfällt er (nur für die Entwicklung unter Windows) */
-async function ordnerSichern(ordner: string): Promise<void> {
+/**
+ * fsync auf einen Ordner oder eine Datei, nur zum Lesen geöffnet. Windows lehnt das ab (EPERM), für Ordner wie für
+ * Dateien (FlushFileBuffers braucht Schreibrecht am Handle); dort entfällt es (nur für die Entwicklung unter Windows).
+ */
+async function sichern(pfad: string): Promise<void> {
   if (process.platform === "win32") return;
-  const handle = await open(ordner, "r");
+  const handle = await open(pfad, "r");
   try {
     await handle.sync();
   } finally {
@@ -91,7 +98,7 @@ async function ordnerSichern(ordner: string): Promise<void> {
  * es geht ohne weiter, wie bei PostgreSQL (`fsync_fname_ext` in `src/backend/storage/file/fd.c`)
  */
 const ordnerUeberWurzelSichern = (ordner: string) =>
-  ordnerSichern(ordner).catch((error: unknown) => {
+  sichern(ordner).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code !== "EACCES") throw error;
   });
 
@@ -130,7 +137,7 @@ async function atomarSchreiben(wurzel: string, ziel: string, bytes: Uint8Array):
   // Ein neuer Eintrag überlebt einen Absturz erst mit fsync auf seinen Ordner (fsync(2), DESCRIPTION). Gesichert wird
   // jeder Ordner bis zur Wurzel, nicht nur, was dieser Aufruf anlegt: Ein gleichzeitiger oder abgebrochener Aufruf kann
   // einen Ordner auf dem Weg angelegt haben, ohne ihn schon gesichert zu haben
-  await Promise.all(bisHinauf(ordner, wurzel).map(ordnerSichern));
+  await Promise.all(bisHinauf(ordner, wurzel).map(sichern));
 }
 
 export async function laden(a: Ablage, sha256: string): Promise<Buffer> {
