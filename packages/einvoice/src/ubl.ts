@@ -1,4 +1,4 @@
-import type { Invoice } from "./model.ts";
+import { assertPayeeHasName, type Invoice } from "./model.ts";
 import { el, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
 
 /*
@@ -139,6 +139,7 @@ function creditNoteName(name: string): string {
 
 /** Serializes an invoice or credit note as UBL 2.1 XML */
 export function ublXml(data: Invoice): string {
+  assertPayeeHasName(data);
   const invoice = { "cbc:CustomizationID": CUSTOMIZATION_ID, "cbc:ProfileID": PROFILE_ID, ...data } as unknown as {
     [key: string]: Value;
   };

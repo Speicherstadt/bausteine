@@ -159,3 +159,11 @@ export interface Invoice {
   };
   "cac:InvoiceLine": InvoiceLine[];
 }
+
+/** BT-59 is required when the optional payee group BG-10 is present. */
+export function assertPayeeHasName(invoice: Invoice): void {
+  const payee = invoice["cac:PayeeParty"];
+  if (payee === undefined) return;
+  const name = payee?.["cac:PartyName"]?.["cbc:Name"];
+  if (typeof name !== "string" || !name.trim()) throw new TypeError("A separate payee requires a name (BT-59).");
+}

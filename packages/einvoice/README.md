@@ -16,7 +16,7 @@ EN 16931 e-invoicing extracted from [Haben](https://github.com/Speicherstadt/hab
 Everything is also re-exported from `@speicherstadt/einvoice` with zero Node built-ins; if you only parse XML in the browser and want to avoid pulling in `pdf-lib`, import `@speicherstadt/einvoice/read` directly.
 
 For a payment due to a party other than the seller, set `"cac:PayeeParty": { "cac:PartyName": { "cbc:Name": "Factor Ltd" } }`.
-Both UBL and CII then include the separate payee (BG-10). Set the recipient's account under `cac:PaymentMeans[].cac:PayeeFinancialAccount` and add any assignment notice to the invoice-level `cbc:Note` list.
+Both UBL and CII include the separate payee (BG-10) and require a non-blank name (BT-59). Set the recipient's account under `cac:PaymentMeans[].cac:PayeeFinancialAccount` and add any assignment notice to the invoice-level `cbc:Note` list.
 
 ```ts
 import { ciiXml, embedFacturX, type Invoice, ublXml } from "@speicherstadt/einvoice";
