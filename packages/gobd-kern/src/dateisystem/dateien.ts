@@ -69,10 +69,13 @@ async function ablegen(a: Ablage, sha256: string, name: string, ziel: string, in
     (vorhanden) => istInhalt(a, vorhanden, name, sha256),
     () => false,
   );
-  if (!intakt) return atomarSchreiben(a.wurzel(), ziel, inhalt());
   // Dass sie liegt, heißt nicht, dass sie einen Absturz übersteht: Ein Aufruf kann nach dem Umbenennen vor seinem fsync
   // abgebrochen sein oder noch laufen, oder sie kam von außen
-  await Promise.all([ziel, ...bisHinauf(dirname(ziel), a.wurzel())].map(sichern));
+  await (intakt ? sichern(ziel) : atomarSchreiben(a.wurzel(), ziel, inhalt()));
+  // Ein neuer Eintrag überlebt einen Absturz erst mit fsync auf seinen Ordner (fsync(2), DESCRIPTION). Gesichert wird
+  // jeder Ordner bis zur Wurzel, nicht nur, was dieser Aufruf anlegt: Ein gleichzeitiger oder abgebrochener Aufruf kann
+  // einen Ordner auf dem Weg angelegt haben, ohne ihn schon gesichert zu haben
+  await Promise.all(bisHinauf(dirname(ziel), a.wurzel()).map(sichern));
 }
 
 /** Der Ordner und die darüber bis einschließlich `oben`; an der Wurzel des Dateisystems ist Schluss */
@@ -121,10 +124,10 @@ function wurzelAnlegen(wurzel: string): Promise<void> {
   return lauf;
 }
 
+/** Schreibt die Datei über eine temporäre, die per fsync gesichert ist, und benennt sie um; die Ordner sichert `ablegen` */
 async function atomarSchreiben(wurzel: string, ziel: string, bytes: Uint8Array): Promise<void> {
   await wurzelAnlegen(wurzel);
-  const ordner = dirname(ziel);
-  await mkdir(ordner, { recursive: true, mode: ORDNER_RECHTE });
+  await mkdir(dirname(ziel), { recursive: true, mode: ORDNER_RECHTE });
   const tmp = `${ziel}.${randomBytes(6).toString("hex")}.tmp`;
   const datei = await open(tmp, "w", DATEI_RECHTE);
   try {
@@ -134,10 +137,6 @@ async function atomarSchreiben(wurzel: string, ziel: string, bytes: Uint8Array):
     await datei.close();
   }
   await rename(tmp, ziel);
-  // Ein neuer Eintrag überlebt einen Absturz erst mit fsync auf seinen Ordner (fsync(2), DESCRIPTION). Gesichert wird
-  // jeder Ordner bis zur Wurzel, nicht nur, was dieser Aufruf anlegt: Ein gleichzeitiger oder abgebrochener Aufruf kann
-  // einen Ordner auf dem Weg angelegt haben, ohne ihn schon gesichert zu haben
-  await Promise.all(bisHinauf(ordner, wurzel).map(sichern));
 }
 
 export async function laden(a: Ablage, sha256: string): Promise<Buffer> {
