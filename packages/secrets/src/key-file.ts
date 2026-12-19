@@ -362,7 +362,8 @@ const createOrRead = async (file: string): Promise<KeyRing> => {
  * it is; where it cannot be taken away, the file is refused. Without a file left to open or memory to spare for the
  * checks, the start fails. Before the start goes on, the file and every folder from its own up to the top are made
  * durable with fsync, at every start: one before may have failed at its fsync or stopped short of it, and mkdir names a
- * new folder only to the start that created it.
+ * new folder only to the start that created it. A failed fsync fails the start, except for what README, "Key file",
+ * leaves out.
  */
 export const loadKeyFile = async (file: string): Promise<KeyRing> => {
   const keys = (await read(file, true)) ?? (await createOrRead(file));

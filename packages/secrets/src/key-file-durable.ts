@@ -3,8 +3,9 @@ import { dirname, resolve } from "node:path";
 import { named } from "./named.ts";
 
 /**
- * Whether a failed fsync says that the file system has none: EINVAL, and EBADF on some systems for what is opened for
- * reading. Nothing is left to do then; PostgreSQL decides so for folders (fsync_fname_ext in src/backend/storage/file/fd.c).
+ * Whether a failed fsync leaves nothing to do: EINVAL where the file system has no fsync, EBADF where a system flushes
+ * only what is open for writing (a key file that is there is open for reading only). PostgreSQL leaves out both for
+ * folders (fsync_fname_ext in src/backend/storage/file/fd.c).
  */
 const withoutFsync = (error: unknown): boolean => {
   const { code } = error as NodeJS.ErrnoException;
@@ -45,7 +46,7 @@ const syncFolder = async (folder: string): Promise<void> => {
 /**
  * fsync on every folder from that of `file` up to the top, so that the entry of the file in its folder, and that of
  * each folder in the one above, survives a crash. From the absolute path: a relative one ends at the working directory.
- * One after the other, each with one file open: an app with few files left to open starts as it did before.
+ * One after the other, each with one file open: the folders need no more files left to open than reading the key file does.
  */
 export const syncFolders = async (file: string): Promise<void> => {
   for (const folder of upToTheTop(dirname(resolve(file)))) await syncFolder(folder);
