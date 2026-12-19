@@ -12,10 +12,10 @@ const gesichert: string[] = [];
 /** Dateien, auf die `speichern` fsync aufgerufen hat, temporäre eingeschlossen */
 const dateienGesichert: string[] = [];
 /**
- * Eingriff in das fsync der temporären Datei zu `ziel` oder in das des Ordners `ordner`: anhalten, bis `weiter` erfüllt
- * ist, oder mit `fehler` scheitern
+ * Eingriff in das fsync der temporären Datei zu `ziel`, in das des Ordners `ordner` oder in das der Datei `datei`:
+ * anhalten, bis `weiter` erfüllt ist, oder mit `fehler` scheitern
  */
-const eingriff: { ziel?: string; ordner?: string; erreicht?: () => void; weiter?: Promise<void>; fehler?: Error } = {};
+const eingriff: { ziel?: string; ordner?: string; datei?: string; erreicht?: () => void; weiter?: Promise<void>; fehler?: Error } = {};
 
 vi.mock("node:fs/promises", async (original) => {
   const echt = await original<typeof fs>();
@@ -23,7 +23,8 @@ vi.mock("node:fs/promises", async (original) => {
     const handle = await echt.open(pfad, ...rest);
     const sync = handle.sync.bind(handle);
     handle.sync = async () => {
-      if (String(pfad) === eingriff.ordner || (eingriff.ziel !== undefined && String(pfad).startsWith(`${eingriff.ziel}.`))) {
+      const temporaer = eingriff.ziel !== undefined && String(pfad).startsWith(`${eingriff.ziel}.`);
+      if (String(pfad) === eingriff.ordner || String(pfad) === eingriff.datei || temporaer) {
         if (eingriff.fehler) throw eingriff.fehler;
         eingriff.erreicht?.();
         await eingriff.weiter;
@@ -262,6 +263,17 @@ describe.skipIf(process.platform === "win32")("dateispeicher, fsync über der Wu
     expect(gesichert).toEqual(expect.arrayContaining(darueber(wurzel)));
   });
 
+  // Aus dem TDD-Review der Commits des Maintainers, Befund 1: Unter #102 sicherte jeder Aufruf, was sein mkdir anlegte
+  it("legt ein späteres speichern die Wurzel und den Ordner über ihr neu an, sichert es die Ordner über der Wurzel", async () => {
+    const wurzel = join(dir, "daten", "archiv");
+    const speicher = dateispeicher({ verzeichnis: () => wurzel });
+    await speicher.speichern(inhalt);
+    await rm(join(dir, "daten"), { recursive: true });
+    gesichert.length = 0;
+    await speicher.speichern(inhalt);
+    expect(gesichert).toEqual(expect.arrayContaining([join(dir, "daten"), dir]));
+  });
+
   it.each(["EINVAL", "EBADF"])("kennt ein Ordner über der Wurzel keinen fsync (%s), speichert es ohne ihn", async (code) => {
     const speicher = dateispeicher({ verzeichnis: () => join(dir, "archiv") });
     eingriff.ordner = dir;
@@ -284,6 +296,53 @@ describe.skipIf(process.platform === "win32")("dateispeicher, Reihenfolge", () =
     freigeben();
     await lauf;
     expect(liegtBeimFsync).toBe(true);
+  });
+
+  // Aus dem TDD-Review der Commits des Maintainers, Befund 2. README: „atomar geschrieben“
+  it("scheitert der fsync der neuen Datei, liegt unter ihrem Namen nichts", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    const ziel = speicher.pfad(sha256Of(inhalt));
+    eingriff.ziel = ziel;
+    eingriff.fehler = fehlerMit("EIO");
+    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EIO" });
+    expect(existsSync(ziel)).toBe(false);
+  });
+});
+
+// Wie in secrets (`key-file-durable.ts`, #108): EINVAL meldet ein Dateisystem ohne fsync, EBADF ein System, das nur
+// sichert, was zum Schreiben offen ist (die schon liegende Datei ist nur zum Lesen offen). Jeder andere Fehler bleibt
+// einer, in der Wurzel auch EACCES.
+describe.skipIf(process.platform === "win32")("dateispeicher, Dateisystem ohne fsync", () => {
+  it.each(["EINVAL", "EBADF"])("speichert weiter, wenn der fsync auf einen Ordner in der Wurzel mit %s scheitert", async (code) => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    eingriff.ordner = ordnerVon(speicher, inhalt);
+    eingriff.fehler = fehlerMit(code);
+    const hash = await speicher.speichern(inhalt);
+    expect(await readFile(speicher.pfad(hash))).toEqual(Buffer.from(inhalt));
+  });
+
+  it.each(["EINVAL", "EBADF"])("speichert weiter, wenn der fsync auf die neue Datei mit %s scheitert", async (code) => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    eingriff.ziel = speicher.pfad(sha256Of(inhalt));
+    eingriff.fehler = fehlerMit(code);
+    const hash = await speicher.speichern(inhalt);
+    expect(await readFile(speicher.pfad(hash))).toEqual(Buffer.from(inhalt));
+  });
+
+  it.each(["EINVAL", "EBADF"])("sichert die Ordner weiter, wenn der fsync auf die schon liegende Datei mit %s scheitert", async (code) => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    const ziel = await liegtUngesichert(speicher, inhalt);
+    eingriff.datei = ziel;
+    eingriff.fehler = fehlerMit(code);
+    await speicher.speichern(inhalt);
+    expect(gesichert).toContain(dirname(ziel));
+  });
+
+  it("in der Wurzel lässt EACCES beim fsync speichern scheitern, anders als über ihr", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    eingriff.ordner = ordnerVon(speicher, inhalt);
+    eingriff.fehler = fehlerMit("EACCES");
+    await expect(speicher.speichern(inhalt)).rejects.toMatchObject({ code: "EACCES" });
   });
 });
 
