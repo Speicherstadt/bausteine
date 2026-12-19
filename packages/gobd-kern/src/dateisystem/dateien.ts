@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readFile, rename } from "node:fs/promises";
-import { dirname } from "node:path";
+import { type FileHandle, mkdir, open, readFile, rename } from "node:fs/promises";
+import { dirname, parse } from "node:path";
 import { hashUnter, kennung } from "../schema.ts";
 import { sha256Of } from "../sha256.ts";
 import type { Ablage } from "./ablage.ts";
@@ -37,6 +37,7 @@ const istInhalt = (a: Ablage, roh: Uint8Array, name: string, sha256: string) => 
 /**
  * Schreibt die Datei, falls sie noch nicht (unbeschädigt) liegt; atomar über eine temporäre Datei, mit fsync, damit
  * nach einem Absturz keine leere Datei unter dem Namen liegt. Verschlüsselt wird eine vorhandene Datei dafür geöffnet.
+ * Liegt sie schon, sichert es sie und ihre Ordner wie nach dem Schreiben per fsync.
  */
 export async function speichern(a: Ablage, bytes: Uint8Array): Promise<string> {
   const sha256 = sha256Of(bytes);
@@ -68,69 +69,93 @@ async function ablegen(a: Ablage, sha256: string, name: string, ziel: string, in
     (vorhanden) => istInhalt(a, vorhanden, name, sha256),
     () => false,
   );
-  if (!intakt) await atomarSchreiben(a.wurzel(), ziel, inhalt());
+  // Dass sie liegt, heißt nicht, dass sie einen Absturz übersteht: Ein Aufruf kann nach dem Umbenennen vor seinem fsync
+  // abgebrochen sein oder noch laufen, oder sie kam von außen. Ebenso können die Ordner über der Wurzel ungesichert sein.
+  await wurzelAnlegen(a.wurzel());
+  await (intakt ? sichern(ziel) : atomarSchreiben(ziel, inhalt()));
+  // Ein neuer Eintrag überlebt einen Absturz erst mit fsync auf seinen Ordner (fsync(2), DESCRIPTION). Gesichert wird
+  // jeder Ordner bis zur Wurzel, nicht nur, was dieser Aufruf anlegt: Ein gleichzeitiger oder abgebrochener Aufruf kann
+  // einen Ordner auf dem Weg angelegt haben, ohne ihn schon gesichert zu haben
+  await Promise.all(bisHinauf(dirname(ziel), a.wurzel()).map(sichern));
 }
 
 /** Der Ordner und die darüber bis einschließlich `oben`; an der Wurzel des Dateisystems ist Schluss */
 const bisHinauf = (ordner: string, oben: string): string[] =>
   ordner === oben || dirname(ordner) === ordner ? [ordner] : [ordner, ...bisHinauf(dirname(ordner), oben)];
 
-/** fsync auf einen Ordner lehnt Windows ab (EPERM); dort entfällt er (nur für die Entwicklung unter Windows) */
-async function ordnerSichern(ordner: string): Promise<void> {
+/**
+ * fsync über ein offenes Handle. EINVAL meldet ein Dateisystem ohne fsync, EBADF ein System, das nur sichert, was zum
+ * Schreiben offen ist (eine schon liegende Datei ist nur zum Lesen offen): Dann geht es ohne weiter, wie in secrets
+ * (`key-file-durable.ts`); PostgreSQL übergeht beide bei Ordnern (`fsync_fname_ext` in `src/backend/storage/file/fd.c`).
+ */
+const syncUeber = (handle: FileHandle): Promise<void> =>
+  handle.sync().catch((error: unknown) => {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== "EINVAL" && code !== "EBADF") throw error;
+  });
+
+/**
+ * fsync auf einen Ordner oder eine Datei, nur zum Lesen geöffnet. Windows lehnt das ab (EPERM), für Ordner wie für
+ * Dateien (FlushFileBuffers braucht Schreibrecht am Handle); dort entfällt es (nur für die Entwicklung unter Windows).
+ */
+async function sichern(pfad: string): Promise<void> {
   if (process.platform === "win32") return;
-  const handle = await open(ordner, "r");
+  const handle = await open(pfad, "r");
   try {
-    await handle.sync();
+    await syncUeber(handle);
   } finally {
     await handle.close();
   }
 }
 
 /**
- * Über der Wurzel gehört ein Ordner nicht unbedingt der App: Darf sie ihn nicht lesen, lässt er sich nicht sichern, und
- * es geht ohne weiter, wie bei PostgreSQL (`fsync_fname_ext` in `src/backend/storage/file/fd.c`)
+ * Über der Wurzel gehört ein Ordner nicht unbedingt der App: Darf sie ihn nicht lesen (EACCES), geht es ohne ihn weiter,
+ * wie bei PostgreSQL (`fsync_fname_ext` in `src/backend/storage/file/fd.c`). In der Wurzel bleibt EACCES ein Fehler.
  */
 const ordnerUeberWurzelSichern = (ordner: string) =>
-  ordnerSichern(ordner).catch((error: unknown) => {
+  sichern(ordner).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code !== "EACCES") throw error;
   });
 
 /** Läufe von `wurzelAnlegen`, solange sie laufen */
 const wurzelLaeufe = new Map<string, Promise<void>>();
+/** Wurzeln, über denen dieser Prozess einmal jeden Ordner bis zur Wurzel des Dateisystems gesichert hat */
+const wurzelnGesichert = new Set<string>();
 
 /**
- * Legt die Wurzel samt fehlender Ordner darüber an und sichert die Ordner über ihr, in denen dabei ein Eintrag
- * entsteht. `mkdir` meldet nur dem Aufruf, der anlegt, den obersten neuen Ordner (sonst `undefined`; Node.js, fs.mkdir
- * mit `recursive`; Bun ebenso): Wer gleichzeitig speichert, wartet deshalb auf denselben Lauf.
+ * Legt die Wurzel samt fehlender Ordner darüber an. Der erste erfolgreiche Lauf je Prozess und Wurzel sichert jeden
+ * Ordner über ihr bis zur Wurzel des Dateisystems, nicht nur, was `mkdir` neu anlegt: Das meldet es nur dem Aufruf, der
+ * anlegt (Node.js, fs.mkdir mit `recursive`; Bun ebenso), und ein früherer Lauf kann zwischen `mkdir` und fsync
+ * abgebrochen sein. Danach sichert jeder Lauf die Ordner über der Wurzel, die sein `mkdir` neu anlegt, etwa wenn die
+ * Wurzel im laufenden Prozess neu entsteht. Wer gleichzeitig speichert, wartet auf denselben Lauf; scheitert er,
+ * versucht es der nächste Aufruf neu.
  */
 function wurzelAnlegen(wurzel: string): Promise<void> {
   const laufend = wurzelLaeufe.get(wurzel);
   if (laufend) return laufend;
   const lauf = (async () => {
     const ersterNeuer = await mkdir(wurzel, { recursive: true, mode: ORDNER_RECHTE });
-    if (ersterNeuer !== undefined) await Promise.all(bisHinauf(dirname(wurzel), dirname(ersterNeuer)).map(ordnerUeberWurzelSichern));
+    if (dirname(wurzel) === wurzel) return;
+    const oben = !wurzelnGesichert.has(wurzel) ? parse(wurzel).root : ersterNeuer && dirname(ersterNeuer);
+    if (oben !== undefined) await Promise.all(bisHinauf(dirname(wurzel), oben).map(ordnerUeberWurzelSichern));
+    wurzelnGesichert.add(wurzel);
   })().finally(() => wurzelLaeufe.delete(wurzel));
   wurzelLaeufe.set(wurzel, lauf);
   return lauf;
 }
 
-async function atomarSchreiben(wurzel: string, ziel: string, bytes: Uint8Array): Promise<void> {
-  await wurzelAnlegen(wurzel);
-  const ordner = dirname(ziel);
-  await mkdir(ordner, { recursive: true, mode: ORDNER_RECHTE });
+/** Schreibt die Datei über eine temporäre, die per fsync gesichert ist, und benennt sie um; die Ordner sichert `ablegen` */
+async function atomarSchreiben(ziel: string, bytes: Uint8Array): Promise<void> {
+  await mkdir(dirname(ziel), { recursive: true, mode: ORDNER_RECHTE });
   const tmp = `${ziel}.${randomBytes(6).toString("hex")}.tmp`;
   const datei = await open(tmp, "w", DATEI_RECHTE);
   try {
     await datei.writeFile(bytes);
-    await datei.sync();
+    await syncUeber(datei);
   } finally {
     await datei.close();
   }
   await rename(tmp, ziel);
-  // Ein neuer Eintrag überlebt einen Absturz erst mit fsync auf seinen Ordner (fsync(2), DESCRIPTION). Gesichert wird
-  // jeder Ordner bis zur Wurzel, nicht nur, was dieser Aufruf anlegt: Ein gleichzeitiger oder abgebrochener Aufruf kann
-  // einen Ordner auf dem Weg angelegt haben, ohne ihn schon gesichert zu haben
-  await Promise.all(bisHinauf(ordner, wurzel).map(ordnerSichern));
 }
 
 export async function laden(a: Ablage, sha256: string): Promise<Buffer> {
