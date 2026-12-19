@@ -1,7 +1,7 @@
 import type * as fs from "node:fs/promises";
 import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKeyFile, startsEnded } from "./test-helpers.ts";
 
@@ -42,8 +42,11 @@ afterEach(async () => {
 
 const failure = (code: string) => Object.assign(new Error(`${code}: fsync failed`), { code });
 
-/** The folder and every folder above it */
-const upToTheTop = (folder: string): string[] => (dirname(folder) === folder ? [folder] : [folder, ...upToTheTop(dirname(folder))]);
+/** Every folder above `folder`, built from the parts of its path, not with dirname as key-file.ts does */
+const above = (folder: string): string[] => {
+  const parts = folder.split(sep);
+  return parts.slice(1).map((_, i) => parts.slice(0, parts.length - 1 - i).join(sep) || sep);
+};
 
 // A new file, and a new entry in a folder, survive a crash only with an fsync on the file and on that folder (fsync(2),
 // DESCRIPTION). A key file lost that way takes with it everything encrypted with its key.
@@ -57,7 +60,13 @@ describe("Key file, made durable when it is created", () => {
   it.skipIf(process.platform === "win32")("makes the folders it creates durable, and every folder above them", async () => {
     const file = join(dir, "data", "keys", "secret.key");
     await loadKeyFile(file);
-    expect([...synced.folders].sort()).toEqual(upToTheTop(dirname(file)).sort());
+    expect([...synced.folders].sort()).toEqual([join(dir, "data", "keys"), join(dir, "data"), dir, ...above(dir)].sort());
+  });
+
+  it.skipIf(process.platform === "win32")("goes up to the top for a path relative to the working directory as well", async () => {
+    const file = join(dir, "keys", "secret.key");
+    await loadKeyFile(relative(process.cwd(), file));
+    expect([...synced.folders].sort()).toEqual([join(dir, "keys"), dir, ...above(dir)].sort());
   });
 
   it.skipIf(process.platform === "win32")(
@@ -66,7 +75,7 @@ describe("Key file, made durable when it is created", () => {
       await mkdir(join(dir, "data", "keys"), { recursive: true, mode: 0o700 });
       const file = join(dir, "data", "keys", "secret.key");
       await loadKeyFile(file);
-      expect([...synced.folders].sort()).toEqual(upToTheTop(dirname(file)).sort());
+      expect([...synced.folders].sort()).toEqual([join(dir, "data", "keys"), join(dir, "data"), dir, ...above(dir)].sort());
     },
   );
 
@@ -83,13 +92,39 @@ describe("Key file, made durable when it is created", () => {
     const file = join(dir, "secret.key");
     failing.path = file;
     failing.error = failure("EIO");
-    await expect(loadKeyFile(file)).rejects.toMatchObject({ code: "EIO" });
+    // The system's error for an open file names no path (named in key-file.ts)
+    await expect(loadKeyFile(file)).rejects.toMatchObject({ code: "EIO", message: expect.stringContaining(file) });
   });
 
   it.skipIf(process.platform === "win32")("fails the start when the fsync of its folder fails", async () => {
     failing.path = dir;
     failing.error = failure("EIO");
-    await expect(loadKeyFile(join(dir, "secret.key"))).rejects.toMatchObject({ code: "EIO" });
+    await expect(loadKeyFile(join(dir, "secret.key"))).rejects.toMatchObject({ code: "EIO", message: expect.stringContaining(dir) });
+  });
+
+  // Linux answers EINVAL where the file system has no fsync for folders (vfs_fsync_range in fs/sync.c), some systems
+  // EBADF for a folder opened for reading; PostgreSQL leaves such a folder out (fsync_fname_ext in fd.c)
+  it.skipIf(process.platform === "win32").each(["EINVAL", "EBADF"])("leaves out a folder whose fsync fails with %s and goes on", async (code) => {
+    const file = join(dir, "keys", "secret.key");
+    failing.path = dir;
+    failing.error = failure(code);
+    expect(await loadKeyFile(file)).toHaveLength(1);
+    expect(synced.files).toEqual([file]);
+    expect(synced.folders).toContain(join(dir, "keys"));
+  });
+
+  // Tells the package it runs on Windows, as key-file-owner.test.ts does
+  it("on Windows makes the new key file durable and leaves every folder out", async () => {
+    const file = join(dir, "data", "secret.key");
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    if (!platform) throw new Error("process.platform cannot be replaced");
+    try {
+      Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+      expect(await loadKeyFile(file)).toHaveLength(1);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+    expect(synced).toEqual({ files: [file], folders: [] });
   });
 });
 
