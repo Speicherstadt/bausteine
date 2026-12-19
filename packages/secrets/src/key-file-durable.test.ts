@@ -1,7 +1,7 @@
 import type * as fs from "node:fs/promises";
 import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadKeyFile, startsEnded } from "./test-helpers.ts";
 
@@ -64,9 +64,16 @@ describe("Key file, made durable at every start", () => {
   });
 
   it.skipIf(process.platform === "win32")("goes up to the top for a path relative to the working directory as well", async () => {
-    const file = join(dir, "keys", "secret.key");
-    await loadKeyFile(relative(process.cwd(), file));
-    expect([...synced.folders].sort()).toEqual([join(dir, "keys"), dir, ...above(dir)].sort());
+    const before = process.cwd();
+    try {
+      process.chdir(dir);
+      // As the system names the working directory, through links (macOS: /var is /private/var)
+      const here = process.cwd();
+      await loadKeyFile(join("keys", "secret.key"));
+      expect([...synced.folders].sort()).toEqual([join(here, "keys"), here, ...above(here)].sort());
+    } finally {
+      process.chdir(before);
+    }
   });
 
   it.skipIf(process.platform === "win32")(
