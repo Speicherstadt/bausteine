@@ -63,6 +63,55 @@ describe("purchase order (BT-13) and sales order (BT-14)", () => {
   );
 });
 
+describe("despatch advice reference (BT-16)", () => {
+  const cii = (id: string) =>
+    fixture("cii-prefixes.xml").replace(
+      "</a:ApplicableHeaderTradeDelivery>",
+      `<a:DespatchAdviceReferencedDocument><a:IssuerAssignedID>${id}</a:IssuerAssignedID></a:DespatchAdviceReferencedDocument></a:ApplicableHeaderTradeDelivery>`,
+    );
+  const ubl = (id: string) =>
+    fixture("ubl-default-ns.xml").replace(
+      "<agg:AccountingSupplierParty>",
+      `<agg:DespatchDocumentReference><cbc:ID>${id}</cbc:ID></agg:DespatchDocumentReference><agg:AccountingSupplierParty>`,
+    );
+
+  it("reads it from CII with outer whitespace trimmed and leaves all other fields as they are", () => {
+    expect(parseEInvoiceXml(cii(" LS-2026-0815 "))).toEqual({ ...parseEInvoiceXml(fixture("cii-prefixes.xml")), despatchAdviceReference: "LS-2026-0815" });
+  });
+
+  it("reads it from ZUGFeRD 1.0 (ram:ID in the legacy path)", () => {
+    // ZUGFeRD 1.0 schema (RAM:12): SupplyChainTradeDeliveryType holds DespatchAdviceReferencedDocument after the delivery event
+    const xml = fixture("zugferd1-comfort.xml").replace(
+      "</ram:ApplicableSupplyChainTradeDelivery>",
+      "<ram:DespatchAdviceReferencedDocument><ram:ID>LS-2013-7</ram:ID></ram:DespatchAdviceReferencedDocument></ram:ApplicableSupplyChainTradeDelivery>",
+    );
+    expect(parseEInvoiceXml(xml)).toEqual({ ...parseEInvoiceXml(fixture("zugferd1-comfort.xml")), despatchAdviceReference: "LS-2013-7" });
+  });
+
+  it("reads it from UBL and leaves all other fields as they are", () => {
+    expect(parseEInvoiceXml(ubl("LS-77"))).toEqual({ ...parseEInvoiceXml(fixture("ubl-default-ns.xml")), despatchAdviceReference: "LS-77" });
+  });
+
+  it("reads it from a UBL credit note", () => {
+    const xml = fixture("ubl-creditnote-cbc-default.xml").replace(
+      "<cac:AccountingSupplierParty>",
+      "<cac:DespatchDocumentReference><ID>LS-12</ID></cac:DespatchDocumentReference><cac:AccountingSupplierParty>",
+    );
+    expect(parseEInvoiceXml(xml)).toEqual({ ...parseEInvoiceXml(fixture("ubl-creditnote-cbc-default.xml")), despatchAdviceReference: "LS-12" });
+  });
+
+  it("treats an empty or blank value as absent", () => {
+    for (const xml of [cii(""), cii(" "), ubl(""), ubl(" ")]) expect(parseEInvoiceXml(xml).despatchAdviceReference).toBeUndefined();
+  });
+
+  it.each(["cii-prefixes.xml", "zugferd1-comfort.xml", "zugferd2-basicwl.xml", "ubl-default-ns.xml", "ubl-creditnote-cbc-default.xml"])(
+    "returns undefined when absent (%s)",
+    (name) => {
+      expect(parseEInvoiceXml(fixture(name)).despatchAdviceReference).toBeUndefined();
+    },
+  );
+});
+
 describe("payment terms (BT-20)", () => {
   // Cash discount lines as in example 01.10a of the XRechnung test suite (itplr-kosit/xrechnung-testsuite)
   const skonto = "#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=14#PROZENT=1.00#\n";

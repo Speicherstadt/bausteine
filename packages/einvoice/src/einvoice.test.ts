@@ -344,6 +344,17 @@ describe("round-trip own invoice", () => {
     expect(sellerOnly.sellerOrderReference).toBe("AB-99");
   });
 
+  it.each([
+    { name: "XRechnung CII", toXml: (i: Invoice) => ciiXml(i, "xrechnung") },
+    { name: "Factur-X CII", toXml: (i: Invoice) => ciiXml(i, "factur-x") },
+    { name: "UBL invoice", toXml: (i: Invoice) => ublXml(i) },
+    { name: "UBL credit note", toXml: (i: Invoice) => ublXml({ ...i, "cbc:InvoiceTypeCode": "381" }) },
+  ])("despatch advice reference (BT-16) in $name", ({ toXml }) => {
+    const written = parseEInvoiceXml(toXml({ ...invoice, "cac:DespatchDocumentReference": { "cbc:ID": "LS-2026-0815" } }));
+    expect(written.despatchAdviceReference).toBe("LS-2026-0815");
+    expect(parseEInvoiceXml(toXml(invoice)).despatchAdviceReference).toBeUndefined();
+  });
+
   it("credit note (381) with negative amounts", async () => {
     const xml = ublXml({ ...invoice, "cbc:InvoiceTypeCode": "381" });
     const read = await readEInvoice({ bytes: new TextEncoder().encode(xml), mimeType: "application/xml", filename: "gutschrift.xml" });
