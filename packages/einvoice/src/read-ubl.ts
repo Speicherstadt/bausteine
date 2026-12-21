@@ -53,6 +53,7 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
     buyerReference: textAt(root, "BuyerReference"),
     buyerOrderReference: ublBuyerOrderReference(root),
     sellerOrderReference: textAt(root, "OrderReference", "SalesOrderID"),
+    despatchAdviceReference: textAt(root, "DespatchDocumentReference", "ID"),
     serviceFrom: isoDate(textAt(period, "StartDate")) ?? deliveryDate,
     serviceTo: isoDate(textAt(period, "EndDate")) ?? deliveryDate,
     taxes,
