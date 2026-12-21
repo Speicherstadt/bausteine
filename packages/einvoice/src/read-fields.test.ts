@@ -80,7 +80,8 @@ describe("despatch advice reference (BT-16)", () => {
   });
 
   it("reads it from ZUGFeRD 1.0 (ram:ID in the legacy path)", () => {
-    // ZUGFeRD 1.0 schema (RAM:12): SupplyChainTradeDeliveryType holds DespatchAdviceReferencedDocument after the delivery event
+    // ZUGFeRD 1.0 has no BT numbers: its schema (see ciiReferencedDocument in read-cii.ts) puts DespatchAdviceReferencedDocument with ID
+    // in ApplicableSupplyChainTradeDelivery, after ActualDeliverySupplyChainEvent
     const xml = fixture("zugferd1-comfort.xml").replace(
       "</ram:ApplicableSupplyChainTradeDelivery>",
       "<ram:DespatchAdviceReferencedDocument><ram:ID>LS-2013-7</ram:ID></ram:DespatchAdviceReferencedDocument></ram:ApplicableSupplyChainTradeDelivery>",
