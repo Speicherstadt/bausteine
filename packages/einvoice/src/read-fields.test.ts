@@ -79,14 +79,16 @@ describe("despatch advice reference (BT-16)", () => {
     expect(parseEInvoiceXml(cii(" LS-2026-0815 "))).toEqual({ ...parseEInvoiceXml(fixture("cii-prefixes.xml")), despatchAdviceReference: "LS-2026-0815" });
   });
 
-  it("reads it from ZUGFeRD 1.0 (ram:ID in the legacy path)", () => {
+  it("reads it from ZUGFeRD 1.0 EXTENDED (ram:ID in the legacy path)", () => {
     // ZUGFeRD 1.0 has no BT numbers: its schema (see ciiReferencedDocument in read-cii.ts) puts DespatchAdviceReferencedDocument with ID
-    // in ApplicableSupplyChainTradeDelivery, after ActualDeliverySupplyChainEvent
-    const xml = fixture("zugferd1-comfort.xml").replace(
+    // in ApplicableSupplyChainTradeDelivery, after ActualDeliverySupplyChainEvent. The schema covers all profiles and does not check which
+    // profile may use the element. Konik lists it as EXTENDED only, so the invoice is marked EXTENDED; the reader does not look at the profile.
+    const base = fixture("zugferd1-comfort.xml").replace("1p0:comfort", "1p0:extended");
+    const xml = base.replace(
       "</ram:ApplicableSupplyChainTradeDelivery>",
       "<ram:DespatchAdviceReferencedDocument><ram:ID>LS-2013-7</ram:ID></ram:DespatchAdviceReferencedDocument></ram:ApplicableSupplyChainTradeDelivery>",
     );
-    expect(parseEInvoiceXml(xml)).toEqual({ ...parseEInvoiceXml(fixture("zugferd1-comfort.xml")), despatchAdviceReference: "LS-2013-7" });
+    expect(parseEInvoiceXml(xml)).toEqual({ ...parseEInvoiceXml(base), despatchAdviceReference: "LS-2013-7" });
   });
 
   it("reads it from UBL and leaves all other fields as they are", () => {
