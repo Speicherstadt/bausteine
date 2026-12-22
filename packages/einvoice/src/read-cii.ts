@@ -86,7 +86,8 @@ export function parseCii(root: unknown): IncomingInvoice {
  * (ZF_10/ZUGFeRD1p0_urn_un_unece_uncefact_data_standard_ReusableAggregateBusinessInformationEntity_12.xsd in
  * ZUGFeRD/mustangproject @ 8257b1d, validator/src/main/resources/schema) has SupplyChainTradeDeliveryType (the
  * ApplicableSupplyChainTradeDelivery of the transaction) with DespatchAdviceReferencedDocument of ReferencedDocumentType, which has ID.
- * Not read: its DeliveryNoteReferencedDocument.
+ * Not read: its DeliveryNoteReferencedDocument (the delivery note), which is not BT-16: EN 16931 does not allow it in the CII header
+ * (CII-SR-335 in EN16931-CII-syntax.sch).
  */
 function ciiReferencedDocument(parent: unknown, document: string): string | undefined {
   return textAt(parent, document, "IssuerAssignedID") ?? textAt(parent, document, "ID");
