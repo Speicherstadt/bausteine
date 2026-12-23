@@ -90,22 +90,31 @@ export function scanPdf(kind: "colour" | "black and white", share = 1, box: read
   );
 }
 
-/**
- * A page that never finishes, in a file of three kilobytes: ten forms, each drawing the next one ten times, the last
- * a dot. Ten thousand million dots take a renderer days.
- */
-export function endlessPdf(): Uint8Array {
-  const DEPTH = 10;
-  const form = (content: string, next?: number): string =>
-    `<< /Type /XObject /Subtype /Form /BBox [${A4.join(" ")}]${next ? ` /Resources << /XObject << /X ${next} 0 R >> >>` : ""} /Length ${content.length} >>\nstream\n${content}\nendstream`;
+/** A page that draws the first of `forms` forms, each made by `content` and able to draw the one after it as /X */
+function formsPdf(forms: number, content: (last: boolean) => string): Uint8Array {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     `<< /Type /Page /Parent 2 0 R /MediaBox [${A4.join(" ")}] /Resources << /XObject << /X 5 0 R >> >> /Contents 4 0 R >>`,
     "<< /Length 5 >>\nstream\n/X Do\nendstream",
   ];
-  // Object 5 is the first form, each names the one after it
-  for (let level = 1; level < DEPTH; level++) objects.push(form("/X Do\n".repeat(10), 5 + level));
-  objects.push(form("100 100 1 1 re f\n"));
+  for (let level = 1; level <= forms; level++) {
+    const last = level === forms;
+    const drawing = content(last);
+    // Object 5 is the first form
+    const resources = last ? "" : ` /Resources << /XObject << /X ${5 + level} 0 R >> >>`;
+    objects.push(`<< /Type /XObject /Subtype /Form /BBox [${A4.join(" ")}]${resources} /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`);
+  }
   return file(objects, 1);
 }
+
+const DOT = "100 100 1 1 re f\n";
+
+/**
+ * A page that never finishes, in a file of three kilobytes: ten forms, each drawing the next one ten times, the last
+ * a dot. Ten thousand million dots take a renderer days.
+ */
+export const endlessPdf = (): Uint8Array => formsPdf(10, (last) => (last ? DOT : "/X Do\n".repeat(10)));
+
+/** A dot inside `depth` forms, each drawing the next one once: deep enough, MuPDF runs out of stack while it reads the page */
+export const nestedPdf = (depth: number): Uint8Array => formsPdf(depth, (last) => (last ? DOT : "/X Do\n"));

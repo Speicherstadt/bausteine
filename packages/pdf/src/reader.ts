@@ -120,7 +120,7 @@ interface Running extends Pending {
   id: number;
   /** The worker answered "missing" and got the document again */
   resent: boolean;
-  /** The worker was started for this job: the memory it takes, it takes for this document alone */
+  /** The worker was started for this job: nothing in it comes from another document */
   alone: boolean;
   /** The worker that has the job; none while the document is still being loaded */
   sentTo: ChildProcess | undefined;
@@ -168,13 +168,15 @@ function finish(state: State, job: Running, settle: (job: Running) => void): voi
 const fail = (state: State, job: Running, error: Error): void => finish(state, job, (failed) => failed.reject(error));
 
 /**
- * Ends the worker with the job: what it is doing cannot be stopped from outside. A worker that served others before
- * carries their memory, so a job that exceeds the memory limit there gets one more try in a worker of its own: only a
- * document that exceeds the limit alone is blamed for it.
+ * Ends the worker with the job: what it is doing cannot be stopped from outside, and a worker that refused a document
+ * may be broken by it. The stack of MuPDF's WebAssembly has no guard: a document nested deep enough overwrites the data
+ * next to it, and from then on MuPDF fails or hangs at other documents, sometimes without an error at the one that did
+ * it. So a job that failed in a worker that served others gets one more try in a worker of its own: only what fails
+ * there as well is the fault of the document.
  */
 function abort(state: State, job: Running, code: PdfErrorCode): void {
   stop(state);
-  if (code !== "memory" || job.alone || state.running !== job) {
+  if (code === "crashed" || job.alone || state.running !== job) {
     fail(state, job, new PdfError(code));
     return;
   }
@@ -197,7 +199,7 @@ function onMessage(state: State, response: WorkerResponse): void {
   if (response.ok && known(job.job, response.result)) succeed(state, job, response.result);
   else if (response.ok) abort(state, job, "crashed");
   else if (response.code === "unreadable" || response.code === "password" || response.code === "page" || response.code === "too-large")
-    fail(state, job, new PdfError(response.code));
+    abort(state, job, response.code);
   // "missing" twice, or an answer the protocol does not know
   else if (response.code !== "missing" || job.resent) abort(state, job, "crashed");
   else {
