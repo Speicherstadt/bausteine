@@ -209,7 +209,8 @@ matches; `truncated` says that there may be more.
 
 The worker keeps the last two documents open. A document can break MuPDF for all that come after it, so a worker in
 which a job failed is replaced, which takes about a tenth of a second. If it had served others before, the job runs once
-more in a new worker, with the time limit anew: only a document that fails there as well is refused. A broken worker
+more in a new worker, with the time limit anew: only a document that fails there as well is refused. `crashed` is
+reported at once, without a second try. A broken worker
 that still gives a wrong result without an error is not noticed.
 
 The memory limit needs `/proc` (Linux) or `ps` on the server. Where neither answers, it does not apply and only the
