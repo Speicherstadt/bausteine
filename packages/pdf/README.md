@@ -228,7 +228,7 @@ Files that are not PDFs are refused even when they are handed in as one: MuPDF w
   long to remember that belongs with the images and texts the app keeps anyway, under its own keys and for as long as
   it sees fit.
 - **A bound per user**: jobs run one after the other in one worker, and a page that runs into the time limit holds up
-  all behind it for that long. `maxWaiting` bounds how many wait in all; how many of one user may wait is the app's to
+  all behind it for that long, twice that when it gets its second try. `maxWaiting` bounds how many wait in all; how many of one user may wait is the app's to
   say, it knows who asks.
 - **An answer to `busy`** that lets the user try again, such as status 503: it is not a fault of the document.
 - **`reader.close()`** when the app ends: it rejects what is still waiting. The worker itself does not keep the app from
