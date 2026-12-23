@@ -46,6 +46,15 @@ describe("a document that breaks MuPDF", () => {
     expect(nested.loads()).toBe(2);
   });
 
+  it.each(["unreadable", "password", "page", "too-large"])("Angriff: a broken worker that refuses the next document with %s does not decide, a new one reads it", async (code) => {
+    const read = reader({ workerCommand: FAKE_WORKER });
+    // The fake worker answers with its process id as the number of pages
+    const broken = (await read.info(source("before"))).pages;
+    const refused = counted(`refused:${code}`);
+    expect((await read.info(refused.source)).pages).not.toBe(broken);
+    expect(refused.loads()).toBe(2);
+  });
+
   it("does the same with a document that hangs", async () => {
     const read = reader({ workerCommand: FAKE_WORKER, timeoutMs: 1500 });
     await read.info(source("before"));

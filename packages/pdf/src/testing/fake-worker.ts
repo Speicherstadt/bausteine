@@ -6,8 +6,12 @@ import type { WorkerRequest, WorkerResponse } from "../protocol.ts";
 
 const MIB = 1024 * 1024;
 const eaten: Buffer[] = [];
+/** Requests so far, this one included */
+let served = 0;
 
 function answer(request: WorkerRequest): WorkerResponse {
+  // Like a worker that a document before has broken: refuses with the code in the key, unless the request is its first
+  if (request.key.startsWith("refused:") && served > 1) return { id: request.id, ok: false, code: request.key.slice("refused:".length) as "unreadable" };
   if (request.key === "lost") return { id: request.id, ok: false, code: "missing" };
   if (request.key === "strange") return { id: request.id, ok: false, code: "<b>from the document</b>" as "unreadable" };
   // An image of a type the protocol does not have, as only a worker that was taken over would name it
@@ -28,6 +32,7 @@ function answer(request: WorkerRequest): WorkerResponse {
 
 process.on("message", (message) => {
   const request = message as WorkerRequest;
+  served++;
   if (request.key === "hang") {
     // Busy like a render loop: no timer and no message gets through
     for (;;) eaten.length = 0;
