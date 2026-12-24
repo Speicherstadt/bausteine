@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dateispeicher, type Speichereintrag, sha256Of } from "./dateispeicher.ts";
+import { pruefeErneutesSpeichern, wege } from "./testing/erneut-speichern.ts";
 import { testVerschluesselung } from "./testing/verschluesselung.ts";
 
 let dir: string;
@@ -69,7 +70,11 @@ describe("dateispeicher mit Verschlüsselung", () => {
     }
   });
 
-  it("lässt eine unbeschädigte Datei beim erneuten Speichern unberührt; gleicher Inhalt bleibt eine Datei", async () => {
+  it.each(wege)("$weg erneuert die letzte Änderung einer schon liegenden Datei, ohne sie neu zu schreiben", async ({ erneut }) => {
+    await pruefeErneutesSpeichern(speicher(), inhalt, erneut);
+  });
+
+  it("lässt den Inhalt einer unbeschädigten Datei beim erneuten Speichern, wie er ist; gleicher Inhalt bleibt eine Datei", async () => {
     const hash = await speicher().speichern(inhalt);
     const vorher = await readFile(speicher().pfad(hash));
     expect(await speicher().speichern(new Uint8Array(inhalt))).toBe(hash);

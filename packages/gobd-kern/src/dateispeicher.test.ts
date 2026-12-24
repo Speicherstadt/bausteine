@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Dateispeicher, dateispeicher, type Speichereintrag, sha256Of } from "./dateispeicher.ts";
+import { pruefeErneutesSpeichern, wege } from "./testing/erneut-speichern.ts";
 
 let dir: string;
 beforeEach(async () => {
@@ -37,6 +38,25 @@ describe("dateispeicher", () => {
     expect(b).toBe(a);
     expect(new Uint8Array(await speicher.laden(a))).toEqual(inhalt);
   });
+
+  it.each(wege)("$weg erneuert die letzte Änderung einer schon liegenden Datei, ohne sie neu zu schreiben", async ({ erneut }) => {
+    await pruefeErneutesSpeichern(dateispeicher({ verzeichnis: () => dir }), inhalt, erneut);
+  });
+
+  // Als root darf man die Zeit jeder Datei setzen, und Windows kennt den Fall nicht
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "wirft, wenn sich die letzte Änderung einer schon liegenden Datei nicht setzen lässt",
+    async () => {
+      // Gehört root; eine bestimmte Zeit setzt nur der Besitzer (utimensat(2), ERRORS: EPERM)
+      const fremd = "/etc/hosts";
+      const bytes = await readFile(fremd);
+      const speicher = dateispeicher({ verzeichnis: () => dir });
+      const pfad = speicher.pfad(sha256Of(bytes));
+      await mkdir(dirname(pfad), { recursive: true });
+      await symlink(fremd, pfad);
+      await expect(speicher.speichern(bytes)).rejects.toMatchObject({ code: "EPERM" });
+    },
+  );
 
   it("meldet eine veränderte Datei beim Lesen als beschädigt, mit der Bezeichnung des Aufrufers", async () => {
     const speicher = dateispeicher({ verzeichnis: () => dir, bezeichnung: "Belegdatei" });
@@ -179,10 +199,10 @@ describe("auflisten", () => {
   const damals = new Date("2026-03-01T08:00:00Z");
 
   /** Rest, wie ihn `speichern` nach einem Abbruch vor dem Umbenennen hinterlässt */
-  async function rest(sha256: string, inhalt = "halb") {
+  async function rest(sha256: string, wert = "halb") {
     const name = `${sha256}.0123456789ab.tmp`;
     await mkdir(join(dir, sha256.slice(0, 2)), { recursive: true });
-    await writeFile(join(dir, sha256.slice(0, 2), name), inhalt);
+    await writeFile(join(dir, sha256.slice(0, 2), name), wert);
     return name;
   }
 

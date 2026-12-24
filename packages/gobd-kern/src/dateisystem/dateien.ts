@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { type FileHandle, mkdir, open, readFile, rename } from "node:fs/promises";
+import { type FileHandle, mkdir, open, readFile, rename, utimes } from "node:fs/promises";
 import { dirname, parse } from "node:path";
 import { hashUnter, kennung } from "../schema.ts";
 import { sha256Of } from "../sha256.ts";
@@ -37,7 +37,8 @@ const istInhalt = (a: Ablage, roh: Uint8Array, name: string, sha256: string) => 
 /**
  * Schreibt die Datei, falls sie noch nicht (unbeschädigt) liegt; atomar über eine temporäre Datei, mit fsync, damit
  * nach einem Absturz keine leere Datei unter dem Namen liegt. Verschlüsselt wird eine vorhandene Datei dafür geöffnet.
- * Liegt sie schon, sichert es sie und ihre Ordner wie nach dem Schreiben per fsync.
+ * Liegt sie schon, bleibt ihr Inhalt, ihre letzte Änderung wird jetzt, und sie und ihre Ordner werden wie nach dem
+ * Schreiben per fsync gesichert.
  */
 export async function speichern(a: Ablage, bytes: Uint8Array): Promise<string> {
   const sha256 = sha256Of(bytes);
@@ -72,11 +73,22 @@ async function ablegen(a: Ablage, sha256: string, name: string, ziel: string, in
   // Dass sie liegt, heißt nicht, dass sie einen Absturz übersteht: Ein Aufruf kann nach dem Umbenennen vor seinem fsync
   // abgebrochen sein oder noch laufen, oder sie kam von außen. Ebenso können die Ordner über der Wurzel ungesichert sein.
   await wurzelAnlegen(a.wurzel());
-  await (intakt ? sichern(ziel) : atomarSchreiben(ziel, inhalt()));
+  await (intakt ? erneuern(ziel) : atomarSchreiben(ziel, inhalt()));
   // Ein neuer Eintrag überlebt einen Absturz erst mit fsync auf seinen Ordner (fsync(2), DESCRIPTION). Gesichert wird
   // jeder Ordner bis zur Wurzel, nicht nur, was dieser Aufruf anlegt: Ein gleichzeitiger oder abgebrochener Aufruf kann
   // einen Ordner auf dem Weg angelegt haben, ohne ihn schon gesichert zu haben
   await Promise.all(bisHinauf(dirname(ziel), a.wurzel()).map(sichern));
+}
+
+/**
+ * Setzt die letzte Änderung auf jetzt, damit ein erneut gespeicherter Inhalt wieder unter die Schonfrist der App fällt,
+ * und sichert die Datei danach, sodass der fsync die Zeit mitnimmt. Eine bestimmte Zeit setzt nur der Besitzer der Datei
+ * (utimensat(2), ERRORS: EPERM); scheitert das, wirft es, denn der neue Verweis wäre sonst ungeschützt.
+ */
+async function erneuern(pfad: string): Promise<void> {
+  const jetzt = new Date();
+  await utimes(pfad, jetzt, jetzt);
+  await sichern(pfad);
 }
 
 /** Der Ordner und die darüber bis einschließlich `oben`; an der Wurzel des Dateisystems ist Schluss */

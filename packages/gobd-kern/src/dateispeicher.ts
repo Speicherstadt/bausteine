@@ -54,7 +54,10 @@ export type Speichereintrag =
  * `@speicherstadt/gobd-kern/objektspeicher`).
  */
 export interface Speicher {
-  /** Speichert die Datei und gibt ihren SHA-256 zurück */
+  /**
+   * Speichert die Datei und gibt ihren SHA-256 zurück. Liegt sie schon unbeschädigt, erneuert der Dateispeicher ihre
+   * letzte Änderung (und wirft, wenn das nicht geht), der Objektspeicher lässt das Objekt unberührt.
+   */
   speichern(bytes: Uint8Array): Promise<string>;
   /**
    * Liest die Datei und prüft ihren Hash; eine veränderte Datei wirft einen Fehler. Eine fehlende wirft einen Fehler mit
@@ -101,9 +104,9 @@ export interface AuflistbarerDateispeicher extends Dateispeicher {
   /**
    * Der Eintrag unter einem Namen aus `name` oder `auflisten` (Datei oder Rest), wie dort, oder `undefined`, wenn dort
    * keine Datei liegt oder ein Ordner unter dem Verzeichnis eine Verknüpfung ist, auch eine, die zur Datei führt; etwa
-   * um vor dem Entfernen unter einer Sperre nachzusehen, ob sich der Eintrag seit dem Auflisten geändert hat. Ob die
-   * Datei noch gebraucht wird, sagt das nicht: Erneut gespeichert bleibt sie unverändert. Ein Name außerhalb des
-   * Schemas wirft.
+   * um vor dem Entfernen unter einer Sperre nachzusehen, ob sich der Eintrag seit dem Auflisten geändert hat. Erneut
+   * gespeichert hat eine Datei eine neue letzte Änderung. Ob sie noch gebraucht wird, sagt das nicht. Ein Name außerhalb
+   * des Schemas wirft.
    */
   nachsehen(name: string): Promise<Speichereintrag | undefined>;
   /**
@@ -122,8 +125,8 @@ export interface AuflistbarerDateispeicher extends Dateispeicher {
   /**
    * Legt die Bytes aus `rohLaden` Byte für Byte unter `name` ab, wie `speichern` atomar, und gibt den SHA-256 des Inhalts
    * zurück. Nur, wenn sie die Datei unter dem Namen sind: Sie lassen sich mit dem Schlüssel unter diesem Namen öffnen,
-   * und ihr Inhalt hat genau diesen Namen; sonst wirft sie wie bei einer beschädigten und schreibt nichts. Eine
-   * unbeschädigte Datei unter dem Namen bleibt, wie sie ist.
+   * und ihr Inhalt hat genau diesen Namen; sonst wirft sie wie bei einer beschädigten und schreibt nichts. Von einer
+   * unbeschädigten Datei unter dem Namen bleibt der Inhalt, nur ihre letzte Änderung wird jetzt, wie bei `speichern`.
    */
   rohSpeichern(name: string, roh: Uint8Array): Promise<string>;
   /**

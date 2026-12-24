@@ -43,7 +43,7 @@
     },
     "packages/gobd-kern": {
       "name": "@speicherstadt/gobd-kern",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "dependencies": {
         "zod": "^4.6.5",
       },

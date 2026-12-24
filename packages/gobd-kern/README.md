@@ -41,7 +41,7 @@ Unverschlüsselt nennt `auflisten` je Datei SHA-256, Größe in Bytes und letzte
 
 - Die Reihenfolge ist nicht festgelegt, was während des Laufs verschwindet, fehlt ohne Fehler.
 - Was verwaist ist und wie lange eine Schonfrist dauert, entscheidet die App. `restEntfernen` nimmt nur genau den Namen eines Rests; ein junger Rest kann zu einem laufenden `speichern` gehören.
-- `speichern` lässt eine Datei, die schon unbeschädigt liegt, unberührt, auch ihre letzte Änderung. Wird ein verwaister Inhalt erneut gespeichert, zeigen das weder die Schonfrist noch `nachsehen`; ob eine Datei noch gebraucht wird, sagt unter der Sperre nur die App.
+- Liegt eine Datei schon unbeschädigt, bleibt bei `speichern` und `rohSpeichern` ihr Inhalt, und ihre letzte Änderung wird jetzt: Ein erneut gespeicherter Inhalt fällt wieder unter die Schonfrist, und `nachsehen` zeigt das vor dem Entfernen. Lässt sich die Zeit nicht setzen, etwa weil die Datei einem anderen Nutzer gehört, werfen sie. Ob eine Datei noch gebraucht wird, sagt trotzdem unter der Sperre nur die App.
 - `nachsehen` nennt den Eintrag zu einem Namen aus `name` oder `auflisten` wie dort, oder `undefined`, wenn dort keine Datei liegt oder ein Ordner unter dem Verzeichnis eine Verknüpfung ist, auch eine, die zur Datei führt. Damit sieht die App vor dem Entfernen nach, ob sich ein Eintrag seit dem Auflisten geändert hat.
 - `dateiEntfernen` entfernt eine Datei unter ihrem Namen aus `name` oder `auflisten`, unverschlüsselt wie verschlüsselt, nur im eigenen Schema.
 - `auflisten`, `nachsehen`, `dateiEntfernen` und `restEntfernen` gehören wie `name`, `inhalt`, `rohLaden` und `rohSpeichern` (unter [Verschlüsselung](#verschlüsselung)) zur Schnittstelle `AuflistbarerDateispeicher`, die `dateispeicher()` liefert. Was jeder Speicher unter dem SHA-256 kann, beschreibt `Speicher`: `Dateispeicher` ohne `pfad`.
@@ -117,7 +117,7 @@ Jeder Speicher listet und entfernt nur die Dateien unter seiner `id`; die eines 
 Ein Bestand zieht so um:
 
 - mit einem Werkzeug wie rclone oder einem für S3: Byte für Byte unter demselben Namen, ohne Schlüssel, verschlüsselt wie unverschlüsselt (unter `ab/abcdef…`);
-- mit `rohLaden` → `rohSpeichern`: unter demselben Schlüssel oder ohne, Byte für Byte und geprüft, zwischen Dateisystem und Bucket in beide Richtungen. `rohLaden` prüft wie `laden`, auch gegen einen falschen Schlüssel; `rohSpeichern` schreibt nur Bytes, die sich mit dem Schlüssel unter dem Namen öffnen lassen und deren Inhalt genau diesen Namen hat, und lässt eine unbeschädigte Datei liegen. Namen anderer Schlüssel und Reste lehnen beide ab;
+- mit `rohLaden` → `rohSpeichern`: unter demselben Schlüssel oder ohne, Byte für Byte und geprüft, zwischen Dateisystem und Bucket in beide Richtungen. `rohLaden` prüft wie `laden`, auch gegen einen falschen Schlüssel; `rohSpeichern` schreibt nur Bytes, die sich mit dem Schlüssel unter dem Namen öffnen lassen und deren Inhalt genau diesen Namen hat, und lässt bei einer unbeschädigten Datei den Inhalt, erneuert aber wie `speichern` ihre letzte Änderung. Namen anderer Schlüssel und Reste lehnen beide ab;
 - mit `laden` → `speichern`: zwischen allen Formen, auch zwischen zwei Schlüsseln; dabei wird jede Datei neu verschlüsselt.
 
 ```ts

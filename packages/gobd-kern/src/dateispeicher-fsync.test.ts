@@ -1,6 +1,6 @@
 import type * as fs from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -260,6 +260,22 @@ describe.skipIf(process.platform === "win32")("dateispeicher, Reihenfolge", () =
     freigeben();
     await lauf;
     expect(liegtBeimFsync).toBe(true);
+  });
+
+  // Sonst überlebt die neue Zeit einen Absturz nicht, und die Schonfrist rechnet wieder ab der alten
+  it("erneuert die letzte Änderung einer schon liegenden Datei vor ihrem fsync", async () => {
+    const speicher = dateispeicher({ verzeichnis: () => dir });
+    const ziel = speicher.pfad(await speicher.speichern(inhalt));
+    const damals = new Date("2026-03-01T08:00:00Z");
+    await utimes(ziel, damals, damals);
+    const { erreicht, freigeben } = anhalten();
+    eingriff.datei = ziel;
+    const lauf = speicher.speichern(inhalt);
+    await erreicht;
+    const beimFsync = (await stat(ziel)).mtime;
+    freigeben();
+    await lauf;
+    expect(beimFsync.getTime()).toBeGreaterThan(damals.getTime());
   });
 
   // README: „atomar geschrieben“
