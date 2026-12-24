@@ -70,6 +70,55 @@ describe("createHealth", () => {
     expect(started).toBe(1);
   });
 
+  test("a check that never settles is started anew after a while, so ready turns green again without a restart", async () => {
+    vi.useFakeTimers();
+    let started = 0;
+    const health = createHealth({ checks: { database: () => (++started === 1 ? never() : true) }, timeoutMs: 100 });
+    const first = health.check();
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await first).checks.database).toBe("timeout");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await health.check()).checks.database).toBe("ok");
+    expect(started).toBe(2);
+  });
+
+  test("a given-up run that settles late does not displace the one that replaced it", async () => {
+    vi.useFakeTimers();
+    const settle: (() => void)[] = [];
+    const health = createHealth({ checks: { database: () => new Promise<void>((resolve) => settle.push(resolve)) }, timeoutMs: 100 });
+    const poll = async () => {
+      const report = health.check();
+      await vi.advanceTimersByTimeAsync(100);
+      return (await report).checks.database;
+    };
+    await poll();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await poll();
+    settle[0]?.();
+    expect(await poll()).toBe("timeout");
+    expect(settle).toHaveLength(2);
+  });
+
+  test("a check that hangs is not given up before its own limit, however long that is", async () => {
+    vi.useFakeTimers();
+    let started = 0;
+    const health = createHealth({
+      checks: {
+        database: () => {
+          started += 1;
+          return never();
+        },
+      },
+      timeoutMs: 60_000,
+    });
+    const first = health.check();
+    await vi.advanceTimersByTimeAsync(40_000);
+    const second = health.check();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await Promise.all([first, second]);
+    expect(started).toBe(1);
+  });
+
   test("a check that finished runs again on the next request", async () => {
     let calls = 0;
     const health = createHealth({ checks: { database: () => (calls += 1) } });
