@@ -32,10 +32,13 @@ app.get("/readyz", () => health.ready()); // 200 or 503: {"status":"unavailable"
 ```
 
 A check passes unless it throws, rejects or returns `false`. Each state is `ok`, `failed` or `timeout`; the checks run
-side by side, so the answer takes at most one limit. A check that hangs past its limit counts as `timeout`, and as long
-as it still hangs, the next request waits on the same run instead of starting another one. The answer shows the names
-the app gave its checks and nothing of their errors: a database error may hold the connection string. Both answers
-carry `Cache-Control: no-store`. `health.check()` gives the same report without HTTP, for a command or a log.
+side by side, so the answer takes at most one limit. A check that hangs past its limit counts as `timeout`, and as
+long as it still hangs, the next request waits on the same run instead of starting another one. After 30 seconds (or
+the limit, if that is longer) a hanging run is given up and the next request starts the check anew, so ready turns
+green again without a restart; the package cannot cancel the old run, so give the check a timeout of its own where the
+driver has one. The answer shows the names the app gave its checks and nothing of their errors: a database error may
+hold the connection string. Both answers carry `Cache-Control: no-store`. `health.check()` gives the same report
+without HTTP, for a command or a log.
 
 ## SQLite snapshot
 

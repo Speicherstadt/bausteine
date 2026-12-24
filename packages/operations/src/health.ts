@@ -32,21 +32,28 @@ export type Health = {
 };
 
 const DEFAULT_TIMEOUT_MS = 2000;
+/** After this a run that still hangs is given up and the check is started anew (never before its own limit) */
+const GIVE_UP_MS = 30_000;
 const NO_STORE = { "cache-control": "no-store" };
 
 export const createHealth = ({ checks, timeoutMs = DEFAULT_TIMEOUT_MS }: HealthOptions): Health => {
   if (!(Number.isFinite(timeoutMs) && timeoutMs > 0)) throw new Error("timeoutMs must be a positive number");
   // A check still running from an earlier request is waited on again instead of started once more: a monitor
-  // polling every few seconds would otherwise pile up one hanging database ping per poll.
-  const running = new Map<string, Promise<CheckState>>();
+  // polling every few seconds would otherwise pile up one hanging database ping per poll. But not forever: a promise
+  // that never settles (a connection lost without an error) would keep "ready" red until the app restarts.
+  const running = new Map<string, { run: Promise<CheckState>; since: number }>();
+  const giveUpMs = Math.max(GIVE_UP_MS, timeoutMs);
 
   const start = (name: string, check: HealthCheck) => {
     const earlier = running.get(name);
-    if (earlier) return earlier;
+    if (earlier && performance.now() - earlier.since < giveUpMs) return earlier.run;
     const run = (async (): Promise<CheckState> => ((await check()) === false ? "failed" : "ok"))()
       .catch((): CheckState => "failed")
-      .finally(() => running.delete(name));
-    running.set(name, run);
+      .finally(() => {
+        // A given-up run that settles late must not remove the one that replaced it
+        if (running.get(name)?.run === run) running.delete(name);
+      });
+    running.set(name, { run, since: performance.now() });
     return run;
   };
 
