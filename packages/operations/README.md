@@ -21,7 +21,7 @@ import { createHealth } from "@speicherstadt/operations/health";
 
 const health = createHealth({
   checks: {
-    database: () => db.query("select 1").get(),
+    database: () => db.query("select count(*) from sqlite_schema").get(), // reads the file; "select 1" does not
     migrations: () => pendingMigrations() === 0,
   },
   timeoutMs: 2000, // per check, the default
@@ -62,6 +62,10 @@ target is never replaced, also not one that appears while the copy is written. E
 A write lock of the app is waited out for up to 5 seconds; after that `database is locked` is thrown. That is enough
 for short writes. An app that writes without pause and does not use WAL mode can still make the copy fail: switch it
 to WAL mode or try again.
+
+`writeSqliteSnapshot` is synchronous: called inside the app, it blocks the app while it copies and waits. An exclusive
+lock the same process holds cannot be released meanwhile, so the copy fails with `database is locked`. In a running
+app, start the command below as its own process.
 
 A process killed in the middle (SIGTERM, SIGKILL) cannot clean up: `<target>.partial-*` stays behind, mode 0600, and
 never becomes the target. Whoever stops the command removes it; the backup image clears its own directory.
