@@ -62,8 +62,9 @@ export function parseCii(root: unknown): IncomingInvoice {
     seller,
     buyer,
     buyerReference: textAt(agreement, "BuyerReference"),
-    buyerOrderReference: ciiOrderReference(agreement, "BuyerOrderReferencedDocument"),
-    sellerOrderReference: ciiOrderReference(agreement, "SellerOrderReferencedDocument"),
+    buyerOrderReference: ciiReferencedDocument(agreement, "BuyerOrderReferencedDocument"),
+    sellerOrderReference: ciiReferencedDocument(agreement, "SellerOrderReferencedDocument"),
+    despatchAdviceReference: ciiReferencedDocument(delivery, "DespatchAdviceReferencedDocument"),
     serviceFrom: isoDate(textAt(period, "StartDateTime", "DateTimeString")) ?? deliveryDate,
     serviceTo: isoDate(textAt(period, "EndDateTime", "DateTimeString")) ?? deliveryDate,
     taxes,
@@ -79,9 +80,17 @@ export function parseCii(root: unknown): IncomingInvoice {
   };
 }
 
-/** Purchase order (BT-13) and sales order (BT-14): IssuerAssignedID, or ID in ZUGFeRD 1.0 */
-function ciiOrderReference(agreement: unknown, document: string): string | undefined {
-  return textAt(agreement, document, "IssuerAssignedID") ?? textAt(agreement, document, "ID");
+/**
+ * Purchase order (BT-13), sales order (BT-14), and despatch advice (BT-16): IssuerAssignedID, or ID in ZUGFeRD 1.0.
+ * ZUGFeRD 1.0 predates EN 16931 and has no BT numbers; the mapping follows the element name. Its schema
+ * (ZF_10/ZUGFeRD1p0_urn_un_unece_uncefact_data_standard_ReusableAggregateBusinessInformationEntity_12.xsd in
+ * ZUGFeRD/mustangproject @ 8257b1d, validator/src/main/resources/schema) has SupplyChainTradeDeliveryType (the
+ * ApplicableSupplyChainTradeDelivery of the transaction) with DespatchAdviceReferencedDocument of ReferencedDocumentType, which has ID.
+ * Not read: its DeliveryNoteReferencedDocument (the delivery note), which is not BT-16: EN 16931 does not allow it in the CII header
+ * (CII-SR-335 in EN16931-CII-syntax.sch).
+ */
+function ciiReferencedDocument(parent: unknown, document: string): string | undefined {
+  return textAt(parent, document, "IssuerAssignedID") ?? textAt(parent, document, "ID");
 }
 
 /** Seller (BG-4): VAT ID (BT-31) with schemeID VA, tax number (BT-32) with FC */

@@ -103,7 +103,7 @@ const result = tryParseEInvoiceXml(xml);
 if (!result.ok) console.warn(result.error); // e.g. "Missing invoice number in e-invoice"
 ```
 
-Amounts are integer cents (`Cents`), tax rates are basis points (`BasisPoints`), and quantities are thousandths (`Millis`). Totals with more than two decimal places throw an error, line totals are rounded half-up, and credit notes (e.g. type code 381) are returned with negative amounts. The reader extracts what accounting needs for a voucher (seller, buyer name and VAT ID, number, dates, totals per tax rate, lines, payment terms, preceding invoices), not every EN 16931 field. From a PDF, `read-pdf` inflates at most 8 distinct attachments up to 32 MB each.
+Amounts are integer cents (`Cents`), tax rates are basis points (`BasisPoints`), and quantities are thousandths (`Millis`). Totals with more than two decimal places throw an error, line totals are rounded half-up, and credit notes (e.g. type code 381) are returned with negative amounts. The reader extracts what accounting needs for a voucher (seller, buyer name and VAT ID, number, dates, purchase order, sales order and despatch advice references (BT-13, BT-14, BT-16), totals per tax rate, lines, payment terms, preceding invoices), not every EN 16931 field. From a PDF, `read-pdf` inflates at most 8 distinct attachments up to 32 MB each.
 
 `readEInvoice` and `extractEmbeddedXml` read XML as UTF-8, as UTF-16 behind its byte order mark, or as ISO-8859-1 or US-ASCII (both read as windows-1252), windows-1252 or ISO-8859-15 when the XML declaration names it. They throw `EInvoiceParseError`, also for the XML attachment of a PDF, for:
 
