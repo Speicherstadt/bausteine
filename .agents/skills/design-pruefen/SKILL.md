@@ -66,4 +66,4 @@ Erst auf Freigabe:
 
 ### Modus PR-Prüfung
 
-Den Bericht kompakt auf den PR-Umfang zuschneiden und im Umgangston von `beitrag-pruefen` trennen in **Vor dem Merge (`P0`/`P1`)**, **Vorschläge (`P2`/`P3`)** und **Folge-Issue** (außerhalb des PR-Umfangs). Bei reiner Durchsicht ohne Auftrag erst der Person vorlegen, nicht ungefragt kommentieren.
+Den Bericht kompakt auf den PR-Umfang zuschneiden und im Umgangston von `beitrag-pruefen` trennen in **Vor dem Merge (`P0`/`P1`)**, **Vorschläge (`P2`/`P3`)** und **Folge-Issue** (außerhalb des PR-Umfangs, gesichtet nach Skill `funde-sichten`). Bei reiner Durchsicht ohne Auftrag erst der Person vorlegen, nicht ungefragt kommentieren.

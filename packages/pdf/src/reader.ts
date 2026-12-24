@@ -8,11 +8,12 @@
 import type { ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { imageTarget, type PageImageOptions } from "./image-size.ts";
 import { type ImageResult, type InfoResult, type Job, MAX_OPEN, type WorkerRequest, type WorkerResponse } from "./protocol.ts";
-import type { PageImage, PageText, PdfInfo } from "./types.ts";
+import type { PageImage, PageText, PdfInfo, SearchResult } from "./types.ts";
 import { residentBytes, spawnWorker, watchWorker } from "./worker-process.ts";
 
-export type PdfErrorCode = "unreadable" | "password" | "page" | "too-large" | "timeout" | "memory" | "crashed" | "closed" | "busy";
+export type PdfErrorCode = "unreadable" | "password" | "page" | "too-large" | "timeout" | "memory" | "crashed" | "closed" | "aborted" | "busy";
 
 const MESSAGES: Record<PdfErrorCode, string> = {
   unreadable: "The PDF could not be read",
@@ -23,16 +24,30 @@ const MESSAGES: Record<PdfErrorCode, string> = {
   memory: "Reading the PDF exceeded the memory limit",
   crashed: "The PDF worker ended unexpectedly",
   closed: "The PDF reader was closed",
+  aborted: "The PDF job was aborted",
   busy: "The PDF reader has too many jobs waiting",
 };
 
-/** The message never quotes the document; `code` says what to tell the user */
+// Bundles can share a reader without sharing its constructor. Keep only weak references
+// and never inspect properties of arbitrary errors thrown by a source's load function.
+const ERRORS = Symbol.for("@speicherstadt/pdf.errors");
+const shared = globalThis as { [ERRORS]?: WeakSet<object> };
+shared[ERRORS] ??= new WeakSet<object>();
+const errors = shared[ERRORS];
+
+/** Recognise errors created by any copy of this module in the same realm. */
+export function isPdfError(error: unknown): error is PdfError {
+  return typeof error === "object" && error !== null && errors.has(error);
+}
+
+/** The message never quotes the document. Use the code to decide what to tell the user. */
 export class PdfError extends Error {
   readonly code: PdfErrorCode;
   constructor(code: PdfErrorCode) {
     super(MESSAGES[code]);
     this.name = "PdfError";
     this.code = code;
+    errors.add(this);
   }
 }
 
@@ -52,23 +67,38 @@ export interface PdfReaderOptions {
   maxMemoryBytes?: number;
   /** Largest PDF passed to the worker. Default 64 MiB */
   maxBytes?: number;
-  /** Largest page image, width × height; a larger request is scaled down. Default 16 million */
+  /** Largest page image, width × height; exact sizes above it are refused, numeric widths scaled down. Default 16 million */
   maxPixels?: number;
   /** `info` returns the sizes of this many pages. Default 200 */
   maxPages?: number;
   /** `pageText` returns this many words per page. Default 20,000 */
   maxWords?: number;
+  /** `search` returns this many hits and stops there. Default 1,000 */
+  maxHits?: number;
   /** Jobs that may wait behind the running one; one more is refused with `busy`. Default 100 */
   maxWaiting?: number;
   /** Starts the worker; default is this runtime with worker.ts of this package. An app that bundles its server names its own copy */
   workerCommand?: readonly string[];
 }
 
+export interface JobOptions {
+  /** Stop this call only, including while it waits for the worker. */
+  signal?: AbortSignal;
+}
+
 export interface PdfReader {
-  info: (source: PdfSource) => Promise<PdfInfo>;
-  /** `page` counts from 1; `width` is the wanted width in pixels */
-  pageImage: (source: PdfSource, page: number, width: number) => Promise<PageImage>;
-  pageText: (source: PdfSource, page: number) => Promise<PageText>;
+  /** Total number of pages, without loading any page to measure it. */
+  pageCount: (source: PdfSource, options?: JobOptions) => Promise<number>;
+  info: (source: PdfSource, options?: JobOptions) => Promise<PdfInfo>;
+  /** Page numbers start at 1. A number requests the width in pixels. */
+  pageImage: (source: PdfSource, page: number, size: number | PageImageOptions) => Promise<PageImage>;
+  /** Request diagonal lines separately when checking text that may be printed at an angle. */
+  pageText: (source: PdfSource, page: number, options?: JobOptions & { includeDiagonal?: boolean }) => Promise<PageText>;
+  /**
+   * Where `query` stands in the first `maxPages` pages, without regard to case and across line breaks. Up to 256
+   * characters; one without a letter or digit finds nothing and costs no job
+   */
+  search: (source: PdfSource, query: string, options?: JobOptions) => Promise<SearchResult>;
   /** Ends the worker and rejects what is waiting; a later call starts a new worker */
   close: () => void;
 }
@@ -77,9 +107,9 @@ const MIB = 1024 * 1024;
 // Not `new URL("./worker.ts", import.meta.url)`: bundlers take that form as an asset to copy
 const WORKER_PATH = join(dirname(fileURLToPath(import.meta.url)), "worker.ts");
 
-type Result = InfoResult | ImageResult | PageText;
+type Result = InfoResult | ImageResult | PageText | SearchResult;
 
-interface Pending {
+interface Pending extends JobOptions {
   job: Job;
   source: PdfSource;
   resolve: (result: Result) => void;
@@ -90,7 +120,7 @@ interface Running extends Pending {
   id: number;
   /** The worker answered "missing" and got the document again */
   resent: boolean;
-  /** The worker was started for this job: the memory it takes, it takes for this document alone */
+  /** The worker was started for this job: nothing in it comes from another document */
   alone: boolean;
   /** The worker that has the job; none while the document is still being loaded */
   sentTo: ChildProcess | undefined;
@@ -138,13 +168,15 @@ function finish(state: State, job: Running, settle: (job: Running) => void): voi
 const fail = (state: State, job: Running, error: Error): void => finish(state, job, (failed) => failed.reject(error));
 
 /**
- * Ends the worker with the job: what it is doing cannot be stopped from outside. A worker that served others before
- * carries their memory, so a job that exceeds the memory limit there gets one more try in a worker of its own: only a
- * document that exceeds the limit alone is blamed for it.
+ * Ends the worker with the job: what it is doing cannot be stopped from outside, and a worker that refused a document
+ * may be broken by it. The stack of MuPDF's WebAssembly has no guard: a document nested deep enough overwrites the data
+ * next to it, and from then on MuPDF fails or hangs at other documents, sometimes without an error at the one that did
+ * it. So a job that failed in a worker that served others gets one more try in a worker of its own: only what fails
+ * there as well is the fault of the document.
  */
 function abort(state: State, job: Running, code: PdfErrorCode): void {
   stop(state);
-  if (code !== "memory" || job.alone || state.running !== job) {
+  if (code === "crashed" || job.alone || state.running !== job) {
     fail(state, job, new PdfError(code));
     return;
   }
@@ -158,7 +190,7 @@ function abort(state: State, job: Running, code: PdfErrorCode): void {
 function known(job: Job, result: Result): boolean {
   if (job.op !== "image") return true;
   const { type } = result as ImageResult;
-  return type === "image/png" || type === "image/jpeg";
+  return type === "image/png" || (!job.png && type === "image/jpeg");
 }
 
 function onMessage(state: State, response: WorkerResponse): void {
@@ -166,7 +198,8 @@ function onMessage(state: State, response: WorkerResponse): void {
   if (!job || response.id !== job.id) return;
   if (response.ok && known(job.job, response.result)) succeed(state, job, response.result);
   else if (response.ok) abort(state, job, "crashed");
-  else if (response.code === "unreadable" || response.code === "password" || response.code === "page") fail(state, job, new PdfError(response.code));
+  else if (response.code === "unreadable" || response.code === "password" || response.code === "page" || response.code === "too-large")
+    abort(state, job, response.code);
   // "missing" twice, or an answer the protocol does not know
   else if (response.code !== "missing" || job.resent) abort(state, job, "crashed");
   else {
@@ -187,6 +220,7 @@ function succeed(state: State, job: Running, result: Result): void {
   job.stopWatching();
   job.sentTo = undefined;
   void residentBytes(worker?.pid).then((bytes) => {
+    if (state.running !== job) return;
     if (bytes !== null && bytes > state.limits.maxMemoryBytes && state.worker === worker) stop(state);
     finish(state, job, (done) => done.resolve(result));
   });
@@ -209,22 +243,19 @@ function start(state: State): ChildProcess {
   return started;
 }
 
-async function encode(source: PdfSource, maxBytes: number): Promise<string> {
-  const bytes = await source.load();
-  if (bytes.byteLength > maxBytes) throw new PdfError("too-large");
-  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
-}
-
 async function send(state: State, job: Running): Promise<void> {
   let pdf: string | undefined;
   try {
-    if (job.resent || !state.held.has(job.source.key)) pdf = await encode(job.source, state.limits.maxBytes);
+    if (job.resent || !state.held.has(job.source.key)) {
+      const bytes = await job.source.load();
+      if (state.running !== job) return;
+      if (bytes.byteLength > state.limits.maxBytes) throw new PdfError("too-large");
+      pdf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+    }
   } catch (error) {
     fail(state, job, error instanceof Error ? error : new Error(String(error)));
     return;
   }
-  // Closed while the document was loading
-  if (state.running !== job) return;
   job.alone = state.worker === undefined;
   state.worker ??= start(state);
   const worker = state.worker;
@@ -249,7 +280,12 @@ async function send(state: State, job: Running): Promise<void> {
 function next(state: State): void {
   if (state.running) return;
   clearTimeout(state.idleTimer);
-  const pending = state.queue.shift();
+  // One signal can cancel several jobs. The next one may still be waiting for its abort listener to run.
+  let pending = state.queue.shift();
+  while (pending?.signal?.aborted) {
+    pending.reject(new PdfError("aborted"));
+    pending = state.queue.shift();
+  }
   if (!pending) {
     // Frees the memory of the last documents. An idle reader does not keep the app from ending: neither this timer nor the worker (spawnWorker)
     state.idleTimer = setTimeout(() => stop(state), state.limits.idleMs);
@@ -268,6 +304,46 @@ function close(state: State): void {
   clearTimeout(state.idleTimer);
 }
 
+function enqueue(state: State, source: PdfSource, job: Job, signal?: AbortSignal): Promise<Result> {
+  if (signal?.aborted) return Promise.reject(new PdfError("aborted"));
+  if (state.running && state.queue.length >= state.maxWaiting) return Promise.reject(new PdfError("busy"));
+  return new Promise<Result>((resolve, reject) => {
+    const cancel = () => {
+      const running = state.running;
+      if (running?.job === job) {
+        // Only a job already sent to MuPDF needs a hard stop. A late load is ignored in send().
+        if (running.sentTo) stop(state);
+        fail(state, running, new PdfError("aborted"));
+        return;
+      }
+      const index = state.queue.indexOf(pending);
+      if (index >= 0) {
+        state.queue.splice(index, 1);
+        pending.reject(new PdfError("aborted"));
+      }
+    };
+    const pending: Pending = {
+      source,
+      job,
+      signal,
+      resolve(result) {
+        signal?.removeEventListener("abort", cancel);
+        resolve(result);
+      },
+      reject(error) {
+        signal?.removeEventListener("abort", cancel);
+        reject(error);
+      },
+    };
+    signal?.addEventListener("abort", cancel);
+    state.queue.push(pending);
+    next(state);
+  });
+}
+
+/** Longest text `search` takes: a sentence, not a document */
+const MAX_QUERY = 256;
+
 /** JSON has no Infinity: the worker would get null and take it for zero. The largest number that survives the way */
 const finite = (limit: number): number => Math.min(limit, Number.MAX_SAFE_INTEGER);
 
@@ -275,6 +351,7 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
   const maxPixels = finite(options.maxPixels ?? 16_000_000);
   const maxPages = finite(options.maxPages ?? 200);
   const maxWords = finite(options.maxWords ?? 20_000);
+  const maxHits = finite(options.maxHits ?? 1000);
   const state: State = {
     limits: {
       timeoutMs: options.timeoutMs ?? 20_000,
@@ -291,22 +368,26 @@ export function createPdfReader(options: PdfReaderOptions = {}): PdfReader {
     nextId: 1,
     held: new Set(),
   };
-  const run = (source: PdfSource, job: Job): Promise<Result> => {
-    // Before `load` and before the worker: what is refused here costs nothing
-    if (state.running && state.queue.length >= state.maxWaiting) return Promise.reject(new PdfError("busy"));
-    return new Promise<Result>((resolve, reject) => {
-      state.queue.push({ job, source, resolve, reject });
-      next(state);
-    });
-  };
+  const info = (source: PdfSource, sizes: number, options?: JobOptions) =>
+    enqueue(state, source, { op: "info", maxPages: sizes }, options?.signal) as Promise<PdfInfo>;
   return {
-    info: (source) => run(source, { op: "info", maxPages }) as Promise<PdfInfo>,
-    pageImage: async (source, page, width): Promise<PageImage> => {
-      if (!(width >= 1)) throw new RangeError("width must be at least 1 pixel");
-      const image = (await run(source, { op: "image", page, width: finite(width), maxPixels })) as ImageResult;
+    pageCount: async (source, options) => (await info(source, 0, options)).pages,
+    info: (source, options) => info(source, maxPages, options),
+    pageImage: async (source, page, size): Promise<PageImage> => {
+      const target = imageTarget(size);
+      const options = typeof size === "number" ? undefined : size;
+      const image = (await enqueue(state, source, { op: "image", page, target, png: options?.format === "png", maxPixels }, options?.signal)) as ImageResult;
       return { ...image, bytes: new Uint8Array(Buffer.from(image.bytes, "base64")) };
     },
-    pageText: (source, page) => run(source, { op: "text", page, maxWords }) as Promise<PageText>,
+    pageText: (source, page, options) =>
+      enqueue(state, source, { op: "text", page, maxWords, includeDiagonal: options?.includeDiagonal === true }, options?.signal) as Promise<PageText>,
+    search: async (source, query, options): Promise<SearchResult> => {
+      if (options?.signal?.aborted) throw new PdfError("aborted");
+      if (typeof query !== "string" || query.length > MAX_QUERY) throw new RangeError(`query must be a string of at most ${MAX_QUERY} characters`);
+      const trimmed = query.trim().replace(/\s+/g, " ");
+      if (!/[\p{L}\p{N}]/u.test(trimmed)) return { hits: [], truncated: false };
+      return (await enqueue(state, source, { op: "search", query: trimmed, maxHits, maxPages }, options?.signal)) as SearchResult;
+    },
     close: () => close(state),
   };
 }

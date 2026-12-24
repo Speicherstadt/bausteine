@@ -1,4 +1,4 @@
-import type { Invoice } from "./model.ts";
+import { assertPayeeHasName, type Invoice } from "./model.ts";
 import { el, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
 
 /*
@@ -44,6 +44,7 @@ const DOCUMENT = [
   "cac:AdditionalDocumentReference",
   "cac:AccountingSupplierParty",
   "cac:AccountingCustomerParty",
+  "cac:PayeeParty",
   "cac:Delivery",
   "cac:PaymentMeans",
   "cac:PaymentTerms",
@@ -63,6 +64,7 @@ const ORDER: Record<string, string[]> = {
   "cac:Attachment": ["cbc:EmbeddedDocumentBinaryObject"],
   "cac:AccountingSupplierParty": ["cac:Party"],
   "cac:AccountingCustomerParty": ["cac:Party"],
+  "cac:PayeeParty": ["cac:PartyName"],
   "cac:Party": PARTY,
   "cac:PartyIdentification": ["cbc:ID"],
   "cac:PostalAddress": ADDRESS,
@@ -137,9 +139,11 @@ function creditNoteName(name: string): string {
 
 /** Serializes an invoice or credit note as UBL 2.1 XML */
 export function ublXml(data: Invoice): string {
+  assertPayeeHasName(data);
   const invoice = { "cbc:CustomizationID": CUSTOMIZATION_ID, "cbc:ProfileID": PROFILE_ID, ...data } as unknown as {
     [key: string]: Value;
   };
+  if (invoice["cac:PayeeParty"] === undefined) delete invoice["cac:PayeeParty"];
   const credit = invoice["cbc:InvoiceTypeCode"] === "381";
   if (credit) delete invoice["cbc:DueDate"];
   const root = credit ? "CreditNote" : "Invoice";

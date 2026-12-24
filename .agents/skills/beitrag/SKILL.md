@@ -26,7 +26,7 @@ Als Datei (im Scratchpad oder einem temporären Ordner), auf Deutsch:
 - Titel `Bereich: was sich ändert (#Issue)`; den Rest prüft der Workflow „PR-Regeln“.
 - Was und warum, `Umgesetzt #…` wenn der Pull Request das Issue fertig macht, bei einem Teil `Refs #…`, bei einem Bezug ohne Arbeit daran nur `#…` (nie `Closes` oder `Fixes`: das Release schließt die Issues, nicht der Merge), wie geprüft, **was übersprungen wurde** (Skill `checks`).
 - Bei Änderungen am Aussehen Bilder vorher und nachher, nach Skill `pr-screenshots`, falls das Projekt ihn hat.
-- Aufgeräumtes nach der Pfadfinder-Regel (jede berührte Datei sauberer verlassen, ohne Verhalten zu ändern): Abschnitt `## Aufgeräumt`.
+- Aufgeräumtes nach der Pfadfinder-Regel (jede berührte Datei sauberer verlassen, ohne Verhalten zu ändern): Abschnitt `## Aufgeräumt`. Was darüber hinaus auffiel, nach Skill `funde-sichten`.
 - Muss jemand beim Update etwas wissen oder tun: Abschnitt `## Für das Release`.
 - Neues Paket in einer `package.json` (oder einer anderen Paketliste): Abschnitt `## Neue Abhängigkeiten`, je Paket wofür es nötig ist, warum eigener Code nicht reicht, Lizenz und wie viele Pakete es mitbringt.
 - Die Beschreibung wird die Nachricht des Squash-Commits auf `main`: Sie nennt alles, was der Pull Request ändert, und beschreibt das Ergebnis, nicht den Weg dorthin.

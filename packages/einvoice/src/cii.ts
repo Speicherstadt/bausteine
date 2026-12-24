@@ -10,6 +10,7 @@ import type {
   TaxCategory,
   TaxSubtotal,
 } from "./model.ts";
+import { assertPayeeHasName } from "./model.ts";
 import { el, elIf, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
 
 /*
@@ -216,6 +217,7 @@ function settlement(invoice: Ubl) {
     txt("ram:PaymentReference", means[0]?.["cbc:PaymentID"]),
     txt("ram:TaxCurrencyCode", invoice["cbc:TaxCurrencyCode"]),
     txt("ram:InvoiceCurrencyCode", invoice["cbc:DocumentCurrencyCode"]),
+    elIf("ram:PayeeTradeParty", [txt("ram:Name", invoice["cac:PayeeParty"]?.["cac:PartyName"]["cbc:Name"])]),
     ...means.map(paymentMeans),
     ...invoice["cac:TaxTotal"].flatMap((total) => list(total["cac:TaxSubtotal"]).map(headerTax)),
     period &&
@@ -249,6 +251,7 @@ function settlement(invoice: Ubl) {
 
 /** Serializes an invoice model as CII XML */
 export function ciiXml(invoice: Invoice, profile: CiiProfile): string {
+  assertPayeeHasName(invoice);
   return xmlDocument(
     el(
       "rsm:CrossIndustryInvoice",

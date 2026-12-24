@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib";
 import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { COUNTRY_CODES, ciiXml, embedFacturX, extractFacturXXml, type Invoice, type Party, parseEInvoiceXml, readEInvoice, ublXml } from "./index.ts";
@@ -69,6 +70,50 @@ const invoice: Invoice = {
     },
   ],
 };
+
+const withPayee = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": "Factor & Partner" } } };
+
+it("keeps the separate payee between buyer and payment means in UBL (BG-10)", () => {
+  const xml = ublXml(withPayee).replace(/>\s+</g, "><");
+  expect(xml).toContain(
+    "</cac:AccountingCustomerParty><cac:PayeeParty><cac:PartyName><cbc:Name>Factor &amp; Partner</cbc:Name></cac:PartyName></cac:PayeeParty><cac:PaymentMeans>",
+  );
+  expect(xml).toContain("<cbc:RegistrationName>Muster &amp; Söhne GmbH</cbc:RegistrationName>");
+  expect(ublXml(invoice)).not.toContain("cac:PayeeParty");
+});
+
+it.each(["xrechnung", "factur-x"] as const)("keeps the separate payee in CII settlement for %s (BG-10)", (profile) => {
+  const xml = ciiXml(withPayee, profile).replace(/>\s+</g, "><");
+  expect(xml).toContain(
+    "</ram:InvoiceCurrencyCode><ram:PayeeTradeParty><ram:Name>Factor &amp; Partner</ram:Name></ram:PayeeTradeParty><ram:SpecifiedTradeSettlementPaymentMeans>",
+  );
+  expect(xml).toContain("<ram:SellerTradeParty>");
+  expect(xml).toContain("<ram:Name>Muster &amp; Söhne GmbH</ram:Name>");
+  expect(ciiXml(invoice, profile)).not.toContain("ram:PayeeTradeParty");
+});
+
+const payeeWriters = [
+  ["UBL", ublXml],
+  ["XRechnung CII", (data: Invoice) => ciiXml(data, "xrechnung")],
+  ["Factur-X", (data: Invoice) => ciiXml(data, "factur-x")],
+] as const;
+
+it.each(payeeWriters)("treats an undefined payee as omitted in %s", (_format, write) => {
+  expect(write({ ...invoice, "cac:PayeeParty": undefined })).toBe(write(invoice));
+});
+
+it.each(payeeWriters)("rejects a declared payee without BT-59 in %s", (_format, write) => {
+  for (const name of ["", " \t "]) {
+    const data = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": name } } };
+    expect(() => write(data)).toThrow("BT-59");
+  }
+});
+
+it.each(payeeWriters)("rejects a payee that is the seller in %s (BR-17)", (_format, write) => {
+  const seller = invoice["cac:AccountingSupplierParty"]["cac:Party"]["cac:PartyLegalEntity"]["cbc:RegistrationName"];
+  const data = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": seller } } };
+  expect(() => write(data)).toThrow("BR-17");
+});
 
 /** Well-formed tree check: every opened element is closed in reverse order; returns the root name */
 function rootOf(xml: string): string {
@@ -203,6 +248,13 @@ async function pdfWithXmp(): Promise<Uint8Array> {
   return pdf.save();
 }
 
+/** Just enough PDF for extractFacturXXml: the attachment stream, `eol` before endstream, its length in object `lengthObject` after it */
+function pdfWithIndirectLength(lengthObject: number, body: Uint8Array, filter: string, eol = "\n"): Buffer {
+  const head = `%PDF-1.7\n5 0 obj\n<< /Type /EmbeddedFile /Subtype /text#2Fxml${filter} /Length ${lengthObject} 0 R >>\nstream\n`;
+  const tail = `${eol}endstream\nendobj\n${lengthObject} 0 obj\n${body.length}\nendobj\n%%EOF\n`;
+  return Buffer.concat([Buffer.from(head, "latin1"), body, Buffer.from(tail, "latin1")]);
+}
+
 describe("Factur-X in PDF", () => {
   it("does not request DisplayDocTitle on a PDF without document title", async () => {
     const pdf = await embedFacturX(await pdfWithXmp(), ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
@@ -223,6 +275,24 @@ describe("Factur-X in PDF", () => {
     const visual = await pdfWithXmp();
     const xml = ciiXml(invoice, "factur-x");
     expect(await embedFacturX(visual, xml, "2026-11-30")).toEqual(await embedFacturX(visual, xml, "2026-11-30"));
+  });
+
+  // A PDF writer may give the stream length as an indirect object written after the stream (ISO 32000-1, 7.3.10, example 3)
+  it.each([7, 12, 123])("extracts up to endstream when the length is an indirect object (/Length %i 0 R)", (object) => {
+    const xml = ciiXml(invoice, "factur-x");
+    expect(extractFacturXXml(pdfWithIndirectLength(object, new TextEncoder().encode(xml), ""))).toBe(xml);
+    expect(extractFacturXXml(pdfWithIndirectLength(object, deflateSync(xml), " /Filter /FlateDecode"))).toBe(xml);
+  });
+
+  // Only the one end-of-line marker before endstream is not part of the data (ISO 32000-1, 7.3.8.1)
+  it.each(["\n", "\r\n", "\r"])("keeps the XML's own trailing newline without a direct length (EOL %j)", (eol) => {
+    const xml = `${ciiXml(invoice, "factur-x")}\n`;
+    expect(extractFacturXXml(pdfWithIndirectLength(12, new TextEncoder().encode(xml), "", eol))).toBe(xml);
+  });
+
+  it("returns null when endstream is missing and the length is indirect", () => {
+    const pdf = pdfWithIndirectLength(12, new TextEncoder().encode(ciiXml(invoice, "factur-x")), "");
+    expect(extractFacturXXml(pdf.subarray(0, pdf.indexOf("endstream")))).toBeNull();
   });
 
   it("rejects a PDF without XMP; returns null without attachment", async () => {
@@ -272,6 +342,17 @@ describe("round-trip own invoice", () => {
     const sellerOnly = parseEInvoiceXml(toXml({ ...invoice, "cac:OrderReference": { "cbc:ID": "NA", "cbc:SalesOrderID": "AB-99" } }));
     expect(sellerOnly.buyerOrderReference).toBeUndefined();
     expect(sellerOnly.sellerOrderReference).toBe("AB-99");
+  });
+
+  it.each([
+    { name: "XRechnung CII", toXml: (i: Invoice) => ciiXml(i, "xrechnung") },
+    { name: "Factur-X CII", toXml: (i: Invoice) => ciiXml(i, "factur-x") },
+    { name: "UBL invoice", toXml: (i: Invoice) => ublXml(i) },
+    { name: "UBL credit note", toXml: (i: Invoice) => ublXml({ ...i, "cbc:InvoiceTypeCode": "381" }) },
+  ])("despatch advice reference (BT-16) in $name", ({ toXml }) => {
+    const written = parseEInvoiceXml(toXml({ ...invoice, "cac:DespatchDocumentReference": { "cbc:ID": "LS-2026-0815" } }));
+    expect(written.despatchAdviceReference).toBe("LS-2026-0815");
+    expect(parseEInvoiceXml(toXml(invoice)).despatchAdviceReference).toBeUndefined();
   });
 
   it("credit note (381) with negative amounts", async () => {

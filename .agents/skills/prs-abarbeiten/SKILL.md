@@ -39,7 +39,7 @@ Gleich einfache Pull Requests nach Alter.
 
 **Migrationen nacheinander** (falls das Projekt Migrationen hat): Pull Requests mit Migration gehen einzeln durch, der fertigere zuerst; Pull Requests ohne Migration dürfen dazwischen. Erst nach dem Merge des vorigen holt der nächste `main` per Merge herein und erzeugt seine Migrationen neu, kurz vor seinem eigenen Merge, nach Prüfung und grüner CI, so wie es docs des Projekts unter „Migrationen“ beschreiben (eigene erzeugte Dateien verwerfen, Metadaten auf den Stand von `main`, nie von Hand, dann neu erzeugen). Die Rangliste nennt die Reihenfolge der Pull Requests mit Migration, der Kommentar aus Schritt 3 jedem Autor seinen Platz.
 
-Die Rangliste geht als Tabelle an den Maintainer, bevor der Skill etwas fragt oder an einem Pull Request etwas tut (ein roter Check auf `main` aus Schritt 1 steht über der Tabelle), mit einer Zeile je Pull Request und fünf Spalten: Platz, Nummer (als Link), worum es geht, was noch fehlt (auch „prüft @…“), Empfehlung. Die **Empfehlung** ist „mergen: ja“ (gern „ja, nach …“) oder „mergen: nein“ mit einem Satz, der die Passung nennt (`beitrag-pruefen`, Schritt 1: Issue, Roadmap, Nutzen gegen Last), etwa „ja – passt zu #12, klein, CI grün“. Vorläufig, aus Beschreibung, Issue und Diff; auf Platz 6 und 7 ohne Diff oder aus unserem letzten Kommentar. Ändert Schritt 3 sie, sagt es der Bericht. Bei „nein“ läuft nichts weiter, bis der Maintainer entschieden hat.
+Die Rangliste geht als Tabelle an den Maintainer, bevor der Skill fragt oder handelt (roter Check auf `main` darüber), fünf Spalten: Platz, Nummer (Link), worum es geht, was noch fehlt (auch „prüft @…“), Empfehlung. Die **Empfehlung** ist „mergen: ja“ (gern „ja, nach …“) oder „mergen: nein“ mit einem Satz, der die Passung nennt (`beitrag-pruefen`, Schritt 1: Issue, Roadmap, Nutzen gegen Last), etwa „ja – passt zu #12, klein, CI grün“. Vorläufig, aus Beschreibung, Issue und Diff; auf Platz 6 und 7 ohne Diff oder aus unserem letzten Kommentar. Ändert Schritt 3 sie, sagt es der Bericht. Bei „nein“ läuft nichts weiter, bis der Maintainer entschieden hat.
 
 Auf Deutsch und in einfachen Worten: Ein Fachbegriff oder Paragraf steht nie allein, sondern mit einem halben Satz, was er bedeutet; was der Maintainer entscheiden muss, steht als konkrete Frage in der Zeile. Darunter nummeriert nur die Fragen, an denen ein Pull Request hängt.
 
@@ -47,7 +47,7 @@ Hat der Maintainer nur gefragt, endet der Skill hier. Sonst geht es nach der Tab
 
 ## 3. Von oben nach unten
 
-Platz 7 bekommt keinen Agenten, nur einmal eine freundliche Bitte mit Link auf Skill `beitrag`, Schritt 6. Sie nennt immer alle zutreffenden Prüfungen mit Stand: `beitrag-pruefen` (Selbstprüfung), `tdd-review` für Code, `doku-pruefen` für Markdown und bei sicherheitsrelevantem Code `sicherheit-pruefen`, je durch jemand anderen oder einen frischen Agenten und bis zum letzten Commit des Autors; was schon vorliegt oder nicht nötig ist, steht dabei. Je übrigem Pull Request einen frischen Agenten oder Subagenten mit `beitrag-pruefen` in der Rolle des Maintainers. Vorher weist der Skill ihn der Person zu, für die er läuft (`gh pr edit <nr> --add-assignee @me`), und liest die Assignees danach noch einmal; hat sich inzwischen jemand anderes eingetragen, die eigene Zuweisung zurücknehmen und den Pull Request auslassen. Unabhängige Pull Requests laufen parallel. Der Auftrag an den Agenten:
+Platz 7 bekommt keinen Agenten, nur einmal eine freundliche Bitte mit Link auf Skill `beitrag`, Schritt 6. Sie bewertet den Inhalt nicht (`beitrag-pruefen`, „Umgangston“). Sie nennt immer alle zutreffenden Prüfungen mit Stand: `beitrag-pruefen` (Selbstprüfung), `tdd-review` für Code, `doku-pruefen` für Markdown und bei sicherheitsrelevantem Code `sicherheit-pruefen`, je durch jemand anderen oder einen frischen Agenten und bis zum letzten Commit des Autors; was schon vorliegt oder nicht nötig ist, steht dabei. Je übrigem Pull Request einen frischen Agenten oder Subagenten mit `beitrag-pruefen` in der Rolle des Maintainers. Vorher weist der Skill ihn der Person zu, für die er läuft (`gh pr edit <nr> --add-assignee @me`), und liest die Assignees danach noch einmal; hat sich inzwischen jemand anderes eingetragen, die eigene Zuweisung zurücknehmen und den Pull Request auslassen. Unabhängige Pull Requests laufen parallel. Der Auftrag an den Agenten:
 
 - eigener Worktree und eigene Testumgebung (Skill `checks`), nie die laufende Entwicklungsumgebung der Person
 - nichts posten, pushen oder mergen
@@ -66,11 +66,12 @@ Jeder Pull Request bekommt einen Kommentar mit dem Ergebnis. Bei heiklen Pull Re
 
 ## 4. Merge
 
-Nach `beitrag-pruefen`, Schritt 7: nur bei grüner CI auf dem Head, heikel erst nach OK des Maintainers. Ist ein Check auf `main` genauso rot (derselbe Job, derselbe Fehler), darf der Pull Request trotzdem gemergt werden, wenn er die Stelle nicht berührt und nicht heikel ist; der Merge-Kommentar verlinkt den roten Lauf auf `main`. Sonst wartet er auf den Fix von `main` (Schritt 1). Dazu:
+Nach `beitrag-pruefen`, Schritt 7: nur bei grüner CI auf dem Head, heikel erst nach OK des Maintainers. Ist ein Check auf `main` genauso rot (derselbe Job, derselbe Fehler), darf er trotzdem gemergt werden, wenn er die Stelle nicht berührt und nicht heikel ist (Merge-Kommentar verlinkt den roten Lauf auf `main`); sonst wartet er auf Schritt 1. Dazu:
 
-- Squash mit dem vollen Head-SHA als erwartetem Head (`gh pr merge <nr> --squash --match-head-commit <sha>` oder das Gleiche im verwendeten Werkzeug)
+- Vor dem Merge Kommentare, Reviews und Assignees erneut lesen; kam seit Prüfbeginn Neues dazu, anhalten und zuerst auswerten
+- Squash mit vollem Head-SHA (`gh pr merge <nr> --squash --match-head-commit <sha>`)
 - Worktree, lokale Branches und Testumgebung aufräumen
 
 ## 5. Wieder von vorn
 
-Nach jedem Merge kann sich die Rangliste ändern: Konflikte, Migrationsnummern, eine grüne CI auf `main`. Wieder bei 1 anfangen. Auf CI oder Hilfssessions wartet der Skill mit einem Monitor oder einer Abfrage in Abständen, die das Werkzeug anbietet, nicht mit blindem `sleep`. Sind nur noch wartende Pull Requests übrig, meldet er die Liste und hört auf; für regelmäßiges Nachsehen kann der Maintainer einen wiederkehrenden Lauf einrichten.
+Nach jedem Merge kann sich die Rangliste ändern: Konflikte, Migrationsnummern, eine grüne CI auf `main`. Wieder bei 1 anfangen. Auf CI oder Hilfssessions wartet der Skill mit einem Monitor oder einer Abfrage in Abständen, nicht mit blindem `sleep`. Sind nur noch wartende Pull Requests übrig, meldet er die Liste und hört auf; für regelmäßiges Nachsehen kann der Maintainer einen wiederkehrenden Lauf einrichten.

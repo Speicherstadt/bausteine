@@ -8,6 +8,23 @@ import { parseDecimal } from "./read-tree.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`../test-fixtures/read/${name}`, import.meta.url), "utf8");
 
+const DTD = '<!DOCTYPE Invoice [ <!ENTITY f "Fake Corp"> ]>';
+
+/** UBL invoice whose seller is the entity &f;, with text before the root, in its start tag, after its start tag, or at the end */
+function withEntity({ before = "", rootAttr = "", inside = "", after = "" } = {}): string {
+  return fixture("ubl-default-ns.xml")
+    .replace("<Invoice", `${before}<Invoice${rootAttr}`)
+    .replace(/(xmlns:cbc="[^"]+">)/, `$1${inside}`)
+    .replace(/<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/, "<cbc:RegistrationName>&f;</cbc:RegistrationName>")
+    .concat(after);
+}
+
+/** Rejected, or the seller the entity made of it */
+function outcome(xml: string): string {
+  const result = tryParseEInvoiceXml(xml);
+  return result.ok ? `read, seller “${result.value.seller.name}”` : result.error;
+}
+
 async function pdfWith(attachments: { name: string; content: string }[]): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.addPage();
@@ -197,86 +214,6 @@ describe("tryParseEInvoiceXml", () => {
   });
 });
 
-describe("purchase order (BT-13) and sales order (BT-14)", () => {
-  const orders = (xml: string) => {
-    const { buyerOrderReference, sellerOrderReference } = parseEInvoiceXml(xml);
-    return { buyerOrderReference, sellerOrderReference };
-  };
-
-  it("reads both from CII with outer whitespace trimmed", () => {
-    const xml = fixture("cii-prefixes.xml").replace(
-      "</a:ApplicableHeaderTradeAgreement>",
-      "<a:SellerOrderReferencedDocument><a:IssuerAssignedID> AB-99 </a:IssuerAssignedID></a:SellerOrderReferencedDocument>" +
-        "<a:BuyerOrderReferencedDocument><a:IssuerAssignedID>PO-4711</a:IssuerAssignedID></a:BuyerOrderReferencedDocument></a:ApplicableHeaderTradeAgreement>",
-    );
-    expect(orders(xml)).toEqual({ buyerOrderReference: "PO-4711", sellerOrderReference: "AB-99" });
-  });
-
-  it("reads purchase order reference from ZUGFeRD 1.0 (ram:ID in legacy path)", () => {
-    const xml = fixture("zugferd1-comfort.xml").replace(
-      "</ram:ApplicableSupplyChainTradeAgreement>",
-      "<ram:BuyerOrderReferencedDocument><ram:ID>PO-2013-1</ram:ID></ram:BuyerOrderReferencedDocument></ram:ApplicableSupplyChainTradeAgreement>",
-    );
-    expect(orders(xml)).toEqual({ buyerOrderReference: "PO-2013-1", sellerOrderReference: undefined });
-  });
-
-  it("reads both from UBL", () => {
-    const xml = fixture("ubl-default-ns.xml").replace(
-      "<agg:AccountingSupplierParty>",
-      "<agg:OrderReference><cbc:ID>PO-4711</cbc:ID><cbc:SalesOrderID>AB-99</cbc:SalesOrderID></agg:OrderReference><agg:AccountingSupplierParty>",
-    );
-    expect(orders(xml)).toEqual({ buyerOrderReference: "PO-4711", sellerOrderReference: "AB-99" });
-  });
-
-  it('UBL: "NA" or blank buyer order reference is treated as absent while keeping sales order', () => {
-    for (const id of ["NA", " "]) {
-      const xml = fixture("ubl-default-ns.xml").replace(
-        "<agg:AccountingSupplierParty>",
-        `<agg:OrderReference><cbc:ID>${id}</cbc:ID><cbc:SalesOrderID>AB-99</cbc:SalesOrderID></agg:OrderReference><agg:AccountingSupplierParty>`,
-      );
-      expect(orders(xml)).toEqual({ buyerOrderReference: undefined, sellerOrderReference: "AB-99" });
-    }
-  });
-
-  it("reads both from a UBL credit note", () => {
-    const xml = fixture("ubl-creditnote-cbc-default.xml").replace(
-      "<cac:AccountingSupplierParty>",
-      "<cac:OrderReference><ID>PO-12</ID><SalesOrderID>AB-12</SalesOrderID></cac:OrderReference><cac:AccountingSupplierParty>",
-    );
-    expect(orders(xml)).toEqual({ buyerOrderReference: "PO-12", sellerOrderReference: "AB-12" });
-  });
-
-  it.each(["cii-prefixes.xml", "zugferd1-comfort.xml", "zugferd2-basicwl.xml", "ubl-default-ns.xml", "ubl-creditnote-cbc-default.xml"])(
-    "returns undefined for both when absent (%s)",
-    (name) => {
-      expect(orders(fixture(name))).toEqual({ buyerOrderReference: undefined, sellerOrderReference: undefined });
-    },
-  );
-});
-
-describe("payment terms (BT-20)", () => {
-  // Cash discount lines as in example 01.10a of the XRechnung test suite (itplr-kosit/xrechnung-testsuite)
-  const skonto = "#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=14#PROZENT=1.00#\n";
-
-  it("reads payment terms from CII, joining multiple entries by newline", () => {
-    const xml = fixture("cii-prefixes.xml").replace(
-      "<a:SpecifiedTradePaymentTerms>",
-      `<a:SpecifiedTradePaymentTerms><a:Description>${skonto}</a:Description></a:SpecifiedTradePaymentTerms><a:SpecifiedTradePaymentTerms><a:Description>Zahlbar ohne Abzug in 30 Tagen</a:Description>`,
-    );
-    expect(parseEInvoiceXml(xml).paymentTerms).toBe("#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=14#PROZENT=1.00#\nZahlbar ohne Abzug in 30 Tagen");
-    expect(parseEInvoiceXml(fixture("zugferd1-comfort.xml")).paymentTerms).toBe("Zahlbar innerhalb 30 Tagen netto");
-  });
-
-  it("reads payment terms from UBL", () => {
-    const xml = fixture("ubl-default-ns.xml").replace(
-      "<agg:PaymentMeans>",
-      `<agg:PaymentTerms><cbc:Note>${skonto}</cbc:Note></agg:PaymentTerms><agg:PaymentMeans>`,
-    );
-    expect(parseEInvoiceXml(xml).paymentTerms).toBe("#SKONTO#TAGE=7#PROZENT=2.00#\n#SKONTO#TAGE=14#PROZENT=1.00#");
-    expect(parseEInvoiceXml(fixture("ubl-default-ns.xml")).paymentTerms).toBeUndefined();
-  });
-});
-
 describe("embedded XML in PDFs", () => {
   it("prefers zugferd-invoice.xml alongside other attachments", async () => {
     const xml = fixture("cii-prefixes.xml");
@@ -362,22 +299,90 @@ describe("embedded XML in PDFs", () => {
   it("throws on XML files that are not an e-invoice", async () => {
     await expect(readEInvoice({ bytes: Buffer.from("<a><b></a>"), mimeType: "text/xml", filename: "x.xml" })).rejects.toThrow(EInvoiceParseError);
   });
+});
 
-  it("Angriff: rejects XML with internal DTD entities (<!DOCTYPE> with or without space) while allowing literal text in CDATA/comments", () => {
-    const base = fixture("ubl-default-ns.xml");
-    const withDtd = base
-      .replace("<Invoice", '<!DOCTYPE Invoice [ <!ENTITY f "Fake Corp"> ]>\n<Invoice')
-      .replace(/<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/, "<cbc:RegistrationName>&f;</cbc:RegistrationName>");
-    const withoutSpace = base
-      .replace("<Invoice", '<!DOCTYPEInvoice [ <!ENTITY f "Fake Corp"> ]>\n<Invoice')
-      .replace(/<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/, "<cbc:RegistrationName>&f;</cbc:RegistrationName>");
-    expect(() => parseEInvoiceXml(withDtd)).toThrow(EInvoiceParseError);
-    expect(() => parseEInvoiceXml(withoutSpace)).toThrow(EInvoiceParseError);
-    expect(tryParseEInvoiceXml(withoutSpace)).toMatchObject({ ok: false });
+describe("Angriff: a DOCTYPE wherever the parser reads it", () => {
+  const rejected = "XML with DOCTYPE declaration is not allowed";
 
-    const withCommentAndCdata = base
-      .replace("<Invoice", "<!-- <!DOCTYPE ignored -->\n<Invoice")
-      .replace(/<cbc:Name>([^<]+)<\/cbc:Name>/, "<cbc:Name><![CDATA[<!DOCTYPE literal> $1]]></cbc:Name>");
-    expect(tryParseEInvoiceXml(withCommentAndCdata).ok).toBe(true);
+  it.each([
+    ["before the root element", { before: `${DTD}\n` }],
+    ["without space after DOCTYPE", { before: '<!DOCTYPEInvoice [ <!ENTITY f "Fake Corp"> ]>\n' }],
+    ["inside the root element", { inside: DTD }],
+    ["between a comment that contains “<![CDATA[” and a later “]]>”", { before: `<!-- <![CDATA[ -->\n${DTD}\n`, after: "\n<!-- ]]> -->\n" }],
+    ["behind a processing instruction with an unclosed “<!--”", { before: `<?a <!-- ?>\n${DTD}\n` }],
+    ["behind a processing instruction with an unclosed “<![CDATA[”", { before: `<?a <![CDATA[ ?>\n${DTD}\n` }],
+    ["between “<!--” in a processing instruction and “-->” in a later one", { before: `<?a <!-- ?>\n${DTD}\n<?b --> ?>\n` }],
+    ["behind an attribute value “<!--” of the root element", { rootAttr: ' a="<!--"', inside: DTD }],
+    ["between attribute values “<!--” and “-->”", { inside: `<x a="<!--"/>${DTD}<x b="-->"/>` }],
+    ["between CDATA that contains “<!--” and a later “-->”", { inside: `<x><![CDATA[ <!-- ]]></x>${DTD}<!-- -->` }],
+    ["behind a section “<![x” that the parser reads as CDATA", { inside: `<![x <!-- ]]>${DTD}<!-- -->` }],
+    ["behind a section “<![cdata[” in lower case", { inside: `<![cdata[ <!-- ]]>${DTD}<!-- -->` }],
+    ["in the prolog behind a processing instruction with a quote that a later one closes", { before: `<?a " ?>\n${DTD}\n<?b " ?>\n` }],
+    ["in the prolog behind a processing instruction with “<!--” and a quote", { before: `<?a <!-- " ?>\n${DTD}\n<?b --> " ?>\n` }],
+  ])("rejects a DOCTYPE %s", (_where, parts) => {
+    expect(outcome(withEntity(parts))).toBe(rejected);
+  });
+
+  it.each([
+    ["in the prolog behind a comment “<!-->” that a later “-->” closes", { before: `<!--> x -->\n<?a " ?>\n${DTD}\n<?b " ?>\n` }],
+    ["in the prolog behind a comment “<!--->” that a later “-->” closes", { before: `<!---> x -->\n<?a " ?>\n${DTD}\n<?b " ?>\n` }],
+    ["in the prolog behind tab and CR LF", { before: `<?a " ?>\r\n\t${DTD}\r\n<?b " ?>\r\n` }],
+  ])("rejects a DOCTYPE %s", (_where, parts) => {
+    expect(outcome(withEntity(parts))).toBe(rejected);
+  });
+
+  it("rejects a DOCTYPE in the prolog behind a byte order mark", () => {
+    expect(outcome(`\uFEFF${withEntity({ before: `<?a " ?>\n${DTD}\n<?b " ?>\n` })}`)).toBe(rejected);
+  });
+
+  it("rejects a processing instruction or comment behind white space that never ends as invalid XML, not as DOCTYPE", () => {
+    expect(outcome(`\n<?a ${"x".repeat(1000)}`)).toMatch(/^Invalid XML/);
+    expect(outcome(`\n\n<!-- ${"x".repeat(1000)}`)).toMatch(/^Invalid XML/);
+  });
+
+  it.each([
+    ["with an external subset only", '<!DOCTYPE Invoice SYSTEM "invoice.dtd">'],
+    ["without any subset", "<!DOCTYPE Invoice>"],
+  ])("rejects a DOCTYPE %s, which declares no entity", (_what, doctype) => {
+    expect(outcome(fixture("ubl-default-ns.xml").replace("<Invoice", `${doctype}\n<Invoice`))).toBe(rejected);
+  });
+
+  it("does not declare entities with a DOCTYPE in lower case", () => {
+    expect(outcome(withEntity({ before: '<!doctype Invoice [ <!ENTITY f "Fake Corp"> ]>\n' }))).not.toContain("Fake Corp");
+  });
+
+  it("reads literal “<!DOCTYPE” in comments and CDATA, and the same tricks without a DOCTYPE, also in the prolog", () => {
+    const plain = (xml: string) => xml.replace("&f;", "Plain Corp");
+    const read = "read, seller “Plain Corp”";
+    expect(
+      outcome(
+        plain(withEntity({ before: "<!-- <!DOCTYPE ignored -->\n" })).replace(
+          /<cbc:Name>([^<]+)<\/cbc:Name>/,
+          "<cbc:Name><![CDATA[<!DOCTYPE literal> $1]]></cbc:Name>",
+        ),
+      ),
+    ).toBe(read);
+    expect(outcome(plain(withEntity({ before: "<?a <!-- ?>\n<?b --> ?>\n" })))).toBe(read);
+    expect(outcome(plain(withEntity({ inside: '<x a="<!--"/><x b="-->"/>' })))).toBe(read);
+    expect(outcome(plain(withEntity({ before: '<?xml-stylesheet href="a.xsl"?>\n<!-- <!DOCTYPE x> -->\n<!-->-->\n<?a " ?>\n<?b " ?>\n' })))).toBe(read);
+  });
+});
+
+describe("entities", () => {
+  it("decodes the five entities of XML and character references, and leaves names XML does not define", () => {
+    const xml = fixture("ubl-default-ns.xml").replace(
+      /<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/,
+      "<cbc:RegistrationName>M&#xFC;ller &amp; S&#246;hne &lt;GmbH&gt; &quot;&apos;&#0;&#x1;&#xD800; &nbsp;&euro;</cbc:RegistrationName>",
+    );
+    expect(outcome(xml)).toBe("read, seller “Müller & Söhne <GmbH> \"' &nbsp;&euro;”");
+  });
+
+  it("decodes tab, line feed and carriage return, drops U+FFFE and U+FFFF, and keeps a reference beyond Unicode as written", () => {
+    // XML 1.0, §2.2, production [2]: #x9, #xA and #xD are characters, #xFFFE and #xFFFF are not; U+110000 does not exist
+    const xml = fixture("ubl-default-ns.xml").replace(
+      /<cbc:RegistrationName>[^<]+<\/cbc:RegistrationName>/,
+      "<cbc:RegistrationName>A&#9;B&#10;C&#13;D&#xFFFE;E&#xFFFF;F&#x110000;G</cbc:RegistrationName>",
+    );
+    expect(outcome(xml)).toBe("read, seller “A\tB\nC\rDEF&#x110000;G”");
   });
 });

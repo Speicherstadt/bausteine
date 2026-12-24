@@ -31,6 +31,8 @@ export interface IncomingInvoice {
   buyerOrderReference?: string | undefined;
   /** Seller's sales order reference (BT-14) */
   sellerOrderReference?: string | undefined;
+  /** Despatch advice reference (BT-16) */
+  despatchAdviceReference?: string | undefined;
   serviceFrom?: string | undefined;
   serviceTo?: string | undefined;
   /** Per tax rate; sign: credit notes are negative */

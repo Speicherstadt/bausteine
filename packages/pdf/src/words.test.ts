@@ -70,6 +70,16 @@ describe("collectLines", () => {
     expect(lines.result().lines.map((line) => line.words.map((word) => word.text))).toEqual([["Summe"], ["119,00"]]);
   });
 
+  it("keeps successive diagonal lines separate on the same page", () => {
+    const lines = collectLines(4, true);
+    for (const [row, text] of ["Erster Entwurf", "Zweite Fassung"].entries()) {
+      lines.beginLine([Math.SQRT1_2, Math.SQRT1_2]);
+      for (const [i, char] of [...text].entries()) lines.char(char, glyph(100 + i * 4, 50 + row * 20 + i * 4));
+      lines.endLine();
+    }
+    expect(lines.result()).toEqual({ lines: [], diagonalLines: ["Erster Entwurf", "Zweite Fassung"], truncated: false });
+  });
+
   it("keeps the line of a skewed scan and of a stamp that is a little off the axis", () => {
     const lines = collectLines(100);
     for (const direction of [

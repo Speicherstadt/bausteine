@@ -27,10 +27,17 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7
+      # Für den Angriffstest zu lc_monetary in gobd-kern: eine Locale, die Geld anders schreibt als C und en_US. Als
+      # Verzeichnis statt im Archiv, so findet das laufende Postgres sie ohne Neustart
+      - name: Locale ja_JP im Postgres
+        run: docker exec ${{ job.services.postgres.id }} localedef --no-archive -i ja_JP -c -f UTF-8 ja_JP.UTF-8
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      # Für die S3-Tests von gobd-kern (objektspeicher); ohne TEST_S3_URL würden sie übersprungen
+      - name: Garage (S3) starten
+        run: bash scripts/garage-test.sh >> "$GITHUB_ENV"
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test

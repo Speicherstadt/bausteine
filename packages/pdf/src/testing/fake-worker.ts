@@ -6,14 +6,21 @@ import type { WorkerRequest, WorkerResponse } from "../protocol.ts";
 
 const MIB = 1024 * 1024;
 const eaten: Buffer[] = [];
+/** Requests so far, this one included */
+let served = 0;
 
 function answer(request: WorkerRequest): WorkerResponse {
+  // Like a worker that a document before has broken: refuses with the code in the key, unless the request is its first
+  if (request.key.startsWith("refused:") && served > 1) return { id: request.id, ok: false, code: request.key.slice("refused:".length) as "unreadable" };
   if (request.key === "lost") return { id: request.id, ok: false, code: "missing" };
   if (request.key === "strange") return { id: request.id, ok: false, code: "<b>from the document</b>" as "unreadable" };
   // An image of a type the protocol does not have, as only a worker that was taken over would name it
   if (request.key === "html") {
     const bytes = Buffer.from("<script>alert(1)</script>").toString("base64");
     return { id: request.id, ok: true, result: { bytes, type: "text/html" as "image/png", width: 1, height: 1 } };
+  }
+  if (request.key === "jpeg") {
+    return { id: request.id, ok: true, result: { bytes: "/9j/2Q==", type: "image/jpeg", width: 1, height: 1 } };
   }
   // Whether the document came with the request
   if (request.key.startsWith("sent?")) return { id: request.id, ok: true, result: { pages: request.pdf === undefined ? 0 : 1, sizes: [] } };
@@ -25,6 +32,7 @@ function answer(request: WorkerRequest): WorkerResponse {
 
 process.on("message", (message) => {
   const request = message as WorkerRequest;
+  served++;
   if (request.key === "hang") {
     // Busy like a render loop: no timer and no message gets through
     for (;;) eaten.length = 0;

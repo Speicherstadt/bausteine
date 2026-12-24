@@ -71,4 +71,4 @@ Nicht streichen: Fakten, Zahlen, Paragraphen, Links, Befehle, Front Matter, Warn
 
 ## Abschlussbericht
 
-PR-Link, Befunde und Commits, Stand der CI, gemergt oder woran es hängt. Nach einem Merge in der Form aus docs/mitwirken.md des Projekts, „Review“.
+PR-Link, Befunde und Commits, Stand der CI, gemergt oder woran es hängt, Funde außerhalb des PR nach Skill `funde-sichten`. Nach einem Merge in der Form aus docs/mitwirken.md des Projekts, „Review“.

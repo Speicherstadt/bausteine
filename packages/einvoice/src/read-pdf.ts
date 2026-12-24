@@ -1,4 +1,4 @@
-import { decodeXmlBytes, extractEmbeddedXml } from "./pdf-attachment.ts";
+import { decodeXmlBytes, extractEmbeddedXml, mayBeXml } from "./pdf-attachment.ts";
 import { parseEInvoiceXml } from "./read.ts";
 import type { IncomingInvoice } from "./read-types.ts";
 
@@ -33,7 +33,7 @@ export async function readEInvoice(file: {
   }
   if (mime.startsWith("image/")) return null;
   const xmlLike = mime.includes("xml") || file.filename.toLowerCase().endsWith(".xml");
+  if (!xmlLike && !mayBeXml(file.bytes)) return null;
   const xml = decodeXmlBytes(file.bytes);
-  if (!xmlLike && !xml.trimStart().startsWith("<")) return null;
   return { invoice: parseEInvoiceXml(xml), xml, source: "xrechnung" };
 }

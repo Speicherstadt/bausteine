@@ -1,8 +1,8 @@
 # Hinweise für Coding-Agenten
 
-Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP,
-PDF-Vorschau, Betrieb), je Paket ein Bun-Workspace unter `packages/`, veröffentlicht als Tarball am Release je Merge
-(`README.md`); dazu das Backup-Image unter `images/backup`, veröffentlicht in der GitHub Container Registry.
+Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP, PDF-Vorschau, Verschlüsselung, Betrieb),
+je Paket ein Bun-Workspace unter `packages/`, veröffentlicht als Tarball am Release je Merge (`README.md`); dazu das
+Backup-Image unter `images/backup`, veröffentlicht in der GitHub Container Registry.
 
 Die Regeln stehen einmal, in [`docs/mitwirken.md`](docs/mitwirken.md) (Beitragen) und in dieser Datei unter
 „Arbeitsweise“ (Bauen), auf Deutsch, für Menschen und Agenten. Diese Datei sagt, wo was steht und was nie passieren
@@ -26,7 +26,8 @@ Markdowns), `sicherheit-pruefen` (Lücken mit Angriffstest belegen, parallel zu 
 `design-pruefen` (Oberfläche gegen `DESIGN.md`, Screenshots und Barrierefreiheit prüfen), `fork-pushen`
 (Push auf den Fork einer anderen Person), `prs-abarbeiten` (alle offenen Pull Requests, vom einfachsten Merge an),
 `issue-schreiben`, `board-pflegen` (das Board auf GitHub), `release`, `fehler-eingrenzen` (Ursache eines Fehlers über
-eine rote Prüfung finden) und `vorhaben-klaeren` (einen Plan vor dem Bauen mit der Person durchfragen).
+eine rote Prüfung finden) und `vorhaben-klaeren` (einen Plan vor dem Bauen mit der Person durchfragen),
+`funde-sichten` (ob aus einem Nebenfund ein Issue wird).
 Aus diesem Projekt: `checks` (alle Prüfungen).
 
 ## Nie

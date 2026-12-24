@@ -53,10 +53,12 @@ describe.skipIf(!url)("Sperren gegen einen Sollbestand", () => {
       CREATE TABLE belege (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), betrag_cent bigint NOT NULL DEFAULT 0, locked_at timestamptz);
       SELECT probe_seal_table('belege', 'locked_at');
     `);
+    // Die versiegelten Tabellen kennt die Vorlage an ihren Siegel-Triggern
     const versiegelt = (abfrage: Abfrage) =>
-      abfrage<{ name: string }>("select format('%I.%I', 'public', table_name) as name from sealed_tables order by 1").then((zeilen) =>
-        zeilen.map((zeile) => zeile.name),
-      );
+      abfrage<{ name: string }>(
+        `select format('%I.%I', n.nspname, c.relname) as name
+           from public.probe_sealed_relations() r join pg_class c on c.oid = r.relation join pg_namespace n on n.oid = c.relnamespace order by 1`,
+      ).then((zeilen) => zeilen.map((zeile) => zeile.name));
     soll = await leseSollbestand(leser(), { ...optionen, tabellen: versiegelt });
   });
 
@@ -69,6 +71,7 @@ describe.skipIf(!url)("Sperren gegen einen Sollbestand", () => {
   it("liest Trigger, Funktionen mit eigenem Präfix und Standardwerte versiegelter Tabellen", () => {
     expect(soll.triggers).toContainEqual(expect.objectContaining({ table: "public.belege", function: "public.probe_seal()" }));
     expect(soll.functions.map((fn) => fn.name)).toContain("public.probe_reject_locked()");
+    expect(soll.functions.map((fn) => fn.name)).toContain("public.probe_doc_belege_1(rid uuid)");
     expect(soll.functions.every((fn) => fn.name.startsWith("public.probe_"))).toBe(true);
     expect(soll.sealedTables).toEqual(["public.belege"]);
     expect(soll.defaults).toContainEqual({ table: "public.belege", column: "betrag_cent", expression: "0" });
@@ -104,6 +107,17 @@ describe.skipIf(!url)("Sperren gegen einen Sollbestand", () => {
     } finally {
       await sql.unsafe(vorher!.definition);
     }
+    expect(await pruefen()).toEqual({ befunde: [], hinweise: [] });
+  });
+
+  // Die Dokumentfunktion einer Art entscheidet, was versiegelt wird und womit der Abgleich vergleicht. Unter demselben Namen
+  // ersetzt, bleibt die Anmeldung in seal_formats gleich; auffallen kann das nur hier.
+  it("Angriff: meldet eine unter ihrem Namen ersetzte Dokumentfunktion", async () => {
+    const { befunde } = await pruefenZurueckgerollt((tx) =>
+      tx.unsafe(`CREATE OR REPLACE FUNCTION probe_doc_belege_1(rid uuid) RETURNS jsonb LANGUAGE sql STABLE
+        BEGIN ATOMIC SELECT jsonb_build_object('id', t.id) FROM belege t WHERE t.id = rid; END`),
+    );
+    expect(befunde).toEqual([expect.objectContaining({ art: "funktion-veraendert", funktion: "public.probe_doc_belege_1(rid uuid)" })]);
     expect(await pruefen()).toEqual({ befunde: [], hinweise: [] });
   });
 
@@ -154,7 +168,39 @@ describe.skipIf(!url)("Sperren gegen einen Sollbestand", () => {
     expect(await pruefen()).toEqual({ befunde: [], hinweise: [] });
   });
 
-  // Der Kern liest Trigger mit format('%I.%I'); ein Schema mit Großbuchstaben steht dabei in Anführungszeichen.
+  // Ein zusätzlicher Trigger auf den Siegeln kann beim Festschreiben ein Siegel, sein Dokument, einen Inhalt oder ein Format
+  // ändern oder verwerfen
+  it("Angriff: meldet einen zusätzlichen Trigger auf den Siegeln als Befund, nicht als Hinweis", async () => {
+    const tabellen = ["seal_contents", "seal_documents", "seal_formats", "seals"];
+    const { befunde, hinweise } = await pruefenZurueckgerollt(async (tx) => {
+      await tx.unsafe("CREATE FUNCTION fremd_aendern() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$");
+      for (const tabelle of tabellen) {
+        await tx.unsafe(`CREATE TRIGGER ${tabelle}_a BEFORE INSERT ON ${tabelle} FOR EACH ROW EXECUTE FUNCTION fremd_aendern()`);
+      }
+    });
+    expect(befunde).toEqual(tabellen.map((tabelle) => ({ art: "trigger-an-siegeln", tabelle: `public.${tabelle}`, trigger: `${tabelle}_a` })));
+    expect(hinweise.filter((hinweis) => hinweis.art === "trigger-zusaetzlich")).toEqual([]);
+  });
+
+  // Die Trigger-Funktionen mit den Rechten des Eigentümers hängt nur an eine Tabelle, wer sie ausführen darf (sql/vorlage.ts);
+  // wer das wieder vergibt, auch über GRANT … ON ALL FUNCTIONS, lässt die App mit einer eigenen Tabelle ins Audit-Log schreiben
+  it("Angriff: meldet eine Trigger-Funktion mit den Rechten des Eigentümers, die eine andere Rolle ausführen darf", async () => {
+    const rolle = `probe_app_${randomBytes(4).toString("hex")}`;
+    const { befunde } = await pruefenZurueckgerollt(async (tx) => {
+      await tx.unsafe(`CREATE ROLE ${rolle} NOLOGIN`);
+      await tx.unsafe("GRANT EXECUTE ON FUNCTION probe_audit() TO PUBLIC");
+      await tx.unsafe(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${rolle}`);
+    });
+    expect(befunde).toEqual([
+      { art: "funktion-ausfuehrbar", funktion: "public.probe_audit()", rolle: "PUBLIC" },
+      { art: "funktion-ausfuehrbar", funktion: "public.probe_audit()", rolle },
+      { art: "funktion-ausfuehrbar", funktion: "public.probe_audit_chain_head()", rolle },
+      { art: "funktion-ausfuehrbar", funktion: "public.probe_seal()", rolle },
+    ]);
+    expect(await pruefen()).toEqual({ befunde: [], hinweise: [] });
+  });
+
+  // Der Kern liest Trigger mit format('%I.%I'); ein Schema mit Großbuchstaben steht dabei in Anführungszeichen
   it("erkennt einen zusätzlichen Trigger auf dem Audit-Log auch in einem Schema, das Anführungszeichen braucht", async () => {
     const zurueck = new Error("zurückrollen");
     const kern = { schema: "Kern", praefix: "kern" };

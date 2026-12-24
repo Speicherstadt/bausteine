@@ -11,6 +11,10 @@ export const A4: readonly [number, number, number, number] = [0, 0, 595, 842];
 
 export interface TestPage {
   lines: string[];
+  /** Additional text in content order. Positions refer to the unrotated page, y at the baseline from the top. */
+  cells?: { x: number; y: number; text: string; size?: number }[];
+  /** A separate line at 45 degrees across the middle of the page */
+  diagonal?: string;
   /** /Rotate: the viewer turns the page clockwise by this angle */
   rotate?: 0 | 90 | 180 | 270;
   /** MediaBox as lower left and upper right corner */
@@ -28,8 +32,10 @@ export function textPdf(pages: TestPage[]): Uint8Array {
   add("pages");
   const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   const kids: number[] = [];
-  for (const { lines, rotate = 0, box = A4, padding = 0 } of pages) {
+  for (const { lines, cells, diagonal, rotate = 0, box = A4, padding = 0 } of pages) {
     const text = lines.map((line, i) => `BT /F1 ${FONT_SIZE} Tf ${box[0] + LEFT} ${box[3] - FIRST_BASELINE - i * 14} Td (${literal(line)}) Tj ET`);
+    for (const cell of cells ?? []) text.push(`BT /F1 ${cell.size ?? FONT_SIZE} Tf ${box[0] + cell.x} ${box[3] - cell.y} Td (${literal(cell.text)}) Tj ET`);
+    if (diagonal) text.push(`BT /F1 18 Tf 0.707 0.707 -0.707 0.707 120 300 Tm (${literal(diagonal)}) Tj ET`);
     const stream = [...(padding > 0 ? [`%${"x".repeat(padding)}`] : []), ...text].join("\n");
     const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
     const resources = `<< /Font << /F1 ${font} 0 R >> >>`;
@@ -84,22 +90,31 @@ export function scanPdf(kind: "colour" | "black and white", share = 1, box: read
   );
 }
 
-/**
- * A page that never finishes, in a file of three kilobytes: ten forms, each drawing the next one ten times, the last
- * a dot. Ten thousand million dots take a renderer days.
- */
-export function endlessPdf(): Uint8Array {
-  const DEPTH = 10;
-  const form = (content: string, next?: number): string =>
-    `<< /Type /XObject /Subtype /Form /BBox [${A4.join(" ")}]${next ? ` /Resources << /XObject << /X ${next} 0 R >> >>` : ""} /Length ${content.length} >>\nstream\n${content}\nendstream`;
+/** A page that draws the first of `forms` forms, each made by `content` and able to draw the one after it as /X */
+function formsPdf(forms: number, content: (last: boolean) => string): Uint8Array {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     `<< /Type /Page /Parent 2 0 R /MediaBox [${A4.join(" ")}] /Resources << /XObject << /X 5 0 R >> >> /Contents 4 0 R >>`,
     "<< /Length 5 >>\nstream\n/X Do\nendstream",
   ];
-  // Object 5 is the first form, each names the one after it
-  for (let level = 1; level < DEPTH; level++) objects.push(form("/X Do\n".repeat(10), 5 + level));
-  objects.push(form("100 100 1 1 re f\n"));
+  for (let level = 1; level <= forms; level++) {
+    const last = level === forms;
+    const drawing = content(last);
+    // Object 5 is the first form
+    const resources = last ? "" : ` /Resources << /XObject << /X ${5 + level} 0 R >> >>`;
+    objects.push(`<< /Type /XObject /Subtype /Form /BBox [${A4.join(" ")}]${resources} /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`);
+  }
   return file(objects, 1);
 }
+
+const DOT = "100 100 1 1 re f\n";
+
+/**
+ * A page that never finishes, in a file of three kilobytes: ten forms, each drawing the next one ten times, the last
+ * a dot. Ten thousand million dots take a renderer days.
+ */
+export const endlessPdf = (): Uint8Array => formsPdf(10, (last) => (last ? DOT : "/X Do\n".repeat(10)));
+
+/** A dot inside `depth` forms, each drawing the next one once: deep enough, MuPDF runs out of stack while it reads the page */
+export const nestedPdf = (depth: number): Uint8Array => formsPdf(depth, (last) => (last ? DOT : "/X Do\n"));

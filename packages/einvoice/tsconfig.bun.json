@@ -1,0 +1,5 @@
+{
+  "$kommentar": "Wie ein Bun-Server beim Abnehmer: Bun-Typen ohne DOM. Bun.Encoding ist enger als string (Speicherstadt/schreibzeug#254).",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["bun"], "lib": ["ES2023"] }
+}
