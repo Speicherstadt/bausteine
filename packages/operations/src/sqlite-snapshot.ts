@@ -9,6 +9,9 @@ import { Database } from "bun:sqlite";
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
+/** How long to wait for a write lock of the app before `database is locked` is thrown */
+const LOCK_WAIT_MS = 5000;
+
 export type SnapshotError = "no-database" | "target-exists" | "damaged-copy";
 
 export type SnapshotResult = { ok: true; bytes: number } | { ok: false; error: SnapshotError };
@@ -53,6 +56,7 @@ export const writeSqliteSnapshot = (database: string, target: string, deps: Snap
     closeSync(openSync(partial, "wx", 0o600));
     const source = new Database(database, { readonly: true });
     try {
+      source.exec(`PRAGMA busy_timeout = ${LOCK_WAIT_MS}`);
       source.query("VACUUM INTO ?").run(partial);
     } finally {
       source.close();
@@ -68,5 +72,7 @@ export const writeSqliteSnapshot = (database: string, target: string, deps: Snap
     return { ok: true, bytes: statSync(target).size };
   } finally {
     rmSync(partial, { force: true });
+    // SQLite leaves the copy's journal behind when writing fails, such as on a full disk
+    rmSync(`${partial}-journal`, { force: true });
   }
 };

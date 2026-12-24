@@ -18,7 +18,7 @@ export type HealthReport = {
 export type HealthOptions = {
   /** Name shown in the answer → check; the name is the only thing about a check the answer shows */
   checks: Record<string, HealthCheck>;
-  /** Per check, default 2000 ms */
+  /** Per check, default 2000 ms; only limits a check that waits (a promise), a synchronous one blocks the process */
   timeoutMs?: number;
 };
 

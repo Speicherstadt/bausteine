@@ -40,6 +40,10 @@ driver has one. The answer shows the names the app gave its checks and nothing o
 hold the connection string. Both answers carry `Cache-Control: no-store`. `health.check()` gives the same report
 without HTTP, for a command or a log.
 
+The limit only covers checks that wait (a promise). A synchronous one, like the `bun:sqlite` query above, blocks the
+process, "live" included, until it returns, and then counts by its result: give it a limit of its own, for SQLite a
+short `PRAGMA busy_timeout`.
+
 ## SQLite snapshot
 
 ```ts
@@ -54,6 +58,13 @@ transaction, and in WAL mode the app keeps writing ([SQLite](https://sqlite.org/
 next to the target, mode 0600, checked with `PRAGMA integrity_check`, and only then becomes the target. An existing
 target is never replaced, also not one that appears while the copy is written. Errors of SQLite or the file system
 (a file that is no database, a full disk) are thrown, and the half copy is removed. Taken from Kennwort.
+
+A write lock of the app is waited out for up to 5 seconds; after that `database is locked` is thrown. That is enough
+for short writes. An app that writes without pause and does not use WAL mode can still make the copy fail: switch it
+to WAL mode or try again.
+
+A process killed in the middle (SIGTERM, SIGKILL) cannot clean up: `<target>.partial-*` stays behind, mode 0600, and
+never becomes the target. Whoever stops the command removes it; the backup image clears its own directory.
 
 The same as a command, for the backup image's `BACKUP_ABLEGEN` script or a manifest:
 
