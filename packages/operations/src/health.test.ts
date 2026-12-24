@@ -70,6 +70,29 @@ describe("createHealth", () => {
     expect(started).toBe(1);
   });
 
+  test("a hanging check is not started again before 30 seconds have passed", async () => {
+    vi.useFakeTimers();
+    let started = 0;
+    const health = createHealth({
+      checks: {
+        database: () => {
+          started += 1;
+          return never();
+        },
+      },
+      timeoutMs: 100,
+    });
+    const poll = async () => {
+      const report = health.check();
+      await vi.advanceTimersByTimeAsync(100);
+      await report;
+    };
+    await poll();
+    await vi.advanceTimersByTimeAsync(29_800);
+    await poll();
+    expect(started).toBe(1);
+  });
+
   test("a check that never settles is started anew after a while, so ready turns green again without a restart", async () => {
     vi.useFakeTimers();
     let started = 0;

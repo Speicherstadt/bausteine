@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -44,6 +44,16 @@ const WRITER = `
   for (let n = 1; ; n += 1) pair(n);
 `;
 
+// Holds the write lock for 300 ms
+const LOCKER = `
+  const { Database } = require("bun:sqlite");
+  const db = new Database(process.argv[1]);
+  db.exec("CREATE TABLE entry (id INTEGER PRIMARY KEY)");
+  db.exec("BEGIN EXCLUSIVE; INSERT INTO entry DEFAULT VALUES");
+  console.log("locked");
+  setTimeout(() => { db.exec("COMMIT"); db.close(); }, 300);
+`;
+
 describe("writeSqliteSnapshot", () => {
   test("while another process writes, every copy passes integrity_check and holds whole transactions", async () => {
     const writer = spawn("bun", ["-e", WRITER, database], { stdio: ["ignore", "pipe", "inherit"] });
@@ -65,6 +75,23 @@ describe("writeSqliteSnapshot", () => {
       expect(counts.at(-1)).toBeGreaterThan(counts[0] ?? 0);
     } finally {
       writer.kill();
+    }
+  });
+
+  test("a short write lock of the app is waited out", async () => {
+    const locked = join(dir, "rollback.db"); // rollback journal, SQLite's default: a writer keeps readers out
+    const app = spawn("bun", ["-e", LOCKER, locked], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        app.stdout.once("data", () => resolve());
+        app.once("error", reject);
+        app.once("exit", (code) => reject(new Error(`locker ended with ${code}`)));
+      });
+      const target = join(dir, "copy.db");
+      expect(writeSqliteSnapshot(locked, target).ok).toBe(true);
+      expect(count(target)).toBe(1);
+    } finally {
+      app.kill();
     }
   });
 
@@ -155,6 +182,21 @@ describe("sqlite-snapshot command", () => {
 
   test("exit code 2 for a wrong call", () => {
     for (const args of [[], [database], [database, "a", "b"]]) expect(run(args).code).toBe(2);
+  });
+
+  test("a full disk leaves nothing next to the target", () => {
+    const db = new Database(database);
+    db.exec("CREATE TABLE big (b BLOB)");
+    db.exec("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 5000) INSERT INTO big SELECT randomblob(1000) FROM c");
+    db.close();
+    const out = join(dir, "out");
+    mkdirSync(out);
+    // A file size limit of about 1 MB in place of a full disk: writing fails in the middle of the copy
+    const program = join(import.meta.dirname, "sqlite-snapshot-command.ts");
+    const limited = `trap '' XFSZ; ulimit -f 1000; exec bun "$@"`;
+    const result = spawnSync("bash", ["-c", limited, "-", program, database, join(out, "copy.db")], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(readdirSync(out)).toEqual([]);
   });
 
   test("runs as a program with bun", () => {
