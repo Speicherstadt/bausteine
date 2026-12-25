@@ -302,3 +302,72 @@ describe("spellings and variants the CEN rules allow", () => {
     expect(terms(document)).toEqual(["InvoiceLine BG-25", "ID BT-126", "SubInvoiceLine BG-DEX-01", "ID BT-126"]);
   });
 });
+
+// cii-xr.xsl: BT-46, BT-60 and BT-71 are the ID only without a GlobalID with schemeID, which is the identifier then
+describe("CII identifiers beside a GlobalID", () => {
+  const ids = '<ID>intern</ID><GlobalID schemeID="0088">4000001123452</GlobalID>';
+  it.each([
+    ["ApplicableHeaderTradeAgreement", "BuyerTradeParty", "BT-46"],
+    ["ApplicableHeaderTradeDelivery", "ShipToTradeParty", "BT-71"],
+    ["ApplicableHeaderTradeSettlement", "PayeeTradeParty", "BT-60"],
+  ])("names only the GlobalID of %s/%s %s", (part, party, term) => {
+    expect(valuesAt(cii(`<${part}><${party}>${ids}</${party}></${part}>`), term)).toEqual(["4000001123452"]);
+    expect(valuesAt(cii(`<${part}><${party}><ID>intern</ID></${party}></${part}>`), term)).toEqual(["intern"]);
+  });
+});
+
+// BG-DEX-02 to BG-DEX-08 as ubl-invoice-xr.xsl names the groups below a sub line
+it("names the groups of a sub line of the XRechnung extension", () => {
+  const allowance = (indicator: string) => `<AllowanceCharge><ChargeIndicator>${indicator}</ChargeIndicator></AllowanceCharge>`;
+  const item = "<Item><ClassifiedTaxCategory/><AdditionalItemProperty/></Item>";
+  const sub = `<SubInvoiceLine>${allowance("false")}${allowance("true")}<InvoicePeriod/>${item}<Price/></SubInvoiceLine>`;
+  const document = readEInvoiceDocument(`<Invoice><InvoiceLine>${sub}</InvoiceLine></Invoice>`);
+  expect(all(document).flatMap((element) => element.term?.match(/^BG-DEX-\d+$/)?.[0] ?? [])).toEqual(
+    ["01", "03", "04", "05", "02", "06", "08", "07"].map((number) => `BG-DEX-${number}`),
+  );
+});
+
+describe("which of the two tax totals is which", () => {
+  const sums = (codes: string, amount: string) =>
+    cii(
+      `<ApplicableHeaderTradeSettlement>${codes}<SpecifiedTradeSettlementHeaderMonetarySummation>${amount}</SpecifiedTradeSettlementHeaderMonetarySummation></ApplicableHeaderTradeSettlement>`,
+    );
+  const euro = '<TaxTotalAmount currencyID="EUR">19.00</TaxTotalAmount>';
+
+  it("takes BT-110 when the accounting currency is the invoice currency", () => {
+    const ubl = readEInvoiceDocument(
+      '<Invoice><DocumentCurrencyCode>EUR</DocumentCurrencyCode><TaxCurrencyCode>EUR</TaxCurrencyCode><TaxTotal><TaxAmount currencyID="EUR">19.00</TaxAmount></TaxTotal></Invoice>',
+    );
+    expect(valuesAt(ubl, "BT-110")).toEqual(["19.00"]);
+    expect(valuesAt(sums("<TaxCurrencyCode>EUR</TaxCurrencyCode><InvoiceCurrencyCode>EUR</InvoiceCurrencyCode>", euro), "BT-110")).toEqual(["19.00"]);
+  });
+
+  it("takes BT-110 for an amount without currency and no accounting currency", () => {
+    expect(valuesAt(sums("<InvoiceCurrencyCode>EUR</InvoiceCurrencyCode>", "<TaxTotalAmount>19.00</TaxTotalAmount>"), "BT-110")).toEqual(["19.00"]);
+  });
+});
+
+describe("references that are no supporting document", () => {
+  it.each([
+    ["130", "BT-18"],
+    ["50", "BT-17"],
+  ])("keeps the external address of a CII reference with TypeCode %s", (type, term) => {
+    const document = ciiAgreement(
+      `<AdditionalReferencedDocument><IssuerAssignedID>R1</IssuerAssignedID><URIID>https://example.com/a</URIID><TypeCode>${type}</TypeCode></AdditionalReferencedDocument>`,
+    );
+    expect(document.attachments).toEqual([{ id: "R1", uri: "https://example.com/a" }]);
+    expect(valuesAt(document, term)).toEqual(["R1"]);
+  });
+
+  it("reads DocumentTypeCode 50 as the project only in a credit note", () => {
+    const xml = "<Invoice><AdditionalDocumentReference><ID>R1</ID><DocumentTypeCode>50</DocumentTypeCode></AdditionalDocumentReference></Invoice>";
+    expect(valuesAt(readEInvoiceDocument(xml), "BT-122")).toEqual(["R1"]);
+  });
+});
+
+it("names attributeTerms only for attributes that are there, and reads BT-48 with schemeID VAT", () => {
+  const quantity = readEInvoiceDocument("<Invoice><InvoiceLine><InvoicedQuantity>2</InvoicedQuantity></InvoiceLine></Invoice>");
+  expect(all(quantity).map((element) => element.attributeTerms)).toEqual([undefined, undefined, undefined]);
+  const registration = '<SpecifiedTaxRegistration><ID schemeID="VAT">DE1</ID></SpecifiedTaxRegistration>';
+  expect(valuesAt(ciiAgreement(`<BuyerTradeParty>${registration}</BuyerTradeParty>`), "BT-48")).toEqual(["DE1"]);
+});
