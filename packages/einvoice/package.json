@@ -29,7 +29,8 @@
     "./code-lists": "./src/code-lists.ts",
     "./xml-tree": "./src/xml-tree.ts",
     "./read": "./src/read.ts",
-    "./read-pdf": "./src/read-pdf.ts"
+    "./read-pdf": "./src/read-pdf.ts",
+    "./read-document": "./src/read-document.ts"
   },
   "files": [
     "src",
