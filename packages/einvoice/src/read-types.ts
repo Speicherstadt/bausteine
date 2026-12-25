@@ -33,6 +33,20 @@ export interface IncomingInvoice {
   sellerOrderReference?: string | undefined;
   /** Despatch advice reference (BT-16) */
   despatchAdviceReference?: string | undefined;
+  /** Receiving advice reference (BT-15) */
+  receivingAdviceReference?: string | undefined;
+  /** Project reference (BT-11) */
+  projectReference?: string | undefined;
+  /** Contract reference (BT-12) */
+  contractReference?: string | undefined;
+  /** Tender or lot reference (BT-17) */
+  tenderReference?: string | undefined;
+  /** Invoiced object identifier (BT-18), e.g. a meter number */
+  invoicedObjectIdentifier?: string | undefined;
+  /** Scheme of the invoiced object (BT-18-1), UNTDID 1153 */
+  invoicedObjectScheme?: string | undefined;
+  /** Buyer accounting reference (BT-19), e.g. the buyer's cost centre */
+  buyerAccountingReference?: string | undefined;
   serviceFrom?: string | undefined;
   serviceTo?: string | undefined;
   /** Per tax rate; sign: credit notes are negative */

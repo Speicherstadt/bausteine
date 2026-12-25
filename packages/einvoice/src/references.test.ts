@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import { invoice } from "../test-fixtures/invoice.ts";
+import { ciiXml, type IncomingInvoice, type Invoice, parseEInvoiceXml, ublXml } from "./index.ts";
+
+/*
+ * Document-level references BT-11 to BT-19 (EN 16931-1). Positions follow EN 16931-3-2 (UBL) and EN 16931-3-3 (CII) as in
+ * itplr-kosit/xrechnung-visualization @ a144a93 (cii-xr.xsl, ubl-invoice-xr.xsl, ubl-creditnote-xr.xsl); element order follows
+ * UBL-Invoice-2.1.xsd, UBL-CreditNote-2.1.xsd and CrossIndustryInvoice_100pD16B.xsd (validator-configuration-xrechnung v2026-08-31).
+ */
+
+const withReferences: Invoice = {
+  ...invoice,
+  "cbc:AccountingCost": "KST-4400",
+  "cac:OrderReference": { "cbc:ID": "PO-4711", "cbc:SalesOrderID": "AB-99" },
+  "cac:DespatchDocumentReference": { "cbc:ID": "LS-0815" },
+  "cac:ReceiptDocumentReference": { "cbc:ID": "WE-0042" },
+  "cac:OriginatorDocumentReference": { "cbc:ID": "VG-2026-3 Los 2" },
+  "cac:ContractDocumentReference": { "cbc:ID": "RV-2026-17" },
+  "cac:AdditionalDocumentReference": [
+    { "cbc:ID": "ZN-123456", "cbc:ID@schemeID": "MG", "cbc:DocumentTypeCode": "130" },
+    {
+      "cbc:ID": "Anlage-1",
+      "cac:Attachment": {
+        "cbc:EmbeddedDocumentBinaryObject": "SGFsbG8=",
+        "cbc:EmbeddedDocumentBinaryObject@mimeCode": "text/csv",
+        "cbc:EmbeddedDocumentBinaryObject@filename": "liste.csv",
+      },
+    },
+  ],
+  "cac:ProjectReference": { "cbc:ID": "Projekt <Alpha>" },
+};
+
+const read: Partial<IncomingInvoice> = {
+  projectReference: "Projekt <Alpha>",
+  contractReference: "RV-2026-17",
+  buyerOrderReference: "PO-4711",
+  sellerOrderReference: "AB-99",
+  receivingAdviceReference: "WE-0042",
+  despatchAdviceReference: "LS-0815",
+  tenderReference: "VG-2026-3 Los 2",
+  invoicedObjectIdentifier: "ZN-123456",
+  invoicedObjectScheme: "MG",
+  buyerAccountingReference: "KST-4400",
+};
+
+const flat = (xml: string) => xml.replace(/>\s+</g, "><");
+const creditNote = (data: Invoice): Invoice => ({ ...data, "cbc:InvoiceTypeCode": "381" });
+const cii = (tag: string, id: string) => `<ram:${tag}><ram:IssuerAssignedID>${id}</ram:IssuerAssignedID></ram:${tag}>`;
+
+const WRITERS = [
+  ["XRechnung CII", (data: Invoice) => ciiXml(data, "xrechnung")],
+  ["Factur-X", (data: Invoice) => ciiXml(data, "factur-x")],
+  ["UBL invoice", ublXml],
+  ["UBL credit note", (data: Invoice) => ublXml(creditNote(data))],
+] as const;
+
+describe("references BT-11 to BT-19", () => {
+  it.each(["xrechnung", "factur-x"] as const)("CII %s: agreement, delivery and settlement in schema order", (profile) => {
+    const xml = flat(ciiXml(withReferences, profile));
+    expect(xml).toContain(
+      `${cii("SellerOrderReferencedDocument", "AB-99")}${cii("BuyerOrderReferencedDocument", "PO-4711")}${cii("ContractReferencedDocument", "RV-2026-17")}` +
+        "<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>VG-2026-3 Los 2</ram:IssuerAssignedID><ram:TypeCode>50</ram:TypeCode></ram:AdditionalReferencedDocument>" +
+        "<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>ZN-123456</ram:IssuerAssignedID><ram:TypeCode>130</ram:TypeCode><ram:ReferenceTypeCode>MG</ram:ReferenceTypeCode></ram:AdditionalReferencedDocument>" +
+        "<ram:AdditionalReferencedDocument><ram:IssuerAssignedID>Anlage-1</ram:IssuerAssignedID><ram:TypeCode>916</ram:TypeCode>",
+    );
+    // ProcuringProjectType requires a name; the CEN example CII_example5.xml writes "Project reference"
+    expect(xml).toContain(
+      "<ram:SpecifiedProcuringProject><ram:ID>Projekt &lt;Alpha&gt;</ram:ID><ram:Name>Project reference</ram:Name></ram:SpecifiedProcuringProject></ram:ApplicableHeaderTradeAgreement>",
+    );
+    expect(xml).toContain(
+      `${cii("DespatchAdviceReferencedDocument", "LS-0815")}${cii("ReceivingAdviceReferencedDocument", "WE-0042")}</ram:ApplicableHeaderTradeDelivery>`,
+    );
+    expect(xml).toContain(
+      "<ram:ReceivableSpecifiedTradeAccountingAccount><ram:ID>KST-4400</ram:ID></ram:ReceivableSpecifiedTradeAccountingAccount></ram:ApplicableHeaderTradeSettlement>",
+    );
+  });
+
+  it("CII: buyer accounting reference (BT-19) after the preceding invoice", () => {
+    const xml = flat(
+      ciiXml(
+        { ...withReferences, "cac:BillingReference": [{ "cac:InvoiceDocumentReference": { "cbc:ID": "RE-1", "cbc:IssueDate": "2026-10-01" } }] },
+        "xrechnung",
+      ),
+    );
+    expect(xml).toContain("</ram:InvoiceReferencedDocument><ram:ReceivableSpecifiedTradeAccountingAccount>");
+  });
+
+  it("UBL invoice: order of UBL-Invoice-2.1.xsd", () => {
+    const xml = flat(ublXml(withReferences));
+    expect(xml).toContain("<cbc:AccountingCost>KST-4400</cbc:AccountingCost><cbc:BuyerReference>");
+    expect(xml).toContain(
+      "<cac:DespatchDocumentReference><cbc:ID>LS-0815</cbc:ID></cac:DespatchDocumentReference>" +
+        "<cac:ReceiptDocumentReference><cbc:ID>WE-0042</cbc:ID></cac:ReceiptDocumentReference>" +
+        "<cac:OriginatorDocumentReference><cbc:ID>VG-2026-3 Los 2</cbc:ID></cac:OriginatorDocumentReference>" +
+        "<cac:ContractDocumentReference><cbc:ID>RV-2026-17</cbc:ID></cac:ContractDocumentReference>" +
+        '<cac:AdditionalDocumentReference><cbc:ID schemeID="MG">ZN-123456</cbc:ID><cbc:DocumentTypeCode>130</cbc:DocumentTypeCode></cac:AdditionalDocumentReference>' +
+        "<cac:AdditionalDocumentReference><cbc:ID>Anlage-1</cbc:ID>",
+    );
+    expect(xml).toContain("<cac:ProjectReference><cbc:ID>Projekt &lt;Alpha&gt;</cbc:ID></cac:ProjectReference><cac:AccountingSupplierParty>");
+  });
+
+  it("UBL credit note: project as type 50 (UBL-SR-43) and order of UBL-CreditNote-2.1.xsd", () => {
+    const xml = flat(ublXml(creditNote(withReferences)));
+    expect(xml).not.toContain("cac:ProjectReference");
+    expect(xml).toContain(
+      "<cac:ReceiptDocumentReference><cbc:ID>WE-0042</cbc:ID></cac:ReceiptDocumentReference>" +
+        "<cac:ContractDocumentReference><cbc:ID>RV-2026-17</cbc:ID></cac:ContractDocumentReference>" +
+        "<cac:AdditionalDocumentReference><cbc:ID>Projekt &lt;Alpha&gt;</cbc:ID><cbc:DocumentTypeCode>50</cbc:DocumentTypeCode></cac:AdditionalDocumentReference>" +
+        '<cac:AdditionalDocumentReference><cbc:ID schemeID="MG">ZN-123456</cbc:ID><cbc:DocumentTypeCode>130</cbc:DocumentTypeCode></cac:AdditionalDocumentReference>' +
+        "<cac:AdditionalDocumentReference><cbc:ID>Anlage-1</cbc:ID>",
+    );
+    expect(xml).toContain(
+      "</cac:AdditionalDocumentReference><cac:OriginatorDocumentReference><cbc:ID>VG-2026-3 Los 2</cbc:ID></cac:OriginatorDocumentReference><cac:AccountingSupplierParty>",
+    );
+  });
+
+  it.each(WRITERS)("%s: the reader returns every reference", (_name, write) => {
+    expect(parseEInvoiceXml(write(withReferences))).toMatchObject(read);
+  });
+
+  it.each(WRITERS)("%s: each reference on its own, and none without", (_name, write) => {
+    const single: Partial<Invoice>[] = [
+      { "cac:ProjectReference": { "cbc:ID": "R-1" } },
+      { "cac:ContractDocumentReference": { "cbc:ID": "R-1" } },
+      { "cac:ReceiptDocumentReference": { "cbc:ID": "R-1" } },
+      { "cac:OriginatorDocumentReference": { "cbc:ID": "R-1" } },
+      { "cac:AdditionalDocumentReference": [{ "cbc:ID": "R-1", "cbc:DocumentTypeCode": "130" }] },
+      { "cbc:AccountingCost": "R-1" },
+    ];
+    const names = [
+      "projectReference",
+      "contractReference",
+      "receivingAdviceReference",
+      "tenderReference",
+      "invoicedObjectIdentifier",
+      "buyerAccountingReference",
+    ];
+    const none = parseEInvoiceXml(write(invoice));
+    for (const name of [...names, "invoicedObjectScheme"]) expect(none).toHaveProperty(name, undefined);
+    single.forEach((reference, index) => {
+      expect(parseEInvoiceXml(write({ ...invoice, ...reference }))).toEqual({ ...none, [names[index]!]: "R-1" });
+    });
+  });
+
+  it("does not read a supporting document (BG-24, type 916) as tender or invoiced object", () => {
+    const supporting = { ...invoice, "cac:AdditionalDocumentReference": withReferences["cac:AdditionalDocumentReference"]!.slice(1) };
+    for (const [, write] of WRITERS) {
+      const parsed = parseEInvoiceXml(write(supporting));
+      expect(parsed.tenderReference).toBeUndefined();
+      expect(parsed.invoicedObjectIdentifier).toBeUndefined();
+      expect(parsed.projectReference).toBeUndefined();
+    }
+  });
+});

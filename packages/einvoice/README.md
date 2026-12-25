@@ -79,7 +79,18 @@ const xrechnungUbl = ublXml(invoice);
 const zugferd = await embedFacturX(pdfA3, ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
 ```
 
-Totals, taxes, and rounding are computed by the app; this package serializes what the model holds and checks UBL element ordering (a key without a schema slot throws an error) and requires a separate payee to have a name other than the seller's. The model covers the fields Haben populates, not every EN 16931 field. Additional supporting documents (BG-24) are passed as `cac:AdditionalDocumentReference` with Base64 content; in CII they are written as `ram:AdditionalReferencedDocument` with TypeCode 916. XML size and unique filenames (XRechnung BR-DE-22) are not checked here. Schema and business-rule compliance is verified by the [KoSIT validator](https://github.com/itplr-kosit/validator) for XRechnung and [Mustang](https://www.mustangproject.org/) for ZUGFeRD; Haben runs both on its sample invoices in CI.
+Totals, taxes, and rounding are computed by the app; this package serializes what the model holds and checks UBL element ordering (a key without a schema slot throws an error) and requires a separate payee to have a name other than the seller's. The model covers the fields Haben populates, not every EN 16931 field. Additional supporting documents (BG-24) are passed as `cac:AdditionalDocumentReference` with Base64 content; in CII they are written as `ram:AdditionalReferencedDocument` with TypeCode 916. The references BT-11 to BT-19 have a key each, listed below. XML size and unique filenames (XRechnung BR-DE-22) are not checked here. Schema and business-rule compliance is verified by the [KoSIT validator](https://github.com/itplr-kosit/validator) for XRechnung and [Mustang](https://www.mustangproject.org/) for ZUGFeRD; Haben runs both on its sample invoices in CI.
+
+| Term | Model key |
+| --- | --- |
+| BT-11 project | `cac:ProjectReference`; a UBL credit note gets `cac:AdditionalDocumentReference` with type 50, CII the fixed name `Project reference` |
+| BT-12 contract | `cac:ContractDocumentReference` |
+| BT-13, BT-14 purchase and sales order | `cac:OrderReference` (`cbc:ID` is `NA` without a purchase order) |
+| BT-15 receiving advice | `cac:ReceiptDocumentReference` |
+| BT-16 despatch advice | `cac:DespatchDocumentReference` |
+| BT-17 tender or lot | `cac:OriginatorDocumentReference` |
+| BT-18 invoiced object | `cac:AdditionalDocumentReference` with `"cbc:DocumentTypeCode": "130"` and the scheme (UNTDID 1153) in `cbc:ID@schemeID` |
+| BT-19 buyer accounting reference | `cbc:AccountingCost` |
 
 `embedFacturX` expects a PDF/A-3b whose XMP already contains an extension schemas bag (`<pdfaExtension:schemas><rdf:Bag>`), such as PDFs produced by [Typst](https://typst.app/) with `pdf-standard: "a-3b"`; it adds the attachment, `/AF`, and Factur-X XMP metadata. Identical inputs produce identical PDFs.
 
@@ -103,7 +114,7 @@ const result = tryParseEInvoiceXml(xml);
 if (!result.ok) console.warn(result.error); // e.g. "Missing invoice number in e-invoice"
 ```
 
-Amounts are integer cents (`Cents`), tax rates are basis points (`BasisPoints`), and quantities are thousandths (`Millis`). Totals with more than two decimal places throw an error, line totals are rounded half-up, and credit notes (e.g. type code 381) are returned with negative amounts. The reader extracts what accounting needs for a voucher (seller, buyer name and VAT ID, number, dates, purchase order, sales order and despatch advice references (BT-13, BT-14, BT-16), totals per tax rate, lines, payment terms, preceding invoices), not every EN 16931 field. From a PDF, `read-pdf` inflates at most 8 distinct attachments up to 32 MB each.
+Amounts are integer cents (`Cents`), tax rates are basis points (`BasisPoints`), and quantities are thousandths (`Millis`). Totals with more than two decimal places throw an error, line totals are rounded half-up, and credit notes (e.g. type code 381) are returned with negative amounts. The reader extracts what accounting needs for a voucher (seller, buyer name and VAT ID, number, dates, the references BT-11 to BT-19, totals per tax rate, lines, payment terms, preceding invoices), not every EN 16931 field. From a PDF, `read-pdf` inflates at most 8 distinct attachments up to 32 MB each.
 
 `readEInvoice` and `extractEmbeddedXml` read XML as UTF-8, as UTF-16 behind its byte order mark, or as ISO-8859-1 or US-ASCII (both read as windows-1252), windows-1252 or ISO-8859-15 when the XML declaration names it. They throw `EInvoiceParseError`, also for the XML attachment of a PDF, for:
 
