@@ -139,9 +139,32 @@ function documentReference(creditNote: boolean): Rule {
   };
 }
 
+/** The groups below a line, and below a sub line of the XRechnung extension */
+const LINE_GROUPS = {
+  "BG-25": {
+    allowance: "BG-27",
+    charge: "BG-28",
+    period: "BG-26",
+    item: "BG-31",
+    tax: "BG-30",
+    property: "BG-32",
+    price: "BG-29",
+  },
+  "BG-DEX-01": {
+    allowance: "BG-DEX-03",
+    charge: "BG-DEX-04",
+    period: "BG-DEX-05",
+    item: "BG-DEX-02",
+    tax: "BG-DEX-06",
+    property: "BG-DEX-08",
+    price: "BG-DEX-07",
+  },
+};
+
 /** InvoiceLine or CreditNoteLine; sub lines of the XRechnung extension have the same content */
-function line(term: string): Rule {
+function line(term: keyof typeof LINE_GROUPS): Rule {
   return (): Rule => {
+    const groups = LINE_GROUPS[term];
     const quantity = { term: "BT-129", attributeTerms: { unitCode: "BT-130" } };
     return group(term, {
       ID: "BT-126",
@@ -150,15 +173,15 @@ function line(term: string): Rule {
       CreditedQuantity: quantity,
       LineExtensionAmount: "BT-131",
       AccountingCost: "BT-133",
-      InvoicePeriod: group("BG-26", { StartDate: "BT-134", EndDate: "BT-135" }),
+      InvoicePeriod: group(groups.period, { StartDate: "BT-134", EndDate: "BT-135" }),
       OrderLineReference: group(undefined, { LineID: "BT-132" }),
       DocumentReference: (reference) => (childValue(reference, "DocumentTypeCode") === "130" ? group(undefined, { ID: "BT-128" }) : undefined),
       AllowanceCharge: allowanceCharge(
         ["ChargeIndicator"],
-        adjustment("BG-27", ["BT-136", "BT-137", "BT-138", "BT-139", "BT-140"]),
-        adjustment("BG-28", ["BT-141", "BT-142", "BT-143", "BT-144", "BT-145"]),
+        adjustment(groups.allowance, ["BT-136", "BT-137", "BT-138", "BT-139", "BT-140"]),
+        adjustment(groups.charge, ["BT-141", "BT-142", "BT-143", "BT-144", "BT-145"]),
       ),
-      Item: group("BG-31", {
+      Item: group(groups.item, {
         Description: "BT-154",
         Name: "BT-153",
         BuyersItemIdentification: group(undefined, { ID: "BT-156" }),
@@ -166,10 +189,10 @@ function line(term: string): Rule {
         StandardItemIdentification: group(undefined, { ID: "BT-157" }),
         OriginCountry: group(undefined, { IdentificationCode: "BT-159" }),
         CommodityClassification: group(undefined, { ItemClassificationCode: "BT-158" }),
-        ClassifiedTaxCategory: group("BG-30", { ID: "BT-151", Percent: "BT-152" }),
-        AdditionalItemProperty: group("BG-32", { Name: "BT-160", Value: "BT-161" }),
+        ClassifiedTaxCategory: group(groups.tax, { ID: "BT-151", Percent: "BT-152" }),
+        AdditionalItemProperty: group(groups.property, { Name: "BT-160", Value: "BT-161" }),
       }),
-      Price: group("BG-29", {
+      Price: group(groups.price, {
         PriceAmount: "BT-146",
         BaseQuantity: { term: "BT-149", attributeTerms: { unitCode: "BT-150" } },
         AllowanceCharge: group(undefined, { Amount: "BT-147", BaseAmount: "BT-148" }),

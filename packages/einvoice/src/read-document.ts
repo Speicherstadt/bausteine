@@ -84,20 +84,32 @@ function attachmentsOf(element: DocumentElement): DocumentAttachment[] {
   return element.children.flatMap(attachmentsOf);
 }
 
-const descendants = (element: DocumentElement): DocumentElement[] => [element, ...element.children.flatMap(descendants)];
+/** The element and everything below it, one by one: a list per level multiplies the memory with the nesting of the sender */
+function* descendants(element: DocumentElement): Generator<DocumentElement> {
+  yield element;
+  for (const child of element.children) yield* descendants(child);
+}
+
+/** The first element of each term below a reference */
+function firstByTerm(reference: DocumentElement): Map<string, DocumentElement> {
+  const found = new Map<string, DocumentElement>();
+  for (const element of descendants(reference)) {
+    if (element.term && !found.has(element.term)) found.set(element.term, element);
+  }
+  return found;
+}
 
 function attachment(reference: DocumentElement): DocumentAttachment {
-  const parts = descendants(reference);
-  const byTerm = (term: string) => parts.find((part) => part.term === term);
-  const binary = byTerm("BT-125");
+  const parts = firstByTerm(reference);
+  const binary = parts.get("BT-125");
   const bytes = decodeBase64(binary?.value);
   return defined({
     id: childValue(reference, "IssuerAssignedID") ?? childValue(reference, "ID"),
-    description: byTerm("BT-123")?.value,
+    description: parts.get("BT-123")?.value,
     filename: binary?.attributes.filename,
     mimeType: binary?.attributes.mimeCode,
     content: bytes,
-    uri: byTerm("BT-124")?.value,
+    uri: parts.get("BT-124")?.value,
   });
 }
 

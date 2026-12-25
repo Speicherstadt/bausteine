@@ -6,7 +6,7 @@
 export interface DocumentElement {
   /** Local name, without namespace prefix */
   name: string;
-  /** Business term (BT-…) or group (BG-…) of EN 16931-1; BG-DEX-01 is the sub invoice line of the XRechnung extension */
+  /** Business term (BT-…) or group (BG-…) of EN 16931-1; BG-DEX-… are the groups of sub lines in the XRechnung extension */
   term?: string;
   /** Text as in the XML, without surrounding white space */
   value?: string;

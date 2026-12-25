@@ -106,7 +106,7 @@ if (!result.ok) console.warn(result.error); // e.g. "Missing invoice number in e
 
 Amounts are integer cents (`Cents`), tax rates are basis points (`BasisPoints`), and quantities are thousandths (`Millis`). Totals with more than two decimal places throw an error, line totals are rounded half-up, and credit notes (e.g. type code 381) are returned with negative amounts. The reader extracts what accounting needs for a voucher (seller, buyer name and VAT ID, number, dates, purchase order, sales order and despatch advice references (BT-13, BT-14, BT-16), totals per tax rate, lines, payment terms, preceding invoices), not every EN 16931 field. From a PDF, `read-pdf` inflates at most 8 distinct attachments up to 32 MB each.
 
-`readEInvoice` and `extractEmbeddedXml` read XML as UTF-8, as UTF-16 behind its byte order mark, or as ISO-8859-1 or US-ASCII (both read as windows-1252), windows-1252 or ISO-8859-15 when the XML declaration names it. They throw `EInvoiceParseError`, also for the XML attachment of a PDF, for:
+`readEInvoice`, `readEInvoiceXml` and `extractEmbeddedXml` read XML as UTF-8, as UTF-16 behind its byte order mark, or as ISO-8859-1 or US-ASCII (both read as windows-1252), windows-1252 or ISO-8859-15 when the XML declaration names it. They throw `EInvoiceParseError`, also for the XML attachment of a PDF, for:
 
 - any other encoding, such as UTF-7, Shift_JIS or Big5;
 - bytes that are not valid in the encoding;
@@ -126,16 +126,16 @@ import { readEInvoiceXml } from "@speicherstadt/einvoice/read-pdf";
 const read = await readEInvoiceXml({ bytes, mimeType: "application/pdf", filename: "invoice.pdf" });
 if (read) {
   const { syntax, root, attachments } = readEInvoiceDocument(read.xml);
-  // root: { name: "Invoice", attributes: {}, children: [{ name: "ID", term: "BT-1", value: "RE-1", … }, …] }
+  // A PDF carries CII: root is <CrossIndustryInvoice>; under it <ExchangedDocument> holds { name: "ID", term: "BT-1", value: "RE-1" }
 }
 ```
 
 - Nothing is converted: amounts and dates stay text, credit notes keep their signs, and a missing required field is no error. Only unreadable XML, a `<!DOCTYPE>` and documents that are neither CII nor UBL throw `EInvoiceParseError`.
-- Values come without surrounding white space. Names come without namespace prefix; namespace declarations and comments are dropped.
-- `term` is set where EN 16931-3-2 (UBL) and EN 16931-3-3 (CII) put a term or group, following the XSL of [xrechnung-visualization](https://github.com/itplr-kosit/xrechnung-visualization) and, where the two differ, the [CEN rules](https://github.com/ConnectingEurope/eInvoicing-EN16931); `attributeTerms` holds those of attributes (BT-82, BT-130, BT-150). Everything else is kept without a term, also all of ZUGFeRD 1.0, which predates the norm.
-- `attachments` are the supporting documents (BG-24) with their decoded content or external address. ID, MIME type, filename and address are the sender's claim: check them before storing or serving a file. Addresses are not fetched.
+- Element text comes without surrounding white space. Names come without namespace prefix, so of two attributes that differ only in their prefix one is kept; namespace declarations and comments are dropped.
+- `term` is set where EN 16931-3-2 (UBL) and EN 16931-3-3 (CII) put a term or group, largely following the XSL of [xrechnung-visualization](https://github.com/itplr-kosit/xrechnung-visualization) and the [CEN rules](https://github.com/ConnectingEurope/eInvoicing-EN16931), with deviations commented in the source; sub lines of the XRechnung extension carry its `BG-DEX` groups; `attributeTerms` holds those of attributes (BT-82, BT-130, BT-150). Everything else is kept without a term, also all of ZUGFeRD 1.0, which predates the norm.
+- `attachments` are the supporting documents (BG-24) with their decoded content or external address. ID, MIME type, filename and address are the sender's claim: check them before storing or serving a file, and the scheme of an address before linking to it. Addresses are not fetched.
 
-`readEInvoiceXml` returns the XML of a file or PDF without parsing it, so it also reads invoices that `readEInvoice` rejects. Like `read`, `read-document` uses no Node built-ins.
+`readEInvoiceXml` returns the XML of a file or PDF without parsing it, so it also reads invoices that `readEInvoice` rejects.
 
 ## Installing
 

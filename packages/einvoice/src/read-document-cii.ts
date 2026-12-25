@@ -41,9 +41,15 @@ const seller = group("BG-4", {
   SpecifiedTaxRegistration: registration({ VA: "BT-31", FC: "BT-32" }),
 });
 
-const buyer = group("BG-7", {
-  ID: "BT-46",
-  GlobalID: "BT-46",
+/** BT-46, BT-60 and BT-71: the GlobalID with a schemeID if there is one, else the ID */
+function identified(group: string | undefined, term: string, children: Rules): Rule {
+  return (party) => {
+    const global = party.children.some((child) => child.name === "GlobalID" && child.attributes.schemeID !== undefined);
+    return { term: group, children: { ...children, ...(global ? { GlobalID: term } : { ID: term }) } };
+  };
+}
+
+const buyer = identified("BG-7", "BT-46", {
   Name: "BT-44",
   SpecifiedLegalOrganization: legalOrganization("BT-47", "BT-45"),
   DefinedTradeContact: contact("BG-9", ["BT-56", "BT-57", "BT-58"]),
@@ -88,9 +94,7 @@ const agreement = group(undefined, {
 const dateTime = (term: string): Rule => group(undefined, { DateTimeString: term });
 
 const delivery = group("BG-13", {
-  ShipToTradeParty: group(undefined, {
-    ID: "BT-71",
-    GlobalID: "BT-71",
+  ShipToTradeParty: identified(undefined, "BT-71", {
     Name: "BT-70",
     PostalTradeAddress: address("BG-15", ["BT-75", "BT-76", "BT-165", "BT-77", "BT-78", "BT-79", "BT-80"]),
   }),
@@ -143,7 +147,7 @@ function settlement(element: DocumentElement): Rule {
     PaymentReference: "BT-83",
     TaxCurrencyCode: "BT-6",
     InvoiceCurrencyCode: "BT-5",
-    PayeeTradeParty: group("BG-10", { ID: "BT-60", GlobalID: "BT-60", Name: "BT-59", SpecifiedLegalOrganization: legalOrganization("BT-61") }),
+    PayeeTradeParty: identified("BG-10", "BT-60", { Name: "BT-59", SpecifiedLegalOrganization: legalOrganization("BT-61") }),
     SpecifiedTradeSettlementPaymentMeans: paymentMeans,
     ApplicableTradeTax: group("BG-23", {
       CalculatedAmount: "BT-117",
