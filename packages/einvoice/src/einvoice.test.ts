@@ -2,7 +2,7 @@ import { deflateSync } from "node:zlib";
 import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { invoice } from "../test-fixtures/invoice.ts";
-import { COUNTRY_CODES, ciiXml, embedFacturX, extractFacturXXml, type Invoice, parseEInvoiceXml, readEInvoice, ublXml } from "./index.ts";
+import { COUNTRY_CODES, ciiXml, embedFacturX, extractFacturXXml, type Invoice, OBJECT_SCHEME_CODES, parseEInvoiceXml, readEInvoice, ublXml } from "./index.ts";
 
 const withPayee = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": "Factor & Partner" } } };
 
@@ -300,5 +300,13 @@ describe("code lists", () => {
   it("contains EN 16931 country codes including Kosovo and Northern Ireland", () => {
     expect(["DE", "1A", "XI"].every((code) => COUNTRY_CODES.has(code))).toBe(true);
     expect(COUNTRY_CODES.has("XX")).toBe(false);
+  });
+
+  it("contains the UNTDID 1153 schemes of BR-CL-07 for the invoiced object", () => {
+    expect(OBJECT_SCHEME_CODES.size).toBe(818);
+    // Metering point, vehicle licence number, phone number, mutually defined
+    expect(["AVE", "ABZ", "AWV", "ZZZ"].every((code) => OBJECT_SCHEME_CODES.has(code))).toBe(true);
+    // UNTDID 1001 document type codes are a different list
+    expect(OBJECT_SCHEME_CODES.has("130")).toBe(false);
   });
 });

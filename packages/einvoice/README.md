@@ -8,7 +8,7 @@ EN 16931 e-invoicing extracted from [Haben](https://github.com/Speicherstadt/hab
 | `@speicherstadt/einvoice/cii` | `ciiXml(invoice, profile)`: CII (UN/CEFACT D16B) for XRechnung (`"xrechnung"`) or Factur-X EN 16931 (`"factur-x"`) |
 | `@speicherstadt/einvoice/ubl` | `ublXml(invoice)`: UBL 2.1 for XRechnung, invoice or credit note (`InvoiceTypeCode` 381 → `CreditNote`) |
 | `@speicherstadt/einvoice/zugferd` | `embedFacturX(pdf, xml, date)` embeds CII as `factur-x.xml` in a PDF/A-3b (ZUGFeRD 2.3 / Factur-X 1.07); `extractFacturXXml(pdf)` reads it back |
-| `@speicherstadt/einvoice/code-lists` | Country codes (`COUNTRY_CODES`), currencies (`CURRENCY_CODES`), and UN/ECE Rec. 20/21 unit codes (`UNIT_CODES`) allowed by EN 16931 |
+| `@speicherstadt/einvoice/code-lists` | Country codes (`COUNTRY_CODES`), currencies (`CURRENCY_CODES`), UN/ECE Rec. 20/21 unit codes (`UNIT_CODES`), and UNTDID 1153 schemes for the invoiced object (`OBJECT_SCHEME_CODES`) allowed by EN 16931 |
 | `@speicherstadt/einvoice/read` | `parseEInvoiceXml(xml)` parses incoming e-invoices from XML (XRechnung CII/UBL, ZUGFeRD 1/2, Factur-X); `tryParseEInvoiceXml(xml)` returns errors as values. Zero Node built-ins, runs in browsers |
 | `@speicherstadt/einvoice/read-pdf` | `readEInvoice(file)` reads an uploaded XML or PDF file; `extractEmbeddedXml(pdf)` extracts invoice XML from a PDF with deflate-bomb limits (`DecompressionStream`, runs in browsers, Bun, and Node) |
 | `@speicherstadt/einvoice/xml-tree` | Minimal XML tree used by CII and UBL serialization (`el`, `txt`, `elIf`, `xmlDocument`) |
@@ -89,7 +89,7 @@ Totals, taxes, and rounding are computed by the app; this package serializes wha
 | BT-15 receiving advice | `cac:ReceiptDocumentReference` |
 | BT-16 despatch advice | `cac:DespatchDocumentReference` |
 | BT-17 tender or lot | `cac:OriginatorDocumentReference` |
-| BT-18 invoiced object | `cac:AdditionalDocumentReference` with `"cbc:DocumentTypeCode": "130"` and the scheme (UNTDID 1153) in `cbc:ID@schemeID` |
+| BT-18 invoiced object | `cac:AdditionalDocumentReference` with `"cbc:DocumentTypeCode": "130"` and the scheme (one of `OBJECT_SCHEME_CODES`) in `cbc:ID@schemeID` |
 | BT-19 buyer accounting reference | `cbc:AccountingCost` |
 
 `embedFacturX` expects a PDF/A-3b whose XMP already contains an extension schemas bag (`<pdfaExtension:schemas><rdf:Bag>`), such as PDFs produced by [Typst](https://typst.app/) with `pdf-standard: "a-3b"`; it adds the attachment, `/AF`, and Factur-X XMP metadata. Identical inputs produce identical PDFs.
