@@ -371,3 +371,9 @@ it("names attributeTerms only for attributes that are there, and reads BT-48 wit
   const registration = '<SpecifiedTaxRegistration><ID schemeID="VAT">DE1</ID></SpecifiedTaxRegistration>';
   expect(valuesAt(ciiAgreement(`<BuyerTradeParty>${registration}</BuyerTradeParty>`), "BT-48")).toEqual(["DE1"]);
 });
+
+// cii-xr.xsl: a GlobalID without schemeID is no identifier, the ID stays BT-46
+it("keeps the CII ID beside a GlobalID without schemeID", () => {
+  const document = ciiAgreement("<BuyerTradeParty><ID>intern</ID><GlobalID>4000001123452</GlobalID></BuyerTradeParty>");
+  expect(valuesAt(document, "BT-46")).toEqual(["intern"]);
+});
