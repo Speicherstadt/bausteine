@@ -1,4 +1,4 @@
-import { childValue, type DocumentElement, group, type Rule, type Rules } from "./read-document-rules.ts";
+import { allowanceCharge, childValue, type DocumentElement, group, type Rule, type Rules } from "./read-document-rules.ts";
 
 /*
  * UBL 2.1 Invoice and CreditNote: element paths to business terms of EN 16931-1, binding EN 16931-3-2 as implemented in
@@ -19,17 +19,18 @@ function address(term: string, [street, additional, line, city, zone, region, co
 
 const contact = (term: string, [name, phone, mail]: [string, string, string]): Rule => group(term, { Name: name, Telephone: phone, ElectronicMail: mail });
 
-/** CompanyID by the tax scheme beside it: VAT ID, or for the seller the tax number (any other scheme) */
+/** CompanyID by the tax scheme beside it: VAT ID (BR-CO-09: in any case), or for the seller the tax number (any other scheme) */
 function taxScheme(vat: string, other?: string): Rule {
   return (element) => {
-    const term = childValue(element, "TaxScheme", "ID") === "VAT" ? vat : other;
+    const scheme = childValue(element, "TaxScheme", "ID")?.toUpperCase();
+    const term = scheme === "VAT" ? vat : scheme && other;
     return term ? group(undefined, { CompanyID: term }) : undefined;
   };
 }
 
 /** PartyIdentification: an ID with schemeID SEPA is the creditor identifier (BT-90) */
 const identification = (term: string, creditor?: string): Rule =>
-  group(undefined, { ID: (id) => (creditor && id.attributes.schemeID === "SEPA" ? creditor : term) });
+  group(undefined, { ID: (id) => (creditor && id.attributes.schemeID?.toUpperCase() === "SEPA" ? creditor : term) });
 
 const seller = group("BG-4", {
   Party: group(undefined, {
@@ -86,16 +87,10 @@ function adjustment(term: string, [amount, base, percent, reason, code, category
   return [term, rules];
 }
 
-/** BG-20/BG-21 and BG-27/BG-28: ChargeIndicator tells allowance (false) from charge (true) */
-function allowanceCharge(allowance: [string, Rules], charge: [string, Rules]): Rule {
-  return (element) => {
-    const indicator = childValue(element, "ChargeIndicator");
-    if (indicator === "false") return group(...allowance);
-    return indicator === "true" ? group(...charge) : undefined;
-  };
-}
-
-/** BT-111 is the TaxTotal in the accounting currency (BT-6), the other one holds BT-110 and the breakdown (BG-23) */
+/**
+ * BT-111 is the TaxTotal in the accounting currency (BT-6), the other one holds BT-110 and the breakdown (BG-23). BT-116
+ * and BT-117 are amounts in the invoice currency, so a breakdown beside BT-111 gets no terms (ubl-invoice-xr.xsl takes all)
+ */
 function taxTotal(documentCurrency: string | undefined, taxCurrency: string | undefined): Rule {
   return (total) => {
     const amount = total.children.find((child) => child.name === "TaxAmount");
@@ -124,14 +119,17 @@ const monetaryTotal = group("BG-22", {
   PayableAmount: "BT-115",
 });
 
-/** DocumentTypeCode 130 is the invoiced object (BT-18), in a credit note 50 the project (BT-11), else BG-24 */
+/**
+ * DocumentTypeCode 130 is the invoiced object (BT-18), in a credit note 50 the project (BT-11), anything else a
+ * supporting document (BG-24). An object or project with an attachment is a BG-24 too, so that nothing gets lost.
+ */
 function documentReference(creditNote: boolean): Rule {
   return (reference) => {
     const type = childValue(reference, "DocumentTypeCode");
-    if (type === "130") return group(undefined, { ID: "BT-18" });
-    if (type === "50" && creditNote) return group(undefined, { ID: "BT-11" });
+    const id = type === "130" ? "BT-18" : type === "50" && creditNote ? "BT-11" : "BT-122";
+    if (id !== "BT-122" && !reference.children.some((child) => child.name === "Attachment")) return group(undefined, { ID: id });
     return group("BG-24", {
-      ID: "BT-122",
+      ID: id,
       DocumentDescription: "BT-123",
       Attachment: group(undefined, {
         EmbeddedDocumentBinaryObject: "BT-125",
@@ -156,6 +154,7 @@ function line(term: string): Rule {
       OrderLineReference: group(undefined, { LineID: "BT-132" }),
       DocumentReference: (reference) => (childValue(reference, "DocumentTypeCode") === "130" ? group(undefined, { ID: "BT-128" }) : undefined),
       AllowanceCharge: allowanceCharge(
+        ["ChargeIndicator"],
         adjustment("BG-27", ["BT-136", "BT-137", "BT-138", "BT-139", "BT-140"]),
         adjustment("BG-28", ["BT-141", "BT-142", "BT-143", "BT-144", "BT-145"]),
       ),
@@ -223,6 +222,7 @@ export function ublRules(root: DocumentElement): Rule {
     PaymentMeans: paymentMeans,
     PaymentTerms: group(undefined, { Note: "BT-20" }),
     AllowanceCharge: allowanceCharge(
+      ["ChargeIndicator"],
       adjustment("BG-20", ["BT-92", "BT-93", "BT-94", "BT-97", "BT-98", "BT-95", "BT-96"]),
       adjustment("BG-21", ["BT-99", "BT-100", "BT-101", "BT-104", "BT-105", "BT-102", "BT-103"]),
     ),

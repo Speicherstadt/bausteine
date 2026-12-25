@@ -51,3 +51,12 @@ export function applyRule(element: DocumentElement, rule: Rule): void {
     if (next !== undefined) applyRule(child, next);
   }
 }
+
+/** BG-20/BG-21 and BG-27/BG-28: the ChargeIndicator (xs:boolean) tells an allowance (false) from a charge (true) */
+export function allowanceCharge(indicator: string[], allowance: [string, Rules], charge: [string, Rules]): Rule {
+  return (element) => {
+    const value = childValue(element, ...indicator);
+    if (value === "false" || value === "0") return group(...allowance);
+    return value === "true" || value === "1" ? group(...charge) : undefined;
+  };
+}

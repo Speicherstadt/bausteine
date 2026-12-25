@@ -1,4 +1,4 @@
-import { childValue, type DocumentElement, group, type Rule, type Rules } from "./read-document-rules.ts";
+import { allowanceCharge, childValue, type DocumentElement, group, type Rule, type Rules } from "./read-document-rules.ts";
 
 /*
  * CII (UN/CEFACT CrossIndustryInvoice D16B): element paths to business terms of EN 16931-1, binding EN 16931-3-3 as
@@ -54,23 +54,23 @@ const buyer = group("BG-7", {
 
 const taxRepresentative = group("BG-11", {
   Name: "BT-62",
-  SpecifiedTaxRegistration: group(undefined, { ID: "BT-63" }),
+  // BR-56 asks for schemeID VA; cii-xr.xsl takes any ID
+  SpecifiedTaxRegistration: registration({ VA: "BT-63" }),
   PostalTradeAddress: address("BG-12", ["BT-64", "BT-65", "BT-164", "BT-66", "BT-67", "BT-68", "BT-69"]),
 });
 
 const issuerId = (term: string): Rule => group(undefined, { IssuerAssignedID: term });
 
-/** TypeCode 50 is the tender (BT-17), 130 the invoiced object (BT-18), anything else a supporting document (BG-24) */
+/**
+ * TypeCode 50 is the tender (BT-17), 130 the invoiced object (BT-18), anything else a supporting document (BG-24), whose
+ * reference BR-52 asks for. A tender or object with an attachment or address is a BG-24 too, so that nothing gets lost.
+ */
 function headerReference(reference: DocumentElement): Rule {
   const type = childValue(reference, "TypeCode");
-  if (type === "50") return issuerId("BT-17");
-  if (type === "130") return issuerId("BT-18");
-  return group("BG-24", {
-    ...(type === "916" ? { IssuerAssignedID: "BT-122" } : {}),
-    Name: "BT-123",
-    URIID: "BT-124",
-    AttachmentBinaryObject: "BT-125",
-  });
+  const id = type === "50" ? "BT-17" : type === "130" ? "BT-18" : "BT-122";
+  const attached = reference.children.some((child) => child.name === "AttachmentBinaryObject" || child.name === "URIID");
+  if (id !== "BT-122" && !attached) return issuerId(id);
+  return group("BG-24", { IssuerAssignedID: id, Name: "BT-123", URIID: "BT-124", AttachmentBinaryObject: "BT-125" });
 }
 
 const agreement = group(undefined, {
@@ -109,15 +109,6 @@ const paymentMeans = group("BG-16", {
   PayeePartyCreditorFinancialAccount: group("BG-17", { IBANID: "BT-84", ProprietaryID: "BT-84", AccountName: "BT-85" }),
   PayeeSpecifiedCreditorFinancialInstitution: group(undefined, { BICID: "BT-86" }),
 });
-
-/** BG-20/BG-21 and BG-27/BG-28: ChargeIndicator tells allowance (false) from charge (true) */
-function allowanceCharge(allowance: [string, Rules], charge: [string, Rules]): Rule {
-  return (element) => {
-    const indicator = childValue(element, "ChargeIndicator", "Indicator");
-    if (indicator === "false") return group(...allowance);
-    return indicator === "true" ? group(...charge) : undefined;
-  };
-}
 
 /** ActualAmount, BasisAmount, CalculationPercent, Reason, ReasonCode, then category and rate at document level */
 function adjustment(term: string, [amount, base, percent, reason, code, category, rate]: string[]): [string, Rules] {
@@ -166,6 +157,7 @@ function settlement(element: DocumentElement): Rule {
     }),
     BillingSpecifiedPeriod: period("BG-14", "BT-73", "BT-74"),
     SpecifiedTradeAllowanceCharge: allowanceCharge(
+      ["ChargeIndicator", "Indicator"],
       adjustment("BG-20", ["BT-92", "BT-93", "BT-94", "BT-97", "BT-98", "BT-95", "BT-96"]),
       adjustment("BG-21", ["BT-99", "BT-100", "BT-101", "BT-104", "BT-105", "BT-102", "BT-103"]),
     ),
@@ -205,6 +197,7 @@ const lineItem = group("BG-25", {
     ApplicableTradeTax: group("BG-30", { CategoryCode: "BT-151", RateApplicablePercent: "BT-152" }),
     BillingSpecifiedPeriod: period("BG-26", "BT-134", "BT-135"),
     SpecifiedTradeAllowanceCharge: allowanceCharge(
+      ["ChargeIndicator", "Indicator"],
       adjustment("BG-27", ["BT-136", "BT-137", "BT-138", "BT-139", "BT-140"]),
       adjustment("BG-28", ["BT-141", "BT-142", "BT-143", "BT-144", "BT-145"]),
     ),
