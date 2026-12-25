@@ -224,3 +224,81 @@ describe("Angriff: XML from outside", () => {
     expect(performance.now() - start).toBeLessThan(5_000);
   });
 });
+
+const cii = (content: string) =>
+  readEInvoiceDocument(`<CrossIndustryInvoice><SupplyChainTradeTransaction>${content}</SupplyChainTradeTransaction></CrossIndustryInvoice>`);
+const ciiAgreement = (content: string) => cii(`<ApplicableHeaderTradeAgreement>${content}</ApplicableHeaderTradeAgreement>`);
+
+/** The terms of the elements that have one, as "name term" */
+const terms = (document: EInvoiceDocument) => all(document).flatMap((element) => (element.term ? [`${element.name} ${element.term}`] : []));
+
+describe("spellings and variants the CEN rules allow", () => {
+  it.each([
+    ["130", "BT-18"],
+    ["50", "BT-17"],
+  ])("keeps the attachment of a CII reference with TypeCode %s", (type, term) => {
+    const document = ciiAgreement(
+      `<AdditionalReferencedDocument><IssuerAssignedID>R1</IssuerAssignedID><TypeCode>${type}</TypeCode><AttachmentBinaryObject filename="a.txt">aGk=</AttachmentBinaryObject></AdditionalReferencedDocument>`,
+    );
+    expect(document.attachments).toEqual([{ id: "R1", filename: "a.txt", content: new TextEncoder().encode("hi") }]);
+    expect(valuesAt(document, term)).toEqual(["R1"]);
+  });
+
+  it.each([
+    ["Invoice", "130", "BT-18"],
+    ["CreditNote", "50", "BT-11"],
+  ])("keeps the attachment of a reference in a UBL %s with DocumentTypeCode %s", (root, type, term) => {
+    const document = readEInvoiceDocument(
+      `<${root}><AdditionalDocumentReference><ID>R1</ID><DocumentTypeCode>${type}</DocumentTypeCode><Attachment><EmbeddedDocumentBinaryObject>aGk=</EmbeddedDocumentBinaryObject></Attachment></AdditionalDocumentReference></${root}>`,
+    );
+    expect(document.attachments).toEqual([{ id: "R1", content: new TextEncoder().encode("hi") }]);
+    expect(valuesAt(document, term)).toEqual(["R1"]);
+  });
+
+  // BR-52 (CEN EN16931-CII-model.sch) asks every additional reference for BT-122, not only TypeCode 916
+  it("names the reference of a CII supporting document without TypeCode BT-122", () => {
+    expect(valuesAt(ciiAgreement("<AdditionalReferencedDocument><IssuerAssignedID>A</IssuerAssignedID></AdditionalReferencedDocument>"), "BT-122")).toEqual([
+      "A",
+    ]);
+  });
+
+  // xs:boolean allows 0 and 1; used in the CEN example ubl-tc434-example2.xml
+  it.each([
+    ["0", "BG-20", "BT-92"],
+    ["1", "BG-21", "BT-99"],
+  ])("reads ChargeIndicator %s", (indicator, group, amount) => {
+    const ubl = readEInvoiceDocument(`<Invoice><AllowanceCharge><ChargeIndicator>${indicator}</ChargeIndicator><Amount>1</Amount></AllowanceCharge></Invoice>`);
+    expect(terms(ubl)).toEqual([`AllowanceCharge ${group}`, `Amount ${amount}`]);
+    const inCii = cii(
+      `<ApplicableHeaderTradeSettlement><SpecifiedTradeAllowanceCharge><ChargeIndicator><Indicator>${indicator}</Indicator></ChargeIndicator><ActualAmount>1</ActualAmount></SpecifiedTradeAllowanceCharge></ApplicableHeaderTradeSettlement>`,
+    );
+    expect(terms(inCii)).toEqual([`SpecifiedTradeAllowanceCharge ${group}`, `ActualAmount ${amount}`]);
+  });
+
+  // BR-CO-09 (CEN): normalize-space(upper-case(cbc:ID)) = 'VAT'
+  it("reads the tax scheme VAT in any case, and gives a company ID without scheme no term", () => {
+    const party = (scheme: string) => `<Party><PartyTaxScheme><CompanyID>DE1</CompanyID>${scheme}</PartyTaxScheme></Party>`;
+    const seller = (scheme: string) => readEInvoiceDocument(`<Invoice><AccountingSupplierParty>${party(scheme)}</AccountingSupplierParty></Invoice>`);
+    expect(valuesAt(seller("<TaxScheme><ID>vat</ID></TaxScheme>"), "BT-31")).toEqual(["DE1"]);
+    expect(valuesAt(seller(""), "BT-32")).toEqual([]);
+  });
+
+  it("reads the creditor identifier with schemeID sepa", () => {
+    const document = readEInvoiceDocument(
+      '<Invoice><PayeeParty><PartyIdentification><ID schemeID="sepa">DE98</ID></PartyIdentification></PayeeParty></Invoice>',
+    );
+    expect(valuesAt(document, "BT-90")).toEqual(["DE98"]);
+  });
+
+  // BR-56 (CEN): the tax representative's VAT identifier has schemeID VA
+  it("takes only the VAT identifier of the tax representative as BT-63", () => {
+    const registration = (scheme: string) => `<SpecifiedTaxRegistration><ID schemeID="${scheme}">${scheme}1</ID></SpecifiedTaxRegistration>`;
+    const document = ciiAgreement(`<SellerTaxRepresentativeTradeParty>${registration("FC")}${registration("VA")}</SellerTaxRepresentativeTradeParty>`);
+    expect(valuesAt(document, "BT-63")).toEqual(["VA1"]);
+  });
+
+  it("names the sub lines of the XRechnung extension BG-DEX-01", () => {
+    const document = readEInvoiceDocument("<Invoice><InvoiceLine><ID>1</ID><SubInvoiceLine><ID>1.1</ID></SubInvoiceLine></InvoiceLine></Invoice>");
+    expect(terms(document)).toEqual(["InvoiceLine BG-25", "ID BT-126", "SubInvoiceLine BG-DEX-01", "ID BT-126"]);
+  });
+});
