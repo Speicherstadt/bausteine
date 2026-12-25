@@ -1,0 +1,226 @@
+import { readFileSync } from "node:fs";
+import { PDFDocument } from "pdf-lib";
+import { describe, expect, it, vi } from "vitest";
+import { type DocumentElement, type EInvoiceDocument, readEInvoiceDocument } from "./read-document.ts";
+import { readEInvoice, readEInvoiceXml } from "./read-pdf.ts";
+import { EInvoiceParseError } from "./read-tree.ts";
+
+const fixture = (path: string) => readFileSync(new URL(`../test-fixtures/${path}`, import.meta.url), "utf8");
+
+const elements = (element: DocumentElement): DocumentElement[] => [element, ...element.children.flatMap(elements)];
+const all = (document: EInvoiceDocument) => elements(document.root);
+const byTerm = (document: EInvoiceDocument, term: string) => all(document).filter((element) => element.term === term);
+const valuesAt = (document: EInvoiceDocument, term: string) => byTerm(document, term).map((element) => element.value);
+
+/** BT-1 to BT-165; EN 16931-1 has no BT-4 */
+const BUSINESS_TERMS = Array.from({ length: 165 }, (_, i) => `BT-${i + 1}`).filter((term) => term !== "BT-4");
+
+const GROUPS = Array.from({ length: 32 }, (_, i) => `BG-${i + 1}`);
+
+/*
+ * In the *-all-terms.xml fixtures every value that is free to choose names the business term of its element, following
+ * the paths of cii-xr.xsl, ubl-invoice-xr.xsl and ubl-creditnote-xr.xsl (itplr-kosit/xrechnung-visualization @ a144a93).
+ */
+describe.each([
+  // CII: BT-82 is an element of its own, BG-19 has no element
+  { file: "cii-all-terms.xml", syntax: "cii", missingTerms: [], missingGroups: ["BG-19"] },
+  // UBL: the subject code BT-21 is part of the note, BG-1 and BG-2 have no element
+  { file: "ubl-invoice-all-terms.xml", syntax: "ubl", missingTerms: ["BT-21"], missingGroups: ["BG-1", "BG-2"] },
+  { file: "ubl-creditnote-all-terms.xml", syntax: "ubl", missingTerms: ["BT-21"], missingGroups: ["BG-1", "BG-2"] },
+])("business terms in $file", ({ file, syntax, missingTerms, missingGroups }) => {
+  const document = readEInvoiceDocument(fixture(`document/${file}`));
+
+  it("puts each term on the element that names it", () => {
+    expect(document.syntax).toBe(syntax);
+    const named = all(document).filter((element) => /^BT-\d+$/.test(element.value ?? ""));
+    expect(named.map((element) => `${element.name} ${element.value}: ${element.term}`)).toEqual(
+      named.map((element) => `${element.name} ${element.value}: ${element.value}`),
+    );
+  });
+
+  it("knows every term and group of EN 16931-1 the syntax has an element for", () => {
+    const found = new Set(all(document).flatMap((element) => [element.term, ...Object.values(element.attributeTerms ?? {})]));
+    expect([...BUSINESS_TERMS, ...GROUPS].filter((term) => !found.has(term))).toEqual([...missingTerms, ...missingGroups]);
+  });
+
+  it("tells the terms apart that the value does not name", () => {
+    expect(valuesAt(document, "BT-5")).toEqual(["EUR"]);
+    expect(valuesAt(document, "BT-6")).toEqual(["SEK"]);
+    const unit = all(document).find((element) => element.term === "BT-129");
+    expect([unit?.attributes.unitCode, unit?.attributeTerms]).toEqual(["HUR", { unitCode: "BT-130" }]);
+  });
+});
+
+/** The entities that the fixtures use */
+const decoded = (text: string) => text.replaceAll("&amp;", "&").replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)));
+
+/** Every text and attribute value of the XML, read without the parser under test; only for XML without CDATA */
+function valuesOfXml(xml: string): string[] {
+  const body = xml.replace(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->/g, "");
+  const texts = [...body.matchAll(/>([^<]+)</g)].map((match) => decoded(match[1] as string).trim()).filter(Boolean);
+  const attributes = [...body.matchAll(/\s([\w:]+)="([^"]*)"/g)].filter((match) => !match[1]?.startsWith("xmlns")).map((match) => decoded(match[2] as string));
+  return [...texts, ...attributes].sort();
+}
+
+describe("completeness", () => {
+  it.each([
+    "read/cii-prefixes.xml",
+    "read/ubl-default-ns.xml",
+    "read/ubl-creditnote-cbc-default.xml",
+    "read/zugferd1-comfort.xml",
+    "read/zugferd2-basicwl.xml",
+    "document/cii-all-terms.xml",
+    "document/ubl-invoice-all-terms.xml",
+    "document/ubl-creditnote-all-terms.xml",
+  ])("keeps every text and attribute value of %s", (file) => {
+    const xml = fixture(file);
+    const values = all(readEInvoiceDocument(xml)).flatMap((element) => [...(element.value ? [element.value] : []), ...Object.values(element.attributes)]);
+    expect(values.sort()).toEqual(valuesOfXml(xml));
+  });
+
+  it("keeps elements without a term under their path, in the order of the document", () => {
+    const document = readEInvoiceDocument("<Invoice><ID>1</ID><Extra><Deep a='x'>y</Deep></Extra><ID>2</ID></Invoice>");
+    expect(document.root.children.map((child) => child.name)).toEqual(["ID", "Extra", "ID"]);
+    expect(document.root.children[1]).toEqual({
+      name: "Extra",
+      attributes: {},
+      children: [{ name: "Deep", value: "y", attributes: { a: "x" }, children: [] }],
+    });
+  });
+
+  it("keeps the white space inside a value that CDATA splits", () => {
+    const document = readEInvoiceDocument("<Invoice><Note> Zahlbar <![CDATA[<sofort> ]]> netto </Note></Invoice>");
+    expect(valuesAt(document, "BT-22")).toEqual(["Zahlbar <sofort>  netto"]);
+  });
+
+  it("gives ZUGFeRD 1.0 no terms", () => {
+    const document = readEInvoiceDocument(fixture("read/zugferd1-comfort.xml"));
+    expect(document.syntax).toBe("cii");
+    expect(all(document).filter((element) => element.term)).toEqual([]);
+  });
+});
+
+describe("invoices that read.ts rejects or changes", () => {
+  it("reads an invoice without number", () => {
+    const xml = fixture("read/cii-prefixes.xml").replace(/<([\w]+):ID>RE-2026\/0815<\/\1:ID>/, "");
+    expect(xml).not.toContain(">RE-2026/0815<");
+    expect(valuesAt(readEInvoiceDocument(xml), "BT-1")).toEqual([]);
+    expect(valuesAt(readEInvoiceDocument(xml), "BT-27")).toEqual(["Netzwerk Hosting GmbH"]);
+  });
+
+  it("keeps the signs of a credit note", () => {
+    const xml = fixture("document/ubl-creditnote-all-terms.xml").replace(">BT-115<", ">119.00<").replace(">BT-112<", ">-1.000<");
+    const document = readEInvoiceDocument(xml);
+    expect(valuesAt(document, "BT-115")).toEqual(["119.00"]);
+    expect(valuesAt(document, "BT-112")).toEqual(["-1.000"]);
+  });
+});
+
+describe("attachments (BG-24)", () => {
+  const bytes = new Uint8Array(1024).map((_, i) => i % 256);
+  const base64 = Buffer.from(bytes).toString("base64");
+
+  const ubl = (reference: string) => readEInvoiceDocument(`<Invoice><AdditionalDocumentReference>${reference}</AdditionalDocumentReference></Invoice>`);
+  const embedded = (content: string) =>
+    `<ID>A1</ID><Attachment><EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="Nachweis.pdf">${content}</EmbeddedDocumentBinaryObject></Attachment>`;
+
+  it("delivers the content byte for byte, also with line breaks in the Base64", () => {
+    const [attachment] = ubl(embedded(base64.replace(/.{76}/g, "$&\r\n"))).attachments;
+    expect(attachment).toEqual({ id: "A1", filename: "Nachweis.pdf", mimeType: "application/pdf", content: bytes });
+  });
+
+  it("reads description and content of a CII attachment", () => {
+    expect(readEInvoiceDocument(fixture("document/cii-all-terms.xml")).attachments).toEqual([
+      {
+        id: "BT-122",
+        description: "BT-123",
+        uri: "BT-124",
+        filename: "BT-125.csv",
+        mimeType: "text/csv",
+        content: new TextEncoder().encode("BT-125"),
+      },
+    ]);
+  });
+
+  it("gives no content for text that is no Base64, and keeps the text", () => {
+    const document = ubl(embedded("kein Base64!"));
+    expect(document.attachments[0]).toEqual({ id: "A1", filename: "Nachweis.pdf", mimeType: "application/pdf" });
+    expect(valuesAt(document, "BT-125")).toEqual(["kein Base64!"]);
+  });
+
+  it("Angriff: does not fetch an external address", () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const [attachment] = ubl("<ID>A2</ID><Attachment><ExternalReference><URI>http://169.254.169.254/latest</URI></ExternalReference></Attachment>").attachments;
+    expect(attachment).toEqual({ id: "A2", uri: "http://169.254.169.254/latest" });
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+});
+
+describe("files", () => {
+  const xml = "<Invoice><Note>ohne Nummer</Note></Invoice>";
+
+  it("hands over the XML of a PDF that readEInvoice cannot read", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    await doc.attach(Buffer.from(xml), "factur-x.xml", { mimeType: "text/xml" });
+    const file = { bytes: await doc.save(), mimeType: "application/pdf", filename: "rechnung.pdf" };
+    await expect(readEInvoice(file)).rejects.toThrow(EInvoiceParseError);
+    expect(await readEInvoiceXml(file)).toEqual({ xml, source: "zugferd" });
+  });
+
+  it("decodes an XML file and returns null for other files", async () => {
+    const bytes = new TextEncoder().encode(xml);
+    expect(await readEInvoiceXml({ bytes, mimeType: "application/xml", filename: "rechnung.xml" })).toEqual({ xml, source: "xrechnung" });
+    expect(await readEInvoiceXml({ bytes, mimeType: "image/png", filename: "bild.png" })).toBeNull();
+  });
+});
+
+describe("Angriff: XML from outside", () => {
+  const refused = (xml: string) => () => readEInvoiceDocument(xml);
+
+  it.each([
+    ['<!DOCTYPE Invoice [ <!ENTITY f "x"> ]><Invoice><ID>&f;</ID></Invoice>'],
+    ['<?pi "?><!DOCTYPE Invoice [ <!ENTITY f "x"> ]><?x "?><Invoice/>'],
+    ['<Invoice><!DOCTYPE Invoice [ <!ENTITY f "x"> ]><ID>&f;</ID></Invoice>'],
+  ])("refuses the DOCTYPE in %s", (xml) => {
+    expect(refused(xml)).toThrow(/DOCTYPE/);
+  });
+
+  it("refuses a foreign encoding in a file", async () => {
+    const bytes = new TextEncoder().encode('<?xml version="1.0" encoding="UTF-7"?><Invoice/>');
+    await expect(readEInvoiceXml({ bytes, mimeType: "application/xml", filename: "a.xml" })).rejects.toThrow(/Unsupported XML encoding/);
+  });
+
+  it.each(["", "<html/>", "<Invoice><ID></Invoice>", `${"<Invoice>"}${"<a>".repeat(10_000)}${"</a>".repeat(10_000)}</Invoice>`])(
+    "refuses %#: empty, foreign, broken or too deeply nested XML",
+    (xml) => {
+      expect(refused(xml)).toThrow(EInvoiceParseError);
+    },
+  );
+
+  it.each(["constructor", "__proto__", "toString", "valueOf", "hasOwnProperty"])("takes no term from the prototype for <%s>", (name) => {
+    const xml = `<Invoice><${name}><ID>1</ID></${name}><PartyTaxScheme/><AccountingSupplierParty><${name}/></AccountingSupplierParty></Invoice>`;
+    const cii = `<CrossIndustryInvoice><SupplyChainTradeTransaction><ApplicableHeaderTradeAgreement><SellerTradeParty><SpecifiedTaxRegistration><ID schemeID="${name}">1</ID></SpecifiedTaxRegistration></SellerTradeParty></ApplicableHeaderTradeAgreement></SupplyChainTradeTransaction></CrossIndustryInvoice>`;
+    for (const input of [xml, cii]) {
+      // The parser refuses some of these names; those it lets through get no term
+      let document: EInvoiceDocument;
+      try {
+        document = readEInvoiceDocument(input);
+      } catch (error) {
+        expect(error).toBeInstanceOf(EInvoiceParseError);
+        continue;
+      }
+      expect(all(document).filter((element) => element.name === name && element.term)).toEqual([]);
+      expect(all(document).filter((element) => element.name === "ID" && element.term)).toEqual([]);
+    }
+  });
+
+  it("reads a document of 20,000 lines and references in a few seconds", () => {
+    const line = "<InvoiceLine><ID>1</ID><Item><Name>x</Name></Item></InvoiceLine><AdditionalDocumentReference><ID>a</ID></AdditionalDocumentReference>";
+    const start = performance.now();
+    const document = readEInvoiceDocument(`<Invoice>${line.repeat(20_000)}</Invoice>`);
+    expect(document.attachments).toHaveLength(20_000);
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+});

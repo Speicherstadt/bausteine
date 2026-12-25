@@ -10,7 +10,8 @@ EN 16931 e-invoicing extracted from [Haben](https://github.com/Speicherstadt/hab
 | `@speicherstadt/einvoice/zugferd` | `embedFacturX(pdf, xml, date)` embeds CII as `factur-x.xml` in a PDF/A-3b (ZUGFeRD 2.3 / Factur-X 1.07); `extractFacturXXml(pdf)` reads it back |
 | `@speicherstadt/einvoice/code-lists` | Country codes (`COUNTRY_CODES`), currencies (`CURRENCY_CODES`), and UN/ECE Rec. 20/21 unit codes (`UNIT_CODES`) allowed by EN 16931 |
 | `@speicherstadt/einvoice/read` | `parseEInvoiceXml(xml)` parses incoming e-invoices from XML (XRechnung CII/UBL, ZUGFeRD 1/2, Factur-X); `tryParseEInvoiceXml(xml)` returns errors as values. Zero Node built-ins, runs in browsers |
-| `@speicherstadt/einvoice/read-pdf` | `readEInvoice(file)` reads an uploaded XML or PDF file; `extractEmbeddedXml(pdf)` extracts invoice XML from a PDF with deflate-bomb limits (`DecompressionStream`, runs in browsers, Bun, and Node) |
+| `@speicherstadt/einvoice/read-document` | `readEInvoiceDocument(xml)` returns a whole invoice for showing it: every element with its BT/BG number, and the attachments. Zero Node built-ins |
+| `@speicherstadt/einvoice/read-pdf` | `readEInvoice(file)` reads an uploaded XML or PDF file, `readEInvoiceXml(file)` only its XML; `extractEmbeddedXml(pdf)` extracts invoice XML from a PDF with deflate-bomb limits (`DecompressionStream`, runs in browsers, Bun, and Node) |
 | `@speicherstadt/einvoice/xml-tree` | Minimal XML tree used by CII and UBL serialization (`el`, `txt`, `elIf`, `xmlDocument`) |
 
 Everything is also re-exported from `@speicherstadt/einvoice` with zero Node built-ins; if you only parse XML in the browser and want to avoid pulling in `pdf-lib`, import `@speicherstadt/einvoice/read` directly.
@@ -113,6 +114,28 @@ Amounts are integer cents (`Cents`), tax rates are basis points (`BasisPoints`),
 - a declaration that contradicts the byte order mark (behind a UTF-16 mark only `UTF-16` or the name of its byte order fits) or does not end within the first KB.
 
 A PDF attachment that no XML parser would read as a document, such as a spreadsheet, is skipped; such a file returns `null` unless its MIME type or name says XML.
+
+## Showing an invoice completely
+
+`parseEInvoiceXml` returns what accounting needs. To show a received invoice with everything in it, `readEInvoiceDocument` returns every element and attribute as the XML holds it, in document order, with the business terms and groups of EN 16931-1:
+
+```ts
+import { readEInvoiceDocument } from "@speicherstadt/einvoice/read-document";
+import { readEInvoiceXml } from "@speicherstadt/einvoice/read-pdf";
+
+const read = await readEInvoiceXml({ bytes, mimeType: "application/pdf", filename: "invoice.pdf" });
+if (read) {
+  const { syntax, root, attachments } = readEInvoiceDocument(read.xml);
+  // root: { name: "Invoice", attributes: {}, children: [{ name: "ID", term: "BT-1", value: "RE-1", … }, …] }
+}
+```
+
+- Nothing is converted: amounts and dates stay text, credit notes keep their signs, and a missing required field is no error. Only unreadable XML, a `<!DOCTYPE>` and documents that are neither CII nor UBL throw `EInvoiceParseError`.
+- Values come without surrounding white space. Names come without namespace prefix; namespace declarations and comments are dropped.
+- `term` is set where EN 16931-3-2 (UBL) and EN 16931-3-3 (CII) put a term or group, following the XSL of [xrechnung-visualization](https://github.com/itplr-kosit/xrechnung-visualization); `attributeTerms` holds those of attributes (BT-82, BT-130, BT-150). Everything else is kept without a term, also all of ZUGFeRD 1.0, which predates the norm.
+- `attachments` are the supporting documents (BG-24) with their decoded content or external address. ID, MIME type, filename and address are the sender's claim: check them before storing or serving a file. Addresses are not fetched.
+
+`readEInvoiceXml` returns the XML of a file or PDF without parsing it, so it also reads invoices that `readEInvoice` rejects. Like `read`, `read-document` uses no Node built-ins.
 
 ## Installing
 
