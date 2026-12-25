@@ -79,7 +79,9 @@ const xrechnungUbl = ublXml(invoice);
 const zugferd = await embedFacturX(pdfA3, ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
 ```
 
-Totals, taxes, and rounding are computed by the app; this package serializes what the model holds and checks UBL element ordering (a key without a schema slot throws an error) and requires a separate payee to have a name other than the seller's. The model covers the fields Haben populates, not every EN 16931 field. Additional supporting documents (BG-24) are passed as `cac:AdditionalDocumentReference` with Base64 content; in CII they are written as `ram:AdditionalReferencedDocument` with TypeCode 916. The references BT-11 to BT-19 have a key each, listed below. XML size and unique filenames (XRechnung BR-DE-22) are not checked here. Schema and business-rule compliance is verified by the [KoSIT validator](https://github.com/itplr-kosit/validator) for XRechnung and [Mustang](https://www.mustangproject.org/) for ZUGFeRD; Haben runs both on its sample invoices in CI.
+Totals, taxes, and rounding are computed by the app; this package serializes what the model holds and checks UBL element ordering (a key without a schema slot throws an error) and requires a separate payee to have a name other than the seller's. The model covers the fields Haben populates, not every EN 16931 field. Additional supporting documents (BG-24) are passed as `cac:AdditionalDocumentReference` with Base64 content; in CII they are written as `ram:AdditionalReferencedDocument` with TypeCode 916. XML size and unique filenames (XRechnung BR-DE-22) are not checked here. Schema and business-rule compliance is verified by the [KoSIT validator](https://github.com/itplr-kosit/validator) for XRechnung and [Mustang](https://www.mustangproject.org/) for ZUGFeRD; Haben runs both on its sample invoices in CI.
+
+Model keys of the references BT-11 to BT-19:
 
 | Term | Model key |
 | --- | --- |
@@ -89,7 +91,7 @@ Totals, taxes, and rounding are computed by the app; this package serializes wha
 | BT-15 receiving advice | `cac:ReceiptDocumentReference` |
 | BT-16 despatch advice | `cac:DespatchDocumentReference` |
 | BT-17 tender or lot | `cac:OriginatorDocumentReference` |
-| BT-18 invoiced object | `cac:AdditionalDocumentReference` with `"cbc:DocumentTypeCode": "130"` and the scheme (one of `OBJECT_SCHEME_CODES`) in `cbc:ID@schemeID` |
+| BT-18 invoiced object | `cac:AdditionalDocumentReference` with `"cbc:DocumentTypeCode": "130"` and optionally the scheme (BT-18-1, one of `OBJECT_SCHEME_CODES`) in `cbc:ID@schemeID` |
 | BT-19 buyer accounting reference | `cbc:AccountingCost` |
 
 `embedFacturX` expects a PDF/A-3b whose XMP already contains an extension schemas bag (`<pdfaExtension:schemas><rdf:Bag>`), such as PDFs produced by [Typst](https://typst.app/) with `pdf-standard: "a-3b"`; it adds the attachment, `/AF`, and Factur-X XMP metadata. Identical inputs produce identical PDFs.

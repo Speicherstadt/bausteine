@@ -24,21 +24,10 @@ const ALLOWANCE = [
 ];
 const TAX_CATEGORY = ["cbc:ID", "cbc:Percent", "cbc:TaxExemptionReasonCode", "cbc:TaxExemptionReason", "cac:TaxScheme"];
 
-/** References whose order differs between invoice and credit note, after cac:DespatchDocumentReference */
-const INVOICE_REFERENCES = [
-  "cac:ReceiptDocumentReference",
-  "cac:OriginatorDocumentReference",
-  "cac:ContractDocumentReference",
-  "cac:AdditionalDocumentReference",
-  "cac:ProjectReference",
-];
+/** References whose order differs between invoice and credit note, after cac:ReceiptDocumentReference */
+const INVOICE_REFERENCES = ["cac:OriginatorDocumentReference", "cac:ContractDocumentReference", "cac:AdditionalDocumentReference", "cac:ProjectReference"];
 /** UBL-CreditNote-2.1.xsd: tender after the additional documents, no project (creditNoteProject) */
-const CREDIT_NOTE_REFERENCES = [
-  "cac:ReceiptDocumentReference",
-  "cac:ContractDocumentReference",
-  "cac:AdditionalDocumentReference",
-  "cac:OriginatorDocumentReference",
-];
+const CREDIT_NOTE_REFERENCES = ["cac:ContractDocumentReference", "cac:AdditionalDocumentReference", "cac:OriginatorDocumentReference"];
 
 /** Invoice; credit notes use the same slots with CreditNote instead of Invoice, apart from the references */
 const documentOrder = (references: string[]) => [
@@ -57,6 +46,7 @@ const documentOrder = (references: string[]) => [
   "cac:OrderReference",
   "cac:BillingReference",
   "cac:DespatchDocumentReference",
+  "cac:ReceiptDocumentReference",
   ...references,
   "cac:AccountingSupplierParty",
   "cac:AccountingCustomerParty",
