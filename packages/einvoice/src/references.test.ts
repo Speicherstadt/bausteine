@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { invoice } from "../test-fixtures/invoice.ts";
 import { ciiXml, type IncomingInvoice, type Invoice, parseEInvoiceXml, ublXml } from "./index.ts";
@@ -43,6 +44,7 @@ const read: Partial<IncomingInvoice> = {
   buyerAccountingReference: "KST-4400",
 };
 
+const fixture = (name: string) => readFileSync(new URL(`../test-fixtures/read/${name}`, import.meta.url), "utf8");
 const flat = (xml: string) => xml.replace(/>\s+</g, "><");
 const creditNote = (data: Invoice): Invoice => ({ ...data, "cbc:InvoiceTypeCode": "381" });
 const cii = (tag: string, id: string) => `<ram:${tag}><ram:IssuerAssignedID>${id}</ram:IssuerAssignedID></ram:${tag}>`;
@@ -139,6 +141,67 @@ describe("references BT-11 to BT-19", () => {
     for (const name of [...names, "invoicedObjectScheme"]) expect(none).toHaveProperty(name, undefined);
     single.forEach((reference, index) => {
       expect(parseEInvoiceXml(write({ ...invoice, ...reference }))).toEqual({ ...none, [names[index]!]: "R-1" });
+    });
+  });
+
+  it.each(WRITERS)("%s: treats an undefined reference as omitted", (_name, write) => {
+    const absent: Partial<Invoice>[] = [
+      { "cac:ProjectReference": undefined },
+      { "cac:ContractDocumentReference": undefined },
+      { "cac:DespatchDocumentReference": undefined },
+      { "cac:ReceiptDocumentReference": undefined },
+      { "cac:OriginatorDocumentReference": undefined },
+      { "cac:AdditionalDocumentReference": undefined },
+      { "cbc:AccountingCost": undefined },
+    ];
+    for (const reference of absent) expect(write({ ...invoice, ...reference })).toBe(write(invoice));
+  });
+
+  it.each(WRITERS)("%s: omits an empty scheme of the invoiced object (BT-18-1, BR-CL-07)", (_name, write) => {
+    const object = { "cbc:ID": "ZN-1", "cbc:DocumentTypeCode": "130" } as const;
+    expect(write({ ...invoice, "cac:AdditionalDocumentReference": [{ ...object, "cbc:ID@schemeID": "" }] })).toBe(
+      write({ ...invoice, "cac:AdditionalDocumentReference": [object] }),
+    );
+  });
+
+  it.each(["380", "381"])("UBL %s: buyer accounting reference (BT-19) after the tax currency", (type) => {
+    const foreign = { "cbc:InvoiceTypeCode": type, "cbc:DocumentCurrencyCode": "USD", "cbc:TaxCurrencyCode": "EUR", "cbc:AccountingCost": "KST-1" };
+    expect(flat(ublXml({ ...invoice, ...foreign }))).toContain(
+      "<cbc:TaxCurrencyCode>EUR</cbc:TaxCurrencyCode><cbc:AccountingCost>KST-1</cbc:AccountingCost><cbc:BuyerReference>",
+    );
+  });
+
+  it("UBL invoice: a document of type 50 is not the project (ubl-invoice-xr.xsl reads cac:ProjectReference)", () => {
+    const base = fixture("ubl-default-ns.xml");
+    const xml = base.replace(
+      "<agg:AccountingSupplierParty>",
+      "<agg:AdditionalDocumentReference><cbc:ID>X-50</cbc:ID><cbc:DocumentTypeCode>50</cbc:DocumentTypeCode></agg:AdditionalDocumentReference><agg:AccountingSupplierParty>",
+    );
+    expect(xml).not.toBe(base);
+    expect(parseEInvoiceXml(xml)).toEqual(parseEInvoiceXml(base));
+  });
+
+  it("ZUGFeRD 1.0: contract, receiving advice, tender and invoiced object with ram:ID", () => {
+    const base = fixture("zugferd1-comfort.xml").replace("1p0:comfort", "1p0:extended");
+    const xml = base
+      .replace(
+        "</ram:ApplicableSupplyChainTradeAgreement>",
+        "<ram:ContractReferencedDocument><ram:ID>RV-1</ram:ID></ram:ContractReferencedDocument>" +
+          "<ram:AdditionalReferencedDocument><ram:TypeCode>50</ram:TypeCode><ram:ID>L-1</ram:ID></ram:AdditionalReferencedDocument>" +
+          "<ram:AdditionalReferencedDocument><ram:TypeCode>130</ram:TypeCode><ram:ID>Z-1</ram:ID><ram:ReferenceTypeCode>MG</ram:ReferenceTypeCode></ram:AdditionalReferencedDocument>" +
+          "</ram:ApplicableSupplyChainTradeAgreement>",
+      )
+      .replace(
+        "</ram:ApplicableSupplyChainTradeDelivery>",
+        "<ram:ReceivingAdviceReferencedDocument><ram:ID>WE-1</ram:ID></ram:ReceivingAdviceReferencedDocument></ram:ApplicableSupplyChainTradeDelivery>",
+      );
+    expect(parseEInvoiceXml(xml)).toEqual({
+      ...parseEInvoiceXml(base),
+      contractReference: "RV-1",
+      receivingAdviceReference: "WE-1",
+      tenderReference: "L-1",
+      invoicedObjectIdentifier: "Z-1",
+      invoicedObjectScheme: "MG",
     });
   });
 

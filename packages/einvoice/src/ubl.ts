@@ -132,17 +132,18 @@ function elements(name: string, value: Value, attributes: Record<string, string>
   return [el(rename(name), children(name, value, ORDER[name], rename), attributes)];
 }
 
-function children(parent: string, value: { [key: string]: Value }, order: string[] | undefined, rename: (name: string) => string): XmlElement[] {
+/** Child elements in schema order; a key set to undefined counts as omitted, an empty attribute too (schemeID="" breaks BR-CL-07) */
+function children(parent: string, value: { [key: string]: Value | undefined }, order: string[] | undefined, rename: (name: string) => string): XmlElement[] {
   const keys = Object.keys(value).filter((key) => !key.includes("@"));
   for (const key of keys) {
     if (!order?.includes(key)) throw new Error(`UBL: ${key} in ${parent} has no slot in element order`);
   }
   return order!
-    .filter((key) => key in value)
+    .filter((key) => value[key] !== undefined)
     .flatMap((key) => {
       const attributes = Object.fromEntries(
         Object.entries(value)
-          .filter(([k]) => k.startsWith(`${key}@`))
+          .filter(([k, v]) => k.startsWith(`${key}@`) && v)
           .map(([k, v]) => [k.slice(key.length + 1), v as string]),
       );
       return elements(key, value[key]!, attributes, rename);
@@ -175,7 +176,6 @@ export function ublXml(data: Invoice): string {
   const invoice = { "cbc:CustomizationID": CUSTOMIZATION_ID, "cbc:ProfileID": PROFILE_ID, ...data } as unknown as {
     [key: string]: Value;
   };
-  if (invoice["cac:PayeeParty"] === undefined) delete invoice["cac:PayeeParty"];
   const credit = invoice["cbc:InvoiceTypeCode"] === "381";
   if (credit) {
     delete invoice["cbc:DueDate"];
