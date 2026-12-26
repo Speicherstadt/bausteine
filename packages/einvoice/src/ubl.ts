@@ -1,4 +1,4 @@
-import { assertPayeeHasName, type Invoice } from "./model.ts";
+import { assertPayeeHasName, type DocumentReference, type Invoice } from "./model.ts";
 import { el, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
 
 /*
@@ -24,8 +24,13 @@ const ALLOWANCE = [
 ];
 const TAX_CATEGORY = ["cbc:ID", "cbc:Percent", "cbc:TaxExemptionReasonCode", "cbc:TaxExemptionReason", "cac:TaxScheme"];
 
-/** Invoice; credit notes use the same slots with CreditNote instead of Invoice (UBL-CreditNote-2.1.xsd) */
-const DOCUMENT = [
+/** References whose order differs between invoice and credit note, after cac:ReceiptDocumentReference */
+const INVOICE_REFERENCES = ["cac:OriginatorDocumentReference", "cac:ContractDocumentReference", "cac:AdditionalDocumentReference", "cac:ProjectReference"];
+/** UBL-CreditNote-2.1.xsd: tender after the additional documents, no project (creditNoteProject) */
+const CREDIT_NOTE_REFERENCES = ["cac:ContractDocumentReference", "cac:AdditionalDocumentReference", "cac:OriginatorDocumentReference"];
+
+/** Invoice; credit notes use the same slots with CreditNote instead of Invoice, apart from the references */
+const documentOrder = (references: string[]) => [
   "cbc:CustomizationID",
   "cbc:ProfileID",
   "cbc:ID",
@@ -35,13 +40,14 @@ const DOCUMENT = [
   "cbc:Note",
   "cbc:DocumentCurrencyCode",
   "cbc:TaxCurrencyCode",
+  "cbc:AccountingCost",
   "cbc:BuyerReference",
   "cac:InvoicePeriod",
   "cac:OrderReference",
   "cac:BillingReference",
   "cac:DespatchDocumentReference",
-  // In the schema: after despatch advice and contract, before project and seller
-  "cac:AdditionalDocumentReference",
+  "cac:ReceiptDocumentReference",
+  ...references,
   "cac:AccountingSupplierParty",
   "cac:AccountingCustomerParty",
   "cac:PayeeParty",
@@ -60,7 +66,11 @@ const ORDER: Record<string, string[]> = {
   "cac:BillingReference": ["cac:InvoiceDocumentReference"],
   "cac:InvoiceDocumentReference": ["cbc:ID", "cbc:IssueDate"],
   "cac:DespatchDocumentReference": ["cbc:ID"],
-  "cac:AdditionalDocumentReference": ["cbc:ID", "cbc:DocumentDescription", "cac:Attachment"],
+  "cac:ReceiptDocumentReference": ["cbc:ID"],
+  "cac:OriginatorDocumentReference": ["cbc:ID"],
+  "cac:ContractDocumentReference": ["cbc:ID"],
+  "cac:AdditionalDocumentReference": ["cbc:ID", "cbc:DocumentTypeCode", "cbc:DocumentDescription", "cac:Attachment"],
+  "cac:ProjectReference": ["cbc:ID"],
   "cac:Attachment": ["cbc:EmbeddedDocumentBinaryObject"],
   "cac:AccountingSupplierParty": ["cac:Party"],
   "cac:AccountingCustomerParty": ["cac:Party"],
@@ -112,17 +122,18 @@ function elements(name: string, value: Value, attributes: Record<string, string>
   return [el(rename(name), children(name, value, ORDER[name], rename), attributes)];
 }
 
-function children(parent: string, value: { [key: string]: Value }, order: string[] | undefined, rename: (name: string) => string): XmlElement[] {
+/** Child elements in schema order; a key set to undefined counts as omitted, an empty attribute too (schemeID="" breaks BR-CL-07) */
+function children(parent: string, value: { [key: string]: Value | undefined }, order: string[] | undefined, rename: (name: string) => string): XmlElement[] {
   const keys = Object.keys(value).filter((key) => !key.includes("@"));
   for (const key of keys) {
     if (!order?.includes(key)) throw new Error(`UBL: ${key} in ${parent} has no slot in element order`);
   }
   return order!
-    .filter((key) => key in value)
+    .filter((key) => value[key] !== undefined)
     .flatMap((key) => {
       const attributes = Object.fromEntries(
         Object.entries(value)
-          .filter(([k]) => k.startsWith(`${key}@`))
+          .filter(([k, v]) => k.startsWith(`${key}@`) && v)
           .map(([k, v]) => [k.slice(key.length + 1), v as string]),
       );
       return elements(key, value[key]!, attributes, rename);
@@ -137,18 +148,32 @@ function creditNoteName(name: string): string {
   return name;
 }
 
+/**
+ * Project (BT-11) of a credit note: UBL-CreditNote-2.1.xsd has no cac:ProjectReference, EN 16931-3-2 puts it into
+ * cac:AdditionalDocumentReference with type code 50 (allowed there by UBL-SR-43)
+ */
+function creditNoteProject(invoice: { [key: string]: Value }) {
+  const project = invoice["cac:ProjectReference"] as DocumentReference | undefined;
+  delete invoice["cac:ProjectReference"];
+  if (!project) return;
+  const others = (invoice["cac:AdditionalDocumentReference"] ?? []) as Value[];
+  invoice["cac:AdditionalDocumentReference"] = [{ ...project, "cbc:DocumentTypeCode": "50" }, ...others];
+}
+
 /** Serializes an invoice or credit note as UBL 2.1 XML */
 export function ublXml(data: Invoice): string {
   assertPayeeHasName(data);
   const invoice = { "cbc:CustomizationID": CUSTOMIZATION_ID, "cbc:ProfileID": PROFILE_ID, ...data } as unknown as {
     [key: string]: Value;
   };
-  if (invoice["cac:PayeeParty"] === undefined) delete invoice["cac:PayeeParty"];
   const credit = invoice["cbc:InvoiceTypeCode"] === "381";
-  if (credit) delete invoice["cbc:DueDate"];
+  if (credit) {
+    delete invoice["cbc:DueDate"];
+    creditNoteProject(invoice);
+  }
   const root = credit ? "CreditNote" : "Invoice";
   return xmlDocument(
-    el(root, children(root, invoice, DOCUMENT, credit ? creditNoteName : (name) => name), {
+    el(root, children(root, invoice, documentOrder(credit ? CREDIT_NOTE_REFERENCES : INVOICE_REFERENCES), credit ? creditNoteName : (name) => name), {
       xmlns: `urn:oasis:names:specification:ubl:schema:xsd:${root}-2`,
       "xmlns:cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
       "xmlns:cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",

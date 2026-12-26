@@ -50,6 +50,7 @@ export function parseCii(root: unknown): IncomingInvoice {
   const dueText = textAt(sums, "DuePayableAmount");
   const deliveryDate = isoDate(textAt(delivery, "ActualDeliverySupplyChainEvent", "OccurrenceDateTime", "DateTimeString"));
   const period = one(settlement, "BillingSpecifiedPeriod");
+  const invoicedObject = ciiAdditionalDocument(agreement, "130");
 
   return {
     syntax: "cii",
@@ -65,6 +66,13 @@ export function parseCii(root: unknown): IncomingInvoice {
     buyerOrderReference: ciiReferencedDocument(agreement, "BuyerOrderReferencedDocument"),
     sellerOrderReference: ciiReferencedDocument(agreement, "SellerOrderReferencedDocument"),
     despatchAdviceReference: ciiReferencedDocument(delivery, "DespatchAdviceReferencedDocument"),
+    receivingAdviceReference: ciiReferencedDocument(delivery, "ReceivingAdviceReferencedDocument"),
+    projectReference: textAt(agreement, "SpecifiedProcuringProject", "ID"),
+    contractReference: ciiReferencedDocument(agreement, "ContractReferencedDocument"),
+    tenderReference: ciiReferencedDocument(ciiAdditionalDocument(agreement, "50")),
+    invoicedObjectIdentifier: ciiReferencedDocument(invoicedObject),
+    invoicedObjectScheme: textAt(invoicedObject, "ReferenceTypeCode"),
+    buyerAccountingReference: textAt(settlement, "ReceivableSpecifiedTradeAccountingAccount", "ID"),
     serviceFrom: isoDate(textAt(period, "StartDateTime", "DateTimeString")) ?? deliveryDate,
     serviceTo: isoDate(textAt(period, "EndDateTime", "DateTimeString")) ?? deliveryDate,
     taxes,
@@ -81,7 +89,8 @@ export function parseCii(root: unknown): IncomingInvoice {
 }
 
 /**
- * Purchase order (BT-13), sales order (BT-14), and despatch advice (BT-16): IssuerAssignedID, or ID in ZUGFeRD 1.0.
+ * Contract (BT-12), purchase order (BT-13), sales order (BT-14), receiving (BT-15) and despatch advice (BT-16):
+ * IssuerAssignedID, or ID in ZUGFeRD 1.0.
  * ZUGFeRD 1.0 predates EN 16931 and has no BT numbers; the mapping follows the element name. Its schema
  * (ZF_10/ZUGFeRD1p0_urn_un_unece_uncefact_data_standard_ReusableAggregateBusinessInformationEntity_12.xsd in
  * ZUGFeRD/mustangproject @ 8257b1d, validator/src/main/resources/schema) has SupplyChainTradeDeliveryType (the
@@ -89,8 +98,13 @@ export function parseCii(root: unknown): IncomingInvoice {
  * Not read: its DeliveryNoteReferencedDocument (the delivery note), which is not BT-16: EN 16931 does not allow it in the CII header
  * (CII-SR-335 in EN16931-CII-syntax.sch).
  */
-function ciiReferencedDocument(parent: unknown, document: string): string | undefined {
-  return textAt(parent, document, "IssuerAssignedID") ?? textAt(parent, document, "ID");
+function ciiReferencedDocument(parent: unknown, ...document: string[]): string | undefined {
+  return textAt(parent, ...document, "IssuerAssignedID") ?? textAt(parent, ...document, "ID");
+}
+
+/** AdditionalReferencedDocument by UNTDID 1001 type: 50 tender or lot (BT-17), 130 invoiced object (BT-18), 916 is BG-24 */
+function ciiAdditionalDocument(agreement: unknown, typeCode: "50" | "130"): unknown {
+  return all(agreement, "AdditionalReferencedDocument").find((document) => textAt(document, "TypeCode") === typeCode);
 }
 
 /** Seller (BG-4): VAT ID (BT-31) with schemeID VA, tax number (BT-32) with FC */
