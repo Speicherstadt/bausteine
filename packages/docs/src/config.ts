@@ -2,6 +2,7 @@ import { rename } from "node:fs/promises";
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import type { AstroIntegration, AstroUserConfig } from "astro";
+import { createRoutes } from "./languages.ts";
 import { rehypeCards } from "./markdown/cards.ts";
 import { rehypeHeadingSlugs } from "./markdown/rehype.ts";
 import { remarkPythonMarkdown } from "./markdown/remark.ts";
@@ -32,6 +33,8 @@ const locales = (languages: DocsOptions["languages"]) => {
 export const docsConfig = (options: DocsOptions): AstroUserConfig => {
   const { site, title, description, languages, nav, icons, repo, starlight: more = {} } = options;
   const codes = Object.keys(languages);
+  // Bricht früh ab, wenn Adresse oder Kürzel nicht gehen
+  const { others } = createRoutes({ site, languages: codes });
   return {
     site,
     // mail.html statt mail/: so stimmen die relativen Bildpfade auch auf GitHub
@@ -45,11 +48,12 @@ export const docsConfig = (options: DocsOptions): AstroUserConfig => {
       }),
     },
     integrations: [
-      languageHomes(codes.slice(1)),
+      languageHomes(others),
       starlight({
         titleDelimiter: "-",
         editLink: { baseUrl: `${repo}/edit/main/website/` },
         lastUpdated: true,
+        social: [{ icon: "github", label: "GitHub", href: repo }],
         ...more,
         title,
         description,

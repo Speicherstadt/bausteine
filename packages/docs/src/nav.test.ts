@@ -21,10 +21,12 @@ test("die Seitenleiste trägt die Namen je Sprache", () => {
   ]);
 });
 
-test("Titel kommen auch aus verschachtelten Gruppen", () => {
-  expect([...titles(nav)]).toEqual([
+test("Titel kommen auch aus verschachtelten Gruppen, für Übersetzungen in ihrer Sprache", () => {
+  expect([...titles(nav, ["en", "de"])]).toEqual([
     ["index", "Start"],
+    ["de", "Start"],
     ["mail", "Mail"],
+    ["de/mail", "Post"],
     ["vps", "VPS"],
   ]);
 });

@@ -37,8 +37,8 @@ export type DocsOptions = ThemeOptions & {
   nav: Nav;
   /** Symbole der Karten: Seite → SVG, etwa { mail: Mail } aus lucide-static */
   icons?: CardIcons;
-  /** Das Repository auf GitHub, für „Seite bearbeiten“; die Website liegt darin in website/ */
+  /** Das Repository auf GitHub, für den Kopf und „Seite bearbeiten“; die Website liegt darin in website/ */
   repo: string;
-  /** Alles Weitere für Starlight, etwa logo, favicon und social; der GitHub-Link daraus steht im Kopf */
+  /** Alles Weitere für Starlight, etwa logo, favicon und social (ersetzt den Link auf `repo`) */
   starlight?: Omit<StarlightUserConfig, "title" | "description" | "sidebar" | "locales" | "defaultLocale">;
 };

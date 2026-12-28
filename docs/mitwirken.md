@@ -9,7 +9,7 @@ Vor jedem Push dieselben Prüfungen wie in der CI; die Befehle stehen im Skill [
 - **Tests für das, was sich ändert.** Ein Bugfix beginnt mit einem Test, der fehlschlägt (bei unklarer Ursache Skill `fehler-eingrenzen`). Der erwartete Wert kommt aus einer Quelle, die unabhängig vom Code ist, etwa einem Beispiel aus der Norm oder einem von Hand gerechneten Fall; ein Test, der ihn genauso berechnet wie der Code, kann nie fehlschlagen.
 - **Das README des Pakets** (`packages/<paket>/README.md`) beschreibt API und Beispiele und ändert sich im selben Pull Request, kurz und für Menschen; Schritte für Agenten gehören in einen Skill, Interna in die Kommentare. Das README im Wurzelverzeichnis nur, wenn ein Paket dazukommt oder wegfällt; den Stand in [`PLAN.md`](../PLAN.md) nachtragen.
 - **Version:** Bricht eine Änderung bestehende Nutzung, steigt die Nebenversion in der `package.json` des Pakets (`0.1` → `0.2`), beim Backup-Image in `images/backup/VERSION`. Die dritte Stelle setzt der Release-Workflow.
-- **Ein Paket kennt keine App** und kein Framework: Was je App anders ist, kommt als Parameter. Ein neues Paket erst, wenn zwei Apps denselben Code brauchen ([README](../README.md#wann-ein-paket-wann-in-der-app)).
+- **Ein Paket kennt keine App** und kein Framework (Ausnahme: `docs` baut auf Astro Starlight): Was je App anders ist, kommt als Parameter. Ein neues Paket erst, wenn zwei Apps denselben Code brauchen ([README](../README.md#wann-ein-paket-wann-in-der-app)).
 - **Jeder Schutz hat einen Test mit dem Angriff**, gegen den er schützt („Angriff: …“).
 
 ## Etwas übernehmen

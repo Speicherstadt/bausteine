@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { brokenLinks, FOREIGN, languageProblems, parsePage, sitemapProblems, type Page, type Rules } from "./check.ts";
 
 const SITE = "https://example.com";
-const RULES: Rules = { site: SITE, languages: ["en", "de"], later: ["/demo/"] };
+const RULES: Rules = { site: SITE, languages: ["en", "de"], later: ["/demo/"], picturesPerLanguage: true };
 const parse = (path: string, html: string) => parsePage(path, html, SITE);
 const languageErrors = (pages: Map<string, Page>, rules = RULES) => languageProblems(pages, rules);
 const address = (path: string) => `${SITE}/${path.replace(/index\.html$/, "")}`;

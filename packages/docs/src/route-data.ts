@@ -2,7 +2,7 @@
 import { previewImage, site, structuredData } from "virtual:docs-theme";
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { routes, translations } from "./routes.ts";
-import { textIn } from "./text.ts";
+import { scriptJson, textIn } from "./text.ts";
 
 type Route = Parameters<Parameters<typeof defineRouteMiddleware>[0]>[0]["locals"]["starlightRoute"];
 type Head = Route["head"];
@@ -53,7 +53,7 @@ export const onRequest = defineRouteMiddleware(async (context) => {
     ...(is404 ? [meta("name", "robots", "noindex")] : [link({ rel: "canonical", href: url }), meta("property", "og:url", url)]),
     ...(translated && !route.isFallback ? alternates(page, translated).map(([hreflang, href]) => link({ rel: "alternate", hreflang, href })) : []),
     ...(isHome && structuredData?.[lang]
-      ? [{ tag: "script", attrs: { type: "application/ld+json" }, content: JSON.stringify({ ...structuredData[lang], image }) } as const]
+      ? [{ tag: "script", attrs: { type: "application/ld+json" }, content: scriptJson({ ...structuredData[lang], image }) } as const]
       : []),
   ];
   if (route.isFallback) {

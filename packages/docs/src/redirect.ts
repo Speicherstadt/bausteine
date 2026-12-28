@@ -1,3 +1,5 @@
+import { escapeHtml, scriptJson } from "./text.ts";
+
 /** Eine umgezogene Seite: schickt weiter (mit Anker), damit geteilte Links weiter gehen. Für einen Endpunkt in src/pages/. */
 export const redirect = ({ site, title, target }: { site: string; title: string; target: string }) =>
   new Response(
@@ -6,13 +8,13 @@ export const redirect = ({ site, title, target }: { site: string; title: string;
   <head>
     <meta charset="utf-8">
     <meta name="robots" content="noindex">
-    <title>${title}</title>
-    <link rel="canonical" href="${site}${target}">
-    <script>location.replace("${target}" + location.hash)</script>
-    <meta http-equiv="refresh" content="0; url=${target}">
+    <title>${escapeHtml(title)}</title>
+    <link rel="canonical" href="${escapeHtml(site + target)}">
+    <script>location.replace(${scriptJson(target)} + location.hash)</script>
+    <meta http-equiv="refresh" content="0; url=${escapeHtml(target)}">
   </head>
   <body>
-    <a href="${target}">${title}</a>
+    <a href="${escapeHtml(target)}">${escapeHtml(title)}</a>
   </body>
 </html>
 `,

@@ -1,0 +1,10 @@
+import { type Nav, titles as titlesOf } from "@speicherstadt/docs";
+
+export const languages = { en: "English", de: "Deutsch" };
+
+export const nav: Nav = [
+  ["index", "Home", "Startseite"],
+  ["only-english", "Only English", "Nur Englisch"],
+];
+
+export const titles = titlesOf(nav, Object.keys(languages));

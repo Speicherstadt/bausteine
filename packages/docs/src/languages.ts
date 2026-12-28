@@ -5,7 +5,15 @@
  */
 export type Route = { page: string; lang: string };
 
+/** Sonst entstünden Adressen, die niemand findet, und die Prüfung hielte eigene Links für fremde. */
+const assertSupported = (site: string, languages: readonly string[]) => {
+  if (new URL(site).origin !== site) throw new Error(`site: „${site}“ muss eine Adresse ohne Pfad und ohne Schrägstrich am Ende sein`);
+  const unknown = languages.find((lang) => !/^[a-z]{2,3}$/.test(lang));
+  if (unknown) throw new Error(`languages: „${unknown}“ geht nicht, nur Kürzel ohne Region wie de`);
+};
+
 export const createRoutes = ({ site, languages }: { site: string; languages: readonly string[] }) => {
+  assertSupported(site, languages);
   const [root = "en", ...others] = languages;
 
   /** `route.id` von Starlight ("" und "de" sind die Startseiten) oder die id eines Eintrags aus docs/ */

@@ -16,6 +16,8 @@ export type Rules = {
   later?: readonly string[];
   /** Was auf jeder Seite stehen muss, etwa die Adresse des Impressums */
   everywhere?: readonly string[];
+  /** Übersetzte Seiten zeigen nur Bilder aus dem Ordner ihrer Sprache, /screenshots/de/ */
+  picturesPerLanguage?: boolean;
   /** Was in bestimmten Dateien stehen muss: [Datei, Text] */
   required?: readonly (readonly [file: string, text: string])[];
 };
@@ -150,7 +152,7 @@ const foreignPictures = ({ path, html }: Page, lang: string, site: string) => {
 };
 
 /** Eine Seite unter /de/ ist eine Übersetzung oder verweist mit canonical auf die in der ersten Sprache. */
-const translationProblems = (page: Page, pages: Map<string, Page>, { site, languages }: Rules) => {
+const translationProblems = (page: Page, pages: Map<string, Page>, { site, languages, picturesPerLanguage }: Rules) => {
   const { lang, original: path } = languageOf(page.path, languages);
   if (page.canonical !== page.path) {
     return [
@@ -165,7 +167,7 @@ const translationProblems = (page: Page, pages: Map<string, Page>, { site, langu
   const missing = only(original.anchors, page.anchors);
   const extra = only(page.anchors, original.anchors);
   return [
-    ...foreignPictures(page, lang, site),
+    ...(picturesPerLanguage ? foreignPictures(page, lang, site) : []),
     ...(page.alternates.size ? [] : [`${page.path}: hreflang fehlt`]),
     ...(missing === "–" && extra === "–" ? [] : [`${page.path}: Anker anders als in ${path} (nur dort: ${missing}; nur hier: ${extra})`]),
   ];
@@ -219,7 +221,7 @@ const pageProblems = (page: Page, everywhere: readonly string[]) => {
     // Das Bild oben ist das Größte beim Öffnen; welche Fassung zu sehen ist, entscheidet erst CSS
     [!/<img(?=[^>]*showcase-cover)(?=[^>]*loading="lazy")/.test(html), "Bild oben lädt erst verzögert"],
     // Ohne Git-Historie fehlte das Datum, ohne dass der Build scheitert
-    [hidden || /(Last updated|Zuletzt aktualisiert):.{0,40}<time datetime=/s.test(html), "Datum fehlt"],
+    [hidden || /class="dt-meta">.*?<time datetime=/s.test(html), "Datum fehlt"],
   ];
   return rules.filter(([ok]) => !ok).map(([, problem]) => `${path}: ${problem}`);
 };

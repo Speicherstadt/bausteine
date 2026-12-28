@@ -31,3 +31,10 @@ test("mit einer Sprache gibt es keine Präfixe", () => {
   expect(routes.splitRoute("de/mail")).toEqual({ page: "de/mail", lang: "de" });
   expect(routes.pagePath("mail", "de")).toBe("/mail.html");
 });
+
+test("lehnt Adressen und Kürzel ab, die nicht gehen", () => {
+  const routes = (site: string, lang: string) => () => createRoutes({ site, languages: ["en", lang] });
+  expect(routes("https://example.org/", "de")).toThrow("site");
+  expect(routes("https://example.org/pfad", "de")).toThrow("site");
+  expect(routes("https://example.org", "pt-BR")).toThrow("Region");
+});

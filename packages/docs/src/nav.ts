@@ -16,8 +16,17 @@ const isPage = (entry: NavPage | NavGroup): entry is NavPage => Array.isArray(en
 
 const pages = (nav: Nav): NavPage[] => nav.flatMap((entry) => (isPage(entry) ? [entry] : pages(entry.items)));
 
-/** Seite → Titel in der ersten Sprache */
-export const titles = (nav: Nav): ReadonlyMap<string, string> => new Map(pages(nav).map(([slug, label]) => [slug, label]));
+/** Eintrag aus docs/ → Titel: „mail“, für die Übersetzungen „de“ (Startseite) und „de/mail“ */
+export const titles = (nav: Nav, languages: readonly string[]): ReadonlyMap<string, string> =>
+  new Map(
+    pages(nav).flatMap(([slug, label, ...translations]) => [
+      [slug, label] as const,
+      ...translations.map((text, at) => {
+        const lang = languages[at + 1] ?? "";
+        return [slug === "index" ? lang : `${lang}/${slug}`, text] as const;
+      }),
+    ]),
+  );
 
 export const sidebar = (nav: Nav, languages: readonly string[]): SidebarItem[] => {
   const named = ([label, ...translations]: Labels): Named => ({

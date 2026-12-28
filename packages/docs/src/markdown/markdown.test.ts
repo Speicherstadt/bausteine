@@ -37,7 +37,10 @@ test("Links auf andere Seiten zeigen auf .html, fremde bleiben", () => {
   expect(pageUrl("https://github.com/x/README.md")).toBe("https://github.com/x/README.md");
 });
 
-test("Bilder liegen unter /screenshots/, auch von docs/de/ aus", () => {
+test("Bilder aus docs/ liegen an der Wurzel, auch von docs/de/ aus", () => {
+  expect(imageUrl("bilder/a.png")).toBe("/bilder/a.png");
+  expect(imageUrl("../a.png")).toBe("/a.png");
+  expect(imageUrl("./a.png")).toBe("/a.png");
   expect(imageUrl("screenshots/a.png")).toBe("/screenshots/a.png");
   expect(imageUrl("../screenshots/a.png#only-dark")).toBe("/screenshots/a.png#only-dark");
   expect(imageUrl("https://schreibzeug.app/screenshots/a.png")).toBe("https://schreibzeug.app/screenshots/a.png");

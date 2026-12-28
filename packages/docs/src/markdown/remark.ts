@@ -45,10 +45,13 @@ const trailing = (node: Parent & Nodes) => {
   (last as { value: string }).value = (last as { value: string }).value.slice(0, match.index);
 };
 
-/** `seite.md#anker` → `seite.html#anker`; Bilder liegen unter /screenshots/. */
-export const pageUrl = (url: string) => (/^([a-z][a-z+.-]*:|\/|#)/i.test(url) ? url : url.replace(/\.md(?=#|$)/, ".html"));
+/** https:…, /pfad und #anker */
+const isAbsolute = (url: string) => /^([a-z][a-z+.-]*:|\/|#)/i.test(url);
 
-export const imageUrl = (url: string) => url.replace(/^(\.\.\/)?(?=screenshots\/|assets\/)/, "/");
+/** `seite.md#anker` → `seite.html#anker`; ein Bild neben den Seiten in docs/ liegt an der Wurzel. */
+export const pageUrl = (url: string) => (isAbsolute(url) ? url : url.replace(/\.md(?=#|$)/, ".html"));
+
+export const imageUrl = (url: string) => (isAbsolute(url) ? url : `/${url.replace(/^(\.{1,2}\/)+/, "")}`);
 
 const escapeHtml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 

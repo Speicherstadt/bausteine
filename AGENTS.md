@@ -43,7 +43,7 @@ Aus diesem Projekt: `checks` (alle Prüfungen).
 - Eine App in ein Paket holen: keine Namen, Tabellen, Umgebungsvariablen oder Pfade einer App. Was je App anders ist,
   kommt als Parameter.
 - Ein Framework ins Paket holen: `Request`, `Headers` und Funktionen, kein Hono, TanStack oder Better Auth als Import.
-  Ausnahme: `docs` ist selbst eine Astro-Website und baut auf Starlight.
+  Ausnahme: `docs` baut Astro-Websites und setzt auf Starlight.
 - Einen Schutz ohne Test mit dem Angriff, gegen den er schützt („Angriff: …“).
 - Ein Paket für Code, den nur eine App braucht; Werkzeuge wie Lint-Regeln und Skills gehören in die Werkbank.
 - Einen `file:`-Pfad auf ein Paket in einer App auf `main` bringen.
