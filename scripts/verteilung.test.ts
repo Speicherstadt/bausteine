@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bunAddAufrufe,
+  geaenderteDateien,
   neuesteReleases,
   paketJsonDurchsuchen,
   planen,
@@ -237,5 +238,36 @@ describe("prTitel und prBeschreibung", () => {
   it("enthält keinen Breaking-Hinweis bei reinen Patch-Updates", () => {
     const text = prBeschreibung([beispiel("erechnung", "0.2.8", "0.2.9", false)]);
     expect(text).not.toContain("Breaking Changes");
+  });
+});
+
+describe("geaenderteDateien", () => {
+  const eintrag = (datei: string) => ({
+    datei,
+    feld: "dependencies" as const,
+    name: "@speicherstadt/docs",
+    paket: "docs",
+    alt: "0.1.1",
+    neu: "0.1.2",
+    tag: "docs-v0.1.2",
+    url: "https://example.org/docs.tgz",
+    bricht: false,
+  });
+  const vorhanden =
+    (...dateien: string[]) =>
+    (datei: string) =>
+      dateien.includes(datei);
+
+  it("nimmt die Sperrdatei neben der package.json mit, sonst scheitert dort bun install --frozen-lockfile", () => {
+    expect(geaenderteDateien([eintrag("website/package.json")], vorhanden("bun.lock", "website/bun.lock"))).toEqual([
+      "website/package.json",
+      "bun.lock",
+      "website/bun.lock",
+    ]);
+  });
+
+  it("nennt in einem Workspace nur die Sperrdatei an der Wurzel und jede Datei einmal", () => {
+    const plan = [eintrag("package.json"), eintrag("apps/web/package.json"), eintrag("package.json")];
+    expect(geaenderteDateien(plan, vorhanden("bun.lock"))).toEqual(["package.json", "apps/web/package.json", "bun.lock"]);
   });
 });

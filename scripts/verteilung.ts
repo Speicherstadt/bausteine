@@ -185,6 +185,13 @@ export function bunAddAufrufe(plan: Aktualisierung[]): BunAddAufruf[] {
   return [...gruppen.values()];
 }
 
+/** Was `bun add` ändern kann: jede package.json und die Sperrdatei daneben, dazu die an der Wurzel (Workspaces) */
+export function geaenderteDateien(plan: Aktualisierung[], vorhanden: (datei: string) => boolean): string[] {
+  const dateien = [...new Set(plan.map((eintrag) => eintrag.datei))];
+  const sperrdateien = new Set(["bun.lock", ...dateien.map((datei) => datei.replace(/package\.json$/, "bun.lock"))]);
+  return [...dateien, ...[...sperrdateien].filter(vorhanden)];
+}
+
 /** Titel nach den PR-Regeln der Speicherstadt (`Bereich: was sich ändert`) */
 export function prTitel(plan: Aktualisierung[]): string {
   const pakete = [...new Set(plan.map((eintrag) => eintrag.paket))].sort();

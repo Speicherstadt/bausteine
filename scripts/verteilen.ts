@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   BRANCH,
   bunAddAufrufe,
+  geaenderteDateien,
   type GitHubRelease,
   neuesteReleases,
   paketJsonDurchsuchen,
@@ -109,8 +110,7 @@ async function repoAktualisieren(repo: string, neueste: Record<string, Release>)
       });
     }
 
-    const geaendert = [...new Set([...plan.map((a) => a.datei), ...(existsSync(join(arbeit, "bun.lock")) ? ["bun.lock"] : [])])];
-    git("add", "--", ...geaendert);
+    git("add", "--", ...geaenderteDateien(plan, (datei) => existsSync(join(arbeit, datei))));
     if (git("status", "--porcelain").trim() === "") {
       console.log(`${repo}: unverändert`);
       return;
