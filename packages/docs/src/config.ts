@@ -7,7 +7,7 @@ import { docsDirOf } from "./docs-dir.ts";
 import { createRoutes, siteOf } from "./languages.ts";
 import { rehypeCards } from "./markdown/cards.ts";
 import { rehypeHeadingSlugs } from "./markdown/rehype.ts";
-import { rehypeLongWords } from "./markdown/long-words.ts";
+import { rehypeTableCode } from "./markdown/table-code.ts";
 import { remarkPythonMarkdown } from "./markdown/remark.ts";
 import { sidebar } from "./nav.ts";
 import type { DocsOptions } from "./options.ts";
@@ -56,7 +56,7 @@ export const docsConfig = (options: DocsOptions): AstroUserConfig => {
           [rehypeHeadingSlugs, { anchors }],
           [rehypeCards, icons],
           // Nach den Karten: Was eine wird, ist keine Tabelle mehr
-          rehypeLongWords,
+          rehypeTableCode,
         ],
       }),
     },

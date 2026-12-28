@@ -211,7 +211,7 @@
   }
 
   .showcase-hero h1 {
-    font-size: clamp(1.5rem, 7.5vw, 2.12rem);
+    font-size: clamp(1.5rem, 9.5vw, 2.12rem);
   }
 }
 

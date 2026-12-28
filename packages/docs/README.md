@@ -93,8 +93,8 @@ Ohne öffentliche Adresse steht statt `site: "https://…"` nur der Unterpfad, u
 
 Ohne `repo` gibt es keinen Link zu GitHub, keine Sterne, kein „Seite bearbeiten“ und beim Bauen keine Anfrage dorthin.
 
-Ein Name über 16 Zeichen steht am Handy in zwei Zeilen, getrennt nur zwischen Wörtern. Was auch so nicht passt, meist
-erst ab etwa 32 Zeichen, endet mit „…“.
+Ein Name über 16 Zeichen steht am Handy in zwei Zeilen, getrennt nur zwischen Wörtern. Was auch so nicht passt, etwa ein sehr
+langes einzelnes Wort, endet mit „…“.
 
 ## Weitere Angaben
 
@@ -155,8 +155,8 @@ nach den Stilen des Pakets; wer eine Regel überschreibt, braucht mindestens der
 | ` ```mermaid ` | Diagramm |
 | ` ```caddy `, ` ```caddyfile ` | Farben wie nginx |
 
-In Tabellen dürfen am Handy nur Codewörter über 14 Zeichen umbrechen; was dann noch nicht passt, scrollt in der
-Tabelle.
+In Tabellen dürfen am Handy nur Codewörter über 14 Zeichen umbrechen (Code aus rohem HTML überall); was dann noch
+nicht passt, scrollt in der Tabelle.
 
 Außerdem wird eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, zu Karten.
 

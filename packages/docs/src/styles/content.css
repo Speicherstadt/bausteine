@@ -66,23 +66,23 @@ pre.mermaid:not([data-processed]) {
   font-size: 1.1875rem;
 }
 
-/* Überschriften am Handy: so klein, dass lange deutsche Wörter ganz bleiben. Nur was auch dann nicht passt, wird mit
-   Trennstrich getrennt (die Wörter markiert markdown/long-words.ts) */
+/* Überschriften am Handy: so klein, dass lange deutsche Wörter ganz bleiben. Ein Wort, das nicht mehr in die Zeile
+   passt, rückt in die nächste; getrennt wird es nur, wenn es auch dort zu lang ist. Der Einstieg bleibt groß
+   (showcase.css). */
 @media screen and (max-width: 49.99rem) {
   /* Die Hülle um eine Überschrift bestimmt die Zeilenhöhe mit, also wird sie mit ihr kleiner */
-  .sl-markdown-content :is(h1, .sl-heading-wrapper.level-h1) {
-    font-size: clamp(1.375rem, 6.5vw, 2.25rem);
+  .sl-markdown-content :is(h1, .sl-heading-wrapper.level-h1):not(.showcase-hero *) {
+    font-size: clamp(1.25rem, 6.25vw, 2.25rem);
   }
 
-  .sl-markdown-content :is(h2, .sl-heading-wrapper.level-h2) {
+  .sl-markdown-content :is(h2, .sl-heading-wrapper.level-h2):not(.showcase-hero *) {
     font-size: clamp(1.25rem, 5.5vw, 1.5rem);
   }
 
-  /* Als Block in der Zeile rückt das Wort erst weiter, bevor es getrennt wird */
-  .sl-markdown-content .dt-word {
-    display: inline-block;
-    max-width: 100%;
-    hyphens: auto;
+  .sl-markdown-content :is(h1, h2, h3, h4),
+  .sl-markdown-content :is(h1, h2, h3, h4) code {
+    overflow-wrap: break-word;
+    hyphens: manual;
   }
 }
 
@@ -110,10 +110,18 @@ pre.mermaid:not([data-processed]) {
 }
 
 /* Am Handy brechen lange Codewörter in Tabellen um, damit die Spalten daneben zu sehen sind; welche lang sind, markiert
-   der Build (markdown/long-words.ts) */
+   der Build (markdown/table-code.ts). Code aus rohem HTML kennt er nicht, der darf überall umbrechen. */
 @media screen and (max-width: 47.99em) {
   .sl-markdown-content :is(th, td) .dt-wrap {
     overflow-wrap: anywhere;
+  }
+
+  .sl-markdown-content :is(th, td) code:not(.dt-code) {
+    overflow-wrap: anywhere;
+  }
+
+  .sl-markdown-content td:has(code:not(.dt-code)) {
+    min-width: 6rem;
   }
 }
 
