@@ -114,3 +114,20 @@ test('`!!! note ""` ist wie bei Material ein Kasten ohne Titel', async () => {
     '<aside class="starlight-aside starlight-aside--caution" aria-label="Warnung"><div class="starlight-aside__content"><p>Nur <strong>Text</strong>.</p></div></aside>',
   );
 });
+
+// Git checkt unter Windows gern mit CRLF aus (core.autocrlf)
+test.each([
+  '!!! note "T"\n    Text\n\nDanach',
+  '=== "A"\n    a\n\n=== "B"\n    b\n',
+  "> [!NOTE]\n> Text",
+  '<div class="grid cards" markdown>\n\n- **a**\n\n</div>\n\nDanach',
+  "<p markdown>\n**b**\n</p>",
+  "# Kopf { #anker }\n\nText\n{ .lead }\n",
+])("Zeilenenden CRLF ändern nichts: %j", async (source) => {
+  expect(await html(source.replaceAll("\n", "\r\n"), page)).toBe(await html(source, page));
+});
+
+// CommonMark: ein Codeblock darf auf der Zeile eines Listenpunkts beginnen; ``` mit ` dahinter ist Code im Text
+test.each(["- ```sh\n  ls\n  ```", "1. ~~~\n   ls\n   ~~~", "```a``` steht im Text"])("nach %j wird weiter übersetzt", async (start) => {
+  expect(await html(`${start}\n\n!!! note\n    Text`, page)).toContain('<aside data-variant="note">');
+});
