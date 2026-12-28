@@ -253,7 +253,10 @@ describe("geaenderteDateien", () => {
     url: "https://example.org/docs.tgz",
     bricht: false,
   });
-  const vorhanden = (...dateien: string[]) => (datei: string) => dateien.includes(datei);
+  const vorhanden =
+    (...dateien: string[]) =>
+    (datei: string) =>
+      dateien.includes(datei);
 
   it("nimmt die Sperrdatei neben der package.json mit, sonst scheitert dort bun install --frozen-lockfile", () => {
     expect(geaenderteDateien([eintrag("website/package.json")], vorhanden("bun.lock", "website/bun.lock"))).toEqual([
