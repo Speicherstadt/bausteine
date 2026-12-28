@@ -42,3 +42,13 @@ describe("full package without Node built-ins", () => {
     for (const file of files) expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toMatch(/\bBuffer\b|\bprocess\./);
   });
 });
+
+describe("read-document.ts without Node built-ins", () => {
+  const { files, external } = importChain("./read-document.ts");
+
+  it("imports only fast-xml-parser externally and uses no Buffer", () => {
+    expect(files).toEqual(expect.arrayContaining(["./read-xml.ts", "./read-document-cii.ts", "./read-document-ubl.ts"]));
+    expect([...new Set(external)]).toEqual(["fast-xml-parser"]);
+    for (const file of files) expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toMatch(/\bBuffer\b|\bprocess\./);
+  });
+});

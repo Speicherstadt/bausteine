@@ -15,6 +15,28 @@ function looksLikePdf(bytes: Uint8Array): boolean {
 }
 
 /**
+ * The invoice XML of an uploaded file, decoded but not parsed: the XML attachment of a PDF, or the file itself.
+ * Returns null for a PDF without XML attachment, an image, or any other non-XML file.
+ * Throws EInvoiceParseError for an encoding that einvoice refuses.
+ */
+export async function readEInvoiceXml(file: {
+  bytes: Uint8Array;
+  mimeType: string;
+  filename: string;
+}): Promise<{ xml: string; source: "zugferd" | "xrechnung" } | null> {
+  const mime = file.mimeType.toLowerCase();
+  // Declared as XML: do not sniff content, otherwise "%PDF-" in text would be treated as PDF
+  if (mime === "application/pdf" || (!mime.includes("xml") && looksLikePdf(file.bytes))) {
+    const embedded = await extractEmbeddedXml(file.bytes);
+    return embedded ? { xml: embedded.xml, source: "zugferd" } : null;
+  }
+  if (mime.startsWith("image/")) return null;
+  const xmlLike = mime.includes("xml") || file.filename.toLowerCase().endsWith(".xml");
+  if (!xmlLike && !mayBeXml(file.bytes)) return null;
+  return { xml: decodeXmlBytes(file.bytes), source: "xrechnung" };
+}
+
+/**
  * Reads an uploaded file as an e-invoice.
  * Returns null for a PDF without embedded invoice XML, an image, or any other non-invoice file.
  * Throws EInvoiceParseError for XML that cannot be parsed as an e-invoice.
@@ -24,16 +46,6 @@ export async function readEInvoice(file: {
   mimeType: string;
   filename: string;
 }): Promise<{ invoice: IncomingInvoice; xml: string; source: "zugferd" | "xrechnung" } | null> {
-  const mime = file.mimeType.toLowerCase();
-  // Declared as XML: do not sniff content, otherwise "%PDF-" in text would be treated as PDF
-  if (mime === "application/pdf" || (!mime.includes("xml") && looksLikePdf(file.bytes))) {
-    const embedded = await extractEmbeddedXml(file.bytes);
-    if (!embedded) return null;
-    return { invoice: parseEInvoiceXml(embedded.xml), xml: embedded.xml, source: "zugferd" };
-  }
-  if (mime.startsWith("image/")) return null;
-  const xmlLike = mime.includes("xml") || file.filename.toLowerCase().endsWith(".xml");
-  if (!xmlLike && !mayBeXml(file.bytes)) return null;
-  const xml = decodeXmlBytes(file.bytes);
-  return { invoice: parseEInvoiceXml(xml), xml, source: "xrechnung" };
+  const read = await readEInvoiceXml(file);
+  return read && { invoice: parseEInvoiceXml(read.xml), ...read };
 }
