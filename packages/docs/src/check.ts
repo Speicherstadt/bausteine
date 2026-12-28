@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pageHints } from "./check-hints.ts";
 import { languageProblems, sitemapProblems } from "./check-languages.ts";
+import { movedProblems } from "./check-moved.ts";
 import { brokenLinks, type LinkRules, type Page, parsePage } from "./check-page.ts";
 import { markdownRests } from "./check-text.ts";
 import { createRoutes, isPublic, siteOf } from "./languages.ts";
@@ -135,6 +136,7 @@ export const check = async (dist: string, rules: Rules) => {
     ...(await homeAddressProblems(files, read, exact)),
     ...(rules.llms && files.has("llms.txt") ? llmsProblems(await read("llms.txt"), files, exact) : []),
     ...brokenLinks(pages, files, exact),
+    ...movedProblems(pages, exact),
     ...languageProblems(pages, exact),
     ...(files.has("sitemap.xml") ? sitemapProblems(await read("sitemap.xml"), pages, site) : []),
     ...sources.filter(([, text]) => FOREIGN.test(text)).map(([path]) => `${path}: fremde Quelle`),

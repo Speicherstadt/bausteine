@@ -20,7 +20,19 @@ const installed = createRequire(import.meta.url).resolve;
 
 /** Gibt den Bausteinen (components/, route-data.ts) die Angaben des Projekts und seine Bilder. */
 const modules = (options: DocsOptions, stats: RepoStats | undefined): Record<string, string> => {
-  const { site, title, description, nav, version, footer, previewImage, structuredData, docsLink: docsPage, pictures = "screenshots/**/*.png" } = options;
+  const {
+    site,
+    title,
+    description,
+    nav,
+    version,
+    footer,
+    previewImage,
+    structuredData,
+    docsLink: docsPage,
+    movedAnchors,
+    pictures = "screenshots/**/*.png",
+  } = options;
   const llms = options.llms === true ? {} : options.llms || undefined;
   const values = {
     site,
@@ -35,6 +47,7 @@ const modules = (options: DocsOptions, stats: RepoStats | undefined): Record<str
     previewImage,
     structuredData,
     docsPage,
+    movedAnchors,
   };
   const docsDir = docsDirOf(options.docsDir);
   const patterns = [pictures].flat();

@@ -4,18 +4,9 @@
  */
 import { type LinkRules, type Page, target } from "./check-page.ts";
 import { createRoutes } from "./languages.ts";
+import { decodeHtml } from "./text.ts";
 
 type Rules = LinkRules & { languages: readonly string[] };
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-
-/** HTMLRewriter liefert Text und Attribute so, wie sie in der Datei stehen */
-const decode = (text: string) =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, name: string) => {
-    if (!name.startsWith("#")) return ENTITIES[name] ?? all;
-    const hex = name[1]?.toLowerCase() === "x";
-    return String.fromCodePoint(Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10));
-  });
 
 /** Zeichen, nicht UTF-16-Einheiten */
 const length = (text: string) => [...text].length;
@@ -24,8 +15,8 @@ const length = (text: string) => [...text].length;
 const listed = (page: Page) => !page.redirect && !page.noindex && page.canonical === page.path;
 
 const lengthHints = ({ path, title, description }: Page) => {
-  const name = length(decode(title).trim());
-  const text = length(decode(description).trim());
+  const name = length(decodeHtml(title).trim());
+  const text = length(decodeHtml(description).trim());
   return [
     ...(name > 60 ? [`${path}: Titel hat ${name} Zeichen (höchstens 60)`] : []),
     // Eine fehlende Beschreibung ist schon ein Fehler

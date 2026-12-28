@@ -190,6 +190,12 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
     expect(html("guide.html")).not.toContain("BreadcrumbList");
   });
 
+  test("umgezogene Abschnitte: Das Skript steht nur auf der alten Seite, je Sprache mit eigenem Ziel", () => {
+    expect(html("guide.html")).toContain('data-moved="{&quot;früher-hier&quot;:&quot;/projekt/setup.html#setup&quot;}"');
+    expect(html("de/guide.html")).toContain("/projekt/de/setup.html#setup");
+    expect(html("setup.html")).not.toContain("data-moved");
+  });
+
   test("Dateien aus docs/ liegen unter derselben Adresse, andere nicht", () => {
     for (const file of ["bild.png", "assets/seite.js", "assets/seite.css", "robots.txt"]) expect(existsSync(join(subpath, "dist", file))).toBe(true);
     expect(existsSync(join(subpath, "dist/index.md.bak"))).toBe(false);

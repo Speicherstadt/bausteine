@@ -1,5 +1,6 @@
 /** Eine gebaute Seite lesen und ihre Links den Dateien der Website zuordnen. */
 import { siteOf } from "./languages.ts";
+import { decodeHtml } from "./text.ts";
 
 export type LinkRules = {
   /** https://example.org, auch mit Unterpfad */
@@ -28,6 +29,8 @@ export type Page = {
   description: string;
   /** Sprache aus hreflang → Datei */
   alternates: Map<string, string>;
+  /** Umgezogene Abschnitte dieser Seite: alter Anker → Adresse */
+  moved: Record<string, string>;
   /** Die Markdown-Fassung im Kopf */
   markdown: string;
   /** Anker im Text der Seite, ohne die der Oberfläche */
@@ -122,11 +125,17 @@ export const parsePage = (path: string, html: string, site: string): Page => {
     description: "",
     alternates: new Map(),
     markdown: "",
+    moved: {},
     anchors: new Set(),
   };
   const rewriter = new HTMLRewriter();
   headReader(rewriter, page, siteOf(site).site);
   rewriter
+    .on("script[data-moved]", {
+      element(element) {
+        page.moved = JSON.parse(decodeHtml(element.getAttribute("data-moved") ?? "{}"));
+      },
+    })
     .on("main a[href]", {
       element(element) {
         page.mainLinks.push((element.getAttribute("href") ?? "").replaceAll("&amp;", "&"));

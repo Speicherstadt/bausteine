@@ -2,6 +2,7 @@ import type { StarlightUserConfig } from "@astrojs/starlight/types";
 import type { Accent } from "./accent.ts";
 import type { CardIcons } from "./markdown/cards.ts";
 import type { MarkdownOptions } from "./markdown/remark.ts";
+import type { MovedAnchors } from "./moved.ts";
 import type { Nav } from "./nav.ts";
 import type { Text } from "./text.ts";
 
@@ -34,6 +35,8 @@ export type ThemeOptions = {
   pictures?: string | readonly string[];
   /** Was aus docs/ unter derselben Adresse ausgeliefert wird, etwa ["*.png", "assets/**", "robots.txt"] */
   files?: readonly string[];
+  /** Umgezogene Abschnitte, etwa { mail: { filter: "regeln", urlaub: "regeln#abwesenheit" } } */
+  movedAnchors?: MovedAnchors;
   /** /api/ führt auf api.html */
   shortLinks?: boolean;
   /** llms.txt und jede Seite auch als .md; `intro` steht in llms.txt unter der Zusammenfassung */

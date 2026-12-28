@@ -15,6 +15,12 @@ export const indexedPages = async () => {
     .map(({ id, data }) => ({ id, updated: data.lastUpdated instanceof Date ? data.lastUpdated : undefined, ...routes.splitRoute(id) }));
 };
 
+/** Die Namen aller Seiten aus docs/, auch der Weiterleitungen */
+export const pageNames = async (): Promise<ReadonlySet<string>> => {
+  const entries: Entry[] = await getCollection("docs");
+  return new Set(entries.map(({ id }) => routes.splitRoute(id).page));
+};
+
 /** Die Adressen aller Weiterleitungen in einer Sprache */
 export const redirectPaths = async (lang: string): Promise<ReadonlySet<string>> => {
   const entries: Entry[] = await getCollection("docs");

@@ -107,6 +107,7 @@ Ein Name über 16 Zeichen steht am Handy in zwei Zeilen.
 | `files` | was aus `docs/` unter derselben Adresse ausgeliefert wird: `["*.png", "assets/**", "robots.txt"]`; versteckte Dateien nie, auch nicht über einen Verweis |
 | `pictures` | welche Bilder in `docs/` als WebP kommen, ein Muster oder mehrere (`["*.png", "screenshots/**/*.png"]`), sonst alle PNG in `docs/screenshots/`; ausliefern muss sie `files` oder `website/public/` |
 | `docsDir` | der Ordner der Quellen neben `website/`, sonst `docs`; derselbe gehört an `docsLoader({ …, docsDir })` |
+| `movedAnchors` | umgezogene Abschnitte, etwa beim Teilen einer langen Seite: `{ mail: { filter: "regeln", urlaub: "regeln#abwesenheit" } }` schickt `mail.html#filter` auf `regeln.html#filter` und `#urlaub` auf `regeln.html#abwesenheit`, in jeder Sprache; `runCheck` prüft, dass das Ziel da ist und der alte Anker weg |
 | `shortLinks` | `true`: `/api/` führt auf `api.html` |
 | `llms` | `true` oder `{ intro }`: `llms.txt` und jede Seite auch als `.md` |
 | `previewImage` | Vorschaubild geteilter Links, wo die Seite kein eigenes hat |

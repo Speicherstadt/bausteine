@@ -1,10 +1,11 @@
 /** Der Kopf jeder Seite für Suchmaschinen und Link-Vorschauen (WhatsApp, Signal, Mail, LinkedIn). */
-import { description, llms, previewImage, site, structuredData, title } from "virtual:docs-theme";
+import { description, llms, movedAnchors, previewImage, site, structuredData, title } from "virtual:docs-theme";
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { homeScript, languageKey } from "./home-language.ts";
 import { isPublic } from "./languages.ts";
 import { pageUrl } from "./markdown/links.ts";
-import { redirectPaths, routes, translations } from "./routes.ts";
+import { assertMoved, followMoved, movedTargets } from "./moved.ts";
+import { pageNames, redirectPaths, routes, translations } from "./routes.ts";
 import { breadcrumbs, website } from "./seo.ts";
 import { scriptJson, structured, textIn } from "./text.ts";
 
@@ -40,12 +41,25 @@ const locale = (lang: string) => {
 };
 
 /** Eine umgezogene Seite: sofort weiter. Ein Anker im alten Link ersetzt den im Ziel. */
-const redirectHead = (target: string, url: string): Head => [
-  meta("name", "robots", "noindex"),
-  ...(open ? [link({ rel: "canonical", href: new URL(target, url).href })] : []),
-  { tag: "meta", attrs: { "http-equiv": "refresh", content: `0; url=${target}` }, content: "" },
-  { tag: "script", attrs: {}, content: `const to=${scriptJson(target)};location.replace(location.hash?to.split("#")[0]+location.hash:to)` },
-];
+const redirectHead = (target: string, url: string, moved: boolean): Head => {
+  const go = `const to=${scriptJson(target)};location.replace(location.hash?to.split("#")[0]+location.hash:to)`;
+  return [
+    meta("name", "robots", "noindex"),
+    ...(open ? [link({ rel: "canonical", href: new URL(target, url).href })] : []),
+    { tag: "meta", attrs: { "http-equiv": "refresh", content: `0; url=${target}` }, content: "" },
+    // Ein umgezogener Abschnitt geht vor (movedHead)
+    { tag: "script", attrs: {}, content: moved ? `if(!window.dtMoved){${go}}` : go },
+  ];
+};
+
+/** Das Skript für umgezogene Abschnitte, nur auf den Seiten, die eines brauchen */
+const movedHead = (page: string, lang: string): Head => {
+  const anchors = movedAnchors && Object.hasOwn(movedAnchors, page) ? movedAnchors[page] : undefined;
+  if (!anchors) return [];
+  const targets = movedTargets(anchors, (name) => pagePath(name, lang));
+  const content = `(${followMoved.toString()})(JSON.parse(document.currentScript.dataset.moved))`;
+  return [{ tag: "script", attrs: { "data-moved": JSON.stringify(targets) }, content }];
+};
 
 const jsonLd = (data: object): Head[number] => ({ tag: "script", attrs: { type: "application/ld+json" }, content: scriptJson(data) });
 
@@ -99,13 +113,15 @@ export const onRequest = defineRouteMiddleware(async (context) => {
   // Ohne canonical erkennt check:dist die Ersatzseite nur hieran
   if (!open && route.isFallback) own.push(meta("name", "dt-fallback", "true"));
   if (llms && !route.isFallback) own.push(link({ rel: "alternate", type: "text/markdown", href: markdownAddress(page, lang) }));
+  const moved = is404 ? [] : movedHead(page, lang);
   const added: Head = [
     meta("property", "og:type", isHome ? "website" : "article"),
     meta("property", "og:locale", locale(lang)),
     meta("property", "og:title", data.og_title ?? data.title),
     ...(image ? [meta("property", "og:image", image)] : []),
     ...(open ? [link({ rel: "sitemap", href: `${base}/sitemap.xml` })] : []),
-    ...(redirect ? redirectHead(redirect, address(page, lang)) : is404 ? [meta("name", "robots", "noindex")] : own),
+    ...moved,
+    ...(redirect ? redirectHead(redirect, address(page, lang), moved.length > 0) : is404 ? [meta("name", "robots", "noindex")] : own),
     ...(data.hideNavigation ? [meta("name", "dt-hide-navigation", "true")] : []),
     ...(open && translated && !route.isFallback ? alternates(page, translated).map(([hreflang, href]) => link({ rel: "alternate", hreflang, href })) : []),
     ...twitter(route.head, { title: data.og_title ?? data.title, description: data.description ?? description, image }),
@@ -115,6 +131,7 @@ export const onRequest = defineRouteMiddleware(async (context) => {
     route.entry = { ...route.entry, data: { ...route.entry.data, pagefind: false } };
   }
   await assertNoRedirects(route.sidebar, lang);
+  if (movedAnchors) assertMoved(movedAnchors, await pageNames());
   route.siteTitleHref = home(route.siteTitleHref);
   [...flatten(route.sidebar), route.pagination.prev, route.pagination.next].forEach((entry) => {
     if (entry) entry.href = home(entry.href);
