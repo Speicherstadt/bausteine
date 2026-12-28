@@ -11,13 +11,14 @@ import { siteOf } from "./languages.ts";
 const { base } = siteOf(site);
 
 /** Wie breit ein Bild höchstens dasteht, nach dem CSS in styles/showcase.css */
-const sizesFor = (image: ImageMetadata, classes: string) => {
+const sizesFor = (image: ImageMetadata, wide: boolean) => {
   if (image.height > image.width) return "(min-width: 30rem) 21.2rem, 90vw";
-  const widest = classes.includes("showcase-cover") ? "90rem" : "50rem";
+  // Das Bild oben und das große darunter gehen über die ganze Breite
+  const widest = wide ? "90rem" : "50rem";
   return `(min-width: 60em) ${widest}, 100vw`;
 };
 
-const optimize = async (img: HTMLRewriterTypes.Element) => {
+const optimize = async (img: HTMLRewriterTypes.Element, wide: boolean) => {
   const [src = "", anchor] = (img.getAttribute("src") ?? "").split("#");
   // Unter einem Unterpfad steht er schon davor oder auch nicht; `pictures` kennt die Adressen ohne ihn
   const url = base && src.startsWith(`${base}/`) ? src.slice(base.length) : src;
@@ -38,7 +39,7 @@ const optimize = async (img: HTMLRewriterTypes.Element) => {
   const width = declared;
   img.setAttribute("src", anchor ? `${image.src}#${anchor}` : image.src);
   img.setAttribute("srcset", image.srcSet.attribute);
-  img.setAttribute("sizes", shown ? `${shown}px` : sizesFor(source, img.getAttribute("class") ?? ""));
+  img.setAttribute("sizes", shown ? `${shown}px` : sizesFor(source, wide));
   img.setAttribute("width", String(width));
   img.setAttribute("height", String(Math.round((source.height * width) / source.width)));
 };
@@ -47,16 +48,26 @@ const optimize = async (img: HTMLRewriterTypes.Element) => {
  * Alle Bilder außer dem ersten laden erst, wenn sie in Sicht kommen. Das Bild oben nie: Es steht in
  * drei Fassungen da (hell, dunkel, Handy), und zu sehen ist oft nicht die erste.
  */
-export const optimizeImages = (html: string) => {
+export const optimizeImages = (html: string, fullWidth: boolean) => {
   const seen: string[] = [];
+  let hero = false;
   return new HTMLRewriter()
+    .on(".showcase-shot--hero", {
+      element(shot) {
+        hero = true;
+        shot.onEndTag(() => {
+          hero = false;
+        });
+      },
+    })
     .on("img", {
       async element(img) {
         const cover = img.getAttribute("class")?.includes("showcase-cover");
         if (seen.push(img.getAttribute("src") ?? "") > 1 && !cover) {
           img.setAttribute("loading", "lazy");
         }
-        await optimize(img);
+        // Neben dem Menü (ohne `hide: [navigation]`) ist auch das große Bild nur so breit wie der Text
+        await optimize(img, fullWidth && (hero || (cover ?? false)));
       },
     })
     .transform(new Response(html))

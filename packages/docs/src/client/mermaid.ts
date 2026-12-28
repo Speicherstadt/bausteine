@@ -1,4 +1,5 @@
 import mermaid from "mermaid";
+import { keepReadable } from "./diagram-size.ts";
 
 const root = document.documentElement;
 const diagrams = [...document.querySelectorAll<HTMLElement>("pre.mermaid")].map((element) => ({
@@ -22,7 +23,20 @@ const draw = async (theme: "dark" | "neutral") => {
     element.removeAttribute("data-processed");
   });
   await mermaid.run({ nodes: diagrams.map(({ element }) => element) });
+  diagrams.forEach(({ element }) => {
+    keepReadable(element);
+  });
 };
+
+/** Ob ein Diagramm rollt, ändert sich auch mit der Breite, etwa beim Drehen des Handys */
+const resized = new ResizeObserver((entries) => {
+  entries.forEach(({ target }) => {
+    keepReadable(target as HTMLElement);
+  });
+});
+diagrams.forEach(({ element }) => {
+  resized.observe(element);
+});
 
 /** Wartet, bis das Thema ein anderes ist als das gezeichnete (auch wenn es schon eines ist). */
 const themeChangedFrom = (drawn: string) =>

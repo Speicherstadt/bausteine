@@ -4,8 +4,9 @@ import { fromFallback } from "../fallback.ts";
 import { optimizeImages } from "../pictures.ts";
 
 const content = await Astro.slots.render("default");
-const { isFallback } = Astro.locals.starlightRoute;
-const html = await optimizeImages(isFallback ? await fromFallback(content) : content);
+const { isFallback, entry } = Astro.locals.starlightRoute;
+const fullWidth = (entry.data as { hideNavigation?: boolean }).hideNavigation ?? false;
+const html = await optimizeImages(isFallback ? await fromFallback(content) : content, fullWidth);
 ---
 
 <Default><Fragment set:html={html} /></Default>

@@ -1,0 +1,12 @@
+---
+// Nach Starlights Menü, das seine gemerkte Position schon beim Lesen der Seite setzt: Ist der aktuelle Eintrag dann
+// nicht zu sehen, rollt die Leiste noch vor dem ersten Bild zu ihm.
+import Default from "@astrojs/starlight/components/Sidebar.astro";
+import { revealCurrent } from "../client/sidebar.ts";
+
+// Am Handy beim ersten Öffnen: requestAnimationFrame läuft, wenn das Menü da, aber noch nicht gezeichnet ist
+const script = `(()=>{const reveal=${revealCurrent.toString()};const pane=document.getElementById("starlight__sidebar");if(!pane)return;reveal(pane);const first=(event)=>{if(event.newState!=="open")return;pane.removeEventListener("beforetoggle",first);requestAnimationFrame(()=>reveal(pane))};pane.addEventListener("beforetoggle",first)})()`;
+---
+
+<Default><slot /></Default>
+<script is:inline set:html={script} aria-hidden="true"></script>

@@ -10,7 +10,7 @@ export default defineConfig(
     title: "Subpath",
     description: "A website below a path",
     languages,
-    accent: { light: "#1d58d4", dark: "#7aa8ff" },
+    accent: { light: "#1d58d4", dark: "#7aa8ff", button: true },
     repo: "https://github.com/example/example",
     nav,
     files: ["*.png", "assets/**", "robots.txt"],

@@ -12,14 +12,14 @@ const bilingual = join(packageDir, "test/two-languages/website");
 const subpath = join(packageDir, "test/subpath/website");
 const page = (website: string, name: string) => readFileSync(join(website, "dist", name), "utf-8");
 
-const build = (website: string) =>
+const build = (website: string, env: Record<string, string> = {}) =>
   promisify(execFile)(process.execPath, ["--bun", join(packageDir, "node_modules/.bin/astro"), "build", "--force"], {
     cwd: website,
     // Nicht die ganze Umgebung: Im Release-Job stünde ein Token darin
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ASTRO_TELEMETRY_DISABLED: "1", NODE_ENV: "production" },
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, ASTRO_TELEMETRY_DISABLED: "1", NODE_ENV: "production", ...env },
   });
 
-beforeAll(() => Promise.all([example, bilingual, subpath].map(build)), 90_000);
+beforeAll(() => Promise.all([example, bilingual, subpath].map((website) => build(website))), 90_000);
 
 describe("example/, eine Sprache", () => {
   const rules = { site: "https://example.org", languages: ["de"], everywhere: ["Impressum"] };
@@ -41,6 +41,14 @@ describe("example/, eine Sprache", () => {
   test("Bilder kommen als WebP, die Tabelle als Karten", () => {
     expect(page(example, "index.html")).toMatch(/<img[^>]*srcset="[^"]*\.webp/);
     expect(page(example, "index.html")).toContain('class="dt-cards"');
+  });
+
+  test("das große Bild neben dem Menü lädt nur so breit wie der Text", () => {
+    expect(page(example, "index.html")).toMatch(/<img(?=[^>]*alt="Aufnahme groß")(?=[^>]*sizes="\(min-width: 60em\) 50rem, 100vw")/);
+  });
+
+  test("das Menü holt den aktuellen Eintrag in die Sicht", () => {
+    expect(page(example, "anleitung.html")).toContain('getElementById("starlight__sidebar")');
   });
 
   test("der Kopf verweist auf das Repository", () => {
@@ -184,11 +192,18 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
 
   test("hide: [navigation] und die Sprache des Browsers nur auf der ersten Startseite", () => {
     expect(html("guide.html")).toContain('name="dt-hide-navigation"');
+    // Ohne Menü geht das große Bild über die ganze Breite
+    expect(html("guide.html")).toMatch(/<img(?=[^>]*alt="Large")(?=[^>]*sizes="\(min-width: 60em\) 90rem, 100vw")/);
     expect(html("index.html")).toContain("docs-language:/projekt");
     expect(html("index.html")).toContain('{"en":"/projekt/","de":"/projekt/de/"}');
     for (const other of ["guide.html", "de/index.html"]) expect(html(other)).not.toContain("location.replace(homes[lang]");
     expect(page(bilingual, "index.html")).toContain("docs-language:/");
     expect(page(example, "index.html")).not.toContain("docs-language:");
+  });
+
+  test("mit `accent.button` trägt der Hauptknopf die Akzentfarbe", () => {
+    expect(page(subpath, "index.html")).toContain("--dt-button:var(--dt-accent)");
+    expect(page(bilingual, "index.html")).not.toContain("--dt-button:");
   });
 
   test("Angriff: eine Seite in nav, die weiterleitet, bricht den Build ab", async () => {
@@ -227,3 +242,17 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
     }
   }, 60_000);
 });
+
+test("ohne Repository baut die Website, und die Prüfung meldet die fehlenden Daten", async () => {
+  const copy = mkdtempSync(join(packageDir, "test/tmp-"));
+  try {
+    cpSync(join(packageDir, "example"), copy, { recursive: true });
+    const website = join(copy, "website");
+    // Wie ein eingehängter Worktree, dessen Verzeichnis von git fehlt
+    const { stdout, stderr } = await build(website, { GIT_DIR: join(copy, "fehlt") });
+    expect(stdout + stderr).toContain("ohne Änderungsdatum");
+    expect(await check(join(website, "dist"), { site: "https://example.org", languages: ["de"] })).toContain("anleitung.html: Datum fehlt");
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}, 60_000);

@@ -1,4 +1,5 @@
 import type { StarlightUserConfig } from "@astrojs/starlight/types";
+import type { Accent } from "./accent.ts";
 import type { CardIcons } from "./markdown/cards.ts";
 import type { MarkdownOptions } from "./markdown/remark.ts";
 import type { Nav } from "./nav.ts";
@@ -22,7 +23,7 @@ export type ThemeOptions = {
   /** Kürzel → Name; die erste Sprache liegt ohne Präfix, die weiteren unter /<kürzel>/ und in docs/<kürzel>/ */
   languages: Readonly<Record<string, string>>;
   /** Farbe für Links, den aktiven Menüpunkt und Kanten; als Text auf Weiß und auf Schwarz lesbar (4,5:1) */
-  accent: { light: string; dark: string };
+  accent: Accent;
   /** Steht im Kopf neben dem Repository */
   version?: string;
   footer?: Footer;
@@ -36,7 +37,7 @@ export type ThemeOptions = {
   llms?: boolean | { intro?: string };
   /** Vorschaubild geteilter Links, wo die Seite kein eigenes `image:` hat; Pfad ab der Startseite ohne / am Anfang */
   previewImage?: Text;
-  /** schema.org-Angaben der Startseite je Sprache; das Bild kommt dazu */
+  /** schema.org-Angaben der Startseite je Sprache; das Bild kommt dazu, außer neben @graph */
   structuredData?: Readonly<Record<string, object>>;
 };
 

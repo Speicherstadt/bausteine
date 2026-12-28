@@ -7,4 +7,7 @@ export const textIn = (lang: string, text: Text): string => (typeof text === "st
 /** JSON für ein <script>: Ein „</script>“ in den Daten beendet es nicht */
 export const scriptJson = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 
+/** schema.org-Angaben samt Vorschaubild; neben @graph gehörte es zu keinem Eintrag */
+export const structured = (data: object, image: string | undefined): object => ("@graph" in data ? data : { ...data, image });
+
 export const escapeHtml = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");

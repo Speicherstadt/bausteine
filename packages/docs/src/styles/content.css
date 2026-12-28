@@ -18,6 +18,15 @@
   overflow-x: auto;
 }
 
+/* Am Handy höchstens auf drei Viertel verkleinert, sonst ist die Schrift nicht zu lesen; --dt-diagram: client/diagram-size.ts */
+@media (max-width: 49.99em) {
+  .sl-markdown-content pre.mermaid svg {
+    display: block;
+    min-width: calc(var(--dt-diagram, 0px) * 0.75);
+    margin-inline: auto;
+  }
+}
+
 /* Bis Mermaid gezeichnet hat, nicht den Quelltext zeigen */
 pre.mermaid:not([data-processed]) {
   color: transparent;

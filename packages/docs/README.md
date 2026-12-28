@@ -81,12 +81,15 @@ Startseite (`docs/de/index.md`). In `website/public/` gehören `favicon.svg` und
 `Sitemap: https://example.org/sitemap.xml`. Bilder und andere Dateien aus `docs/` nennt `files`; ein Verweis in
 `website/public/` geht weiterhin.
 
-Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bun astro dev` die Vorschau.
+Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bun astro dev` die Vorschau. Wer `website/`
+typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json` unter `compilerOptions` die Zeile
+`"types": ["bun"]`: Die Quellen des Pakets nutzen die Typen von Bun.
 
 ## Weitere Angaben
 
 | Angabe | Wofür |
 |---|---|
+| `accent.button` | `true`: der Hauptknopf (`.md-button--primary`) trägt die Akzentfarbe statt Schwarz oder Weiß; `light` und `dark` dann als `#rrggbb` |
 | `version` | steht im Kopf neben dem Repository |
 | `footer` | Satz unter dem Logo, Spalten mit Links, Rechtliches; jeder Text einmal oder je Sprache |
 | `icons` | Symbole der Karten: Seite → SVG, etwa aus `lucide-static` |
@@ -96,7 +99,7 @@ Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bu
 | `shortLinks` | `true`: `/api/` führt auf `api.html` |
 | `llms` | `true` oder `{ intro }`: `llms.txt` und jede Seite auch als `.md` |
 | `previewImage` | Vorschaubild geteilter Links, wo die Seite kein eigenes hat |
-| `structuredData` | schema.org-Angaben der Startseite je Sprache |
+| `structuredData` | schema.org-Angaben der Startseite je Sprache; das Vorschaubild kommt als `image` dazu, außer neben `@graph` |
 | `starlight` | alles Weitere für Starlight: `logo`, `favicon`, `social`, eigene Bausteine; `social` ersetzt den Link auf `repo` im Kopf |
 
 `createRoutes({ site, languages })` rechnet die Adressen je Sprache aus, etwa für die Fußleiste:
@@ -115,7 +118,7 @@ Quellen mit `/` beginnen. Eine Datei in `website/public/` wie `robots.txt` nennt
 | `og_title`, `image` | Titel und Vorschaubild geteilter Links |
 | `redirect` (oder `weiterleitung`) | die Seite leitet sofort dorthin und behält den Anker; nicht in Suche und Sitemap; steht sie in `nav`, bricht der Build ab |
 | `search: { exclude: true }` | nicht in der Suche |
-| `hide: [navigation, toc]` | ohne Menü an der Seite oder ohne Inhaltsverzeichnis |
+| `hide: [navigation, toc]` | ohne Menü an der Seite oder ohne Inhaltsverzeichnis; eine Startseite in Bildern ohne Menü nimmt die ganze Breite |
 
 Eigene Skripte und Stile einer Seite (`<script src="assets/x.js">`) laufen; `files` muss sie nennen.
 
@@ -175,4 +178,5 @@ await runCheck("dist", {
 ```
 
 Das Datum unter jeder Seite kommt aus dem letzten Commit ihrer Datei. Die CI braucht deshalb die ganze Historie
-(`fetch-depth: 0`).
+(`fetch-depth: 0`). Ohne git oder außerhalb eines Repositorys (Container, eingehängter Worktree) baut die Website mit
+einem Hinweis im Log und ohne Datum; `check` meldet dann „Datum fehlt“.

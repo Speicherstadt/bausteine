@@ -2,6 +2,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { StarlightPlugin } from "@astrojs/starlight/types";
+import { accentStyle } from "./accent.ts";
 import { docsDirOf } from "./docs-dir.ts";
 import { assertPatterns } from "./files.ts";
 import { extraFiles } from "./integration.ts";
@@ -79,7 +80,7 @@ export const docsTheme = (options: DocsOptions): StarlightPlugin => ({
           ...(config.head ?? []),
           {
             tag: "style",
-            content: `:root{--dt-accent:${accent.dark}}:root[data-theme="light"]{--dt-accent:${accent.light}}`,
+            content: accentStyle(accent),
           },
           // Hier statt in der CSS-Datei: Kommt die später an, bricht der Browser das Überblenden mit
           // einem Fehler in der Konsole ab
@@ -91,6 +92,7 @@ export const docsTheme = (options: DocsOptions): StarlightPlugin => ({
         components: {
           SocialIcons: file("./components/RepoLink.astro"),
           PageFrame: file("./components/PageFrame.astro"),
+          Sidebar: file("./components/Sidebar.astro"),
           ThemeSelect: file("./components/ThemeSelect.astro"),
           MobileMenuFooter: file("./components/MobileMenuFooter.astro"),
           Footer: file("./components/Footer.astro"),
