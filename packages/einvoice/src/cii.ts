@@ -3,8 +3,10 @@ import type {
   Address,
   Allowance,
   DocumentAllowance,
+  DocumentReference,
   Invoice,
   InvoiceLine as Line,
+  InvoicedObjectReference,
   Party,
   PaymentMeans,
   TaxCategory,
@@ -146,15 +148,39 @@ function agreement(invoice: Ubl) {
     tradeParty("ram:BuyerTradeParty", invoice["cac:AccountingCustomerParty"]["cac:Party"]),
     elIf("ram:SellerOrderReferencedDocument", [txt("ram:IssuerAssignedID", order?.["cbc:SalesOrderID"])]),
     elIf("ram:BuyerOrderReferencedDocument", [txt("ram:IssuerAssignedID", buyerOrder)]),
-    ...list(invoice["cac:AdditionalDocumentReference"]).map(supportingDocument),
+    referencedDocument("ram:ContractReferencedDocument", invoice["cac:ContractDocumentReference"]),
+    referencedDocument("ram:AdditionalReferencedDocument", invoice["cac:OriginatorDocumentReference"], TENDER),
+    ...list(invoice["cac:AdditionalDocumentReference"]).map(additionalDocument),
+    procuringProject(invoice["cac:ProjectReference"]),
   ]);
 }
 
+/** Tender or lot (BT-17) in ram:AdditionalReferencedDocument, UNTDID 1001 (EN 16931-3-3) */
+const TENDER = "50";
+
+/** Document referenced by number, optionally with its UNTDID 1001 type code */
+function referencedDocument(name: string, ref: DocumentReference | undefined, typeCode?: string) {
+  return ref ? el(name, [txt("ram:IssuerAssignedID", ref["cbc:ID"]), txt("ram:TypeCode", typeCode)]) : null;
+}
+
+/** Project (BT-11): ProcuringProjectType requires a name, EN 16931-1 has none; the CEN example CII_example5.xml writes this one */
+function procuringProject(ref: DocumentReference | undefined) {
+  return ref ? el("ram:SpecifiedProcuringProject", [txt("ram:ID", ref["cbc:ID"]), txt("ram:Name", "Project reference")]) : null;
+}
+
 /**
- * Additional supporting document (BG-24) per EN 16931-3-3: TypeCode 916 ("Related document"), elements in
- * ReferencedDocumentType order. Placed after order references and before project (HeaderTradeAgreementType).
+ * Invoiced object (BT-18, TypeCode 130, scheme BT-18-1 as ReferenceTypeCode) or additional supporting document (BG-24,
+ * TypeCode 916 "Related document") per EN 16931-3-3, elements in ReferencedDocumentType order. Placed after order
+ * references and before project (HeaderTradeAgreementType).
  */
-function supportingDocument(ref: AdditionalDocumentReference) {
+function additionalDocument(ref: AdditionalDocumentReference | InvoicedObjectReference) {
+  if ("cbc:DocumentTypeCode" in ref) {
+    return el("ram:AdditionalReferencedDocument", [
+      txt("ram:IssuerAssignedID", ref["cbc:ID"]),
+      txt("ram:TypeCode", ref["cbc:DocumentTypeCode"]),
+      txt("ram:ReferenceTypeCode", ref["cbc:ID@schemeID"]),
+    ]);
+  }
   const file = ref["cac:Attachment"];
   return el("ram:AdditionalReferencedDocument", [
     txt("ram:IssuerAssignedID", ref["cbc:ID"]),
@@ -167,7 +193,7 @@ function supportingDocument(ref: AdditionalDocumentReference) {
   ]);
 }
 
-/** Delivery (BG-13): deliver-to party (BT-70) and address, delivery date (BT-72), despatch advice (BT-16); element is required even when empty */
+/** Delivery (BG-13): deliver-to party (BT-70) and address, delivery date (BT-72), despatch (BT-16) and receiving advice (BT-15); element is required even when empty */
 function delivery(invoice: Ubl) {
   const delivered = invoice["cac:Delivery"];
   const location = list(delivered)[0]?.["cac:DeliveryLocation"]?.["cac:Address"];
@@ -176,7 +202,8 @@ function delivery(invoice: Ubl) {
     (location || name) && el("ram:ShipToTradeParty", [txt("ram:Name", name), postalAddress(location as Address | undefined)]),
     date("ram:ActualDeliverySupplyChainEvent", list(delivered)[0]?.["cbc:ActualDeliveryDate"]) &&
       el("ram:ActualDeliverySupplyChainEvent", [date("ram:OccurrenceDateTime", list(delivered)[0]?.["cbc:ActualDeliveryDate"])]),
-    ...list(invoice["cac:DespatchDocumentReference"]).map((ref) => el("ram:DespatchAdviceReferencedDocument", [txt("ram:IssuerAssignedID", ref["cbc:ID"])])),
+    referencedDocument("ram:DespatchAdviceReferencedDocument", invoice["cac:DespatchDocumentReference"]),
+    referencedDocument("ram:ReceivingAdviceReferencedDocument", invoice["cac:ReceiptDocumentReference"]),
   ]);
 }
 
@@ -246,6 +273,8 @@ function settlement(invoice: Ubl) {
         date("ram:FormattedIssueDateTime", ref["cac:InvoiceDocumentReference"]["cbc:IssueDate"], "qdt"),
       ]),
     ),
+    // BT-19
+    elIf("ram:ReceivableSpecifiedTradeAccountingAccount", [txt("ram:ID", invoice["cbc:AccountingCost"])]),
   ]);
 }
 

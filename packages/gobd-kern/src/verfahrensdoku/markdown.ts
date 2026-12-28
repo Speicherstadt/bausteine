@@ -11,10 +11,11 @@ const MARKDOWN = /[\\`*_{}[\]<>#|!~]/g;
 
 export function markdownText(text: string): string {
   // Ein Zeilenanfang wie „1.“ oder „-“ würde zur Liste, „---“ oder „===“ unter einer Zeile zur Überschrift.
-  // Zeilenumbrüche bleiben als harte Umbrüche, Leerzeilen trennen Absätze.
+  // Zeilenumbrüche bleiben als harte Umbrüche, Leerzeilen trennen Absätze. Auch ein CR allein ist ein Zeilenende
+  // (CommonMark 0.31.2, 2.1).
   return text
     .replace(MARKDOWN, (z) => `\\${z}`)
-    .split(/\r?\n/)
+    .split(/\r\n?|\n/)
     .map((zeile) =>
       zeile
         .trim()

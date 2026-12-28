@@ -243,6 +243,10 @@ describe("Markdown", () => {
     expect(markdownText("- keine Liste\n1. keine Nummer\n---")).toBe("\\- keine Liste  \n1\\. keine Nummer  \n\\---");
   });
 
+  it("Angriff: ein einzelnes CR beginnt auch eine Zeile, was dahinter steht, wird maskiert", () => {
+    expect(markdownText("Titel\r===\r- Punkt\r\n1. Nummer")).toBe("Titel  \n\\===  \n\\- Punkt  \n1\\. Nummer");
+  });
+
   it("macht aus Leerzeilen Absätze und aus Zeilenumbrüchen harte Umbrüche", () => {
     expect(markdownText("Musterstraße 1\n93047 Regensburg\n\n\nZweiter Absatz\n")).toBe("Musterstraße 1  \n93047 Regensburg\n\nZweiter Absatz");
   });
