@@ -8,6 +8,10 @@ hide:
 
 <link rel="stylesheet" href="assets/seite.css">
 
+<div class="showcase-shot showcase-shot--hero" markdown>
+![Large](bild.png)
+</div>
+
 ## Part { #part }
 
 <div id="ausgabe">without script</div>

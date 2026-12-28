@@ -82,7 +82,8 @@ Startseite (`docs/de/index.md`). In `website/public/` gehören `favicon.svg` und
 `website/public/` geht weiterhin.
 
 Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bun astro dev` die Vorschau. Wer `website/`
-typprüft, braucht dazu `@types/bun` und `typescript`: Die Quellen des Pakets nutzen die Typen von Bun.
+typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json` unter `compilerOptions` die Zeile
+`"types": ["bun"]`: Die Quellen des Pakets nutzen die Typen von Bun.
 
 ## Weitere Angaben
 

@@ -18,7 +18,7 @@ const sizesFor = (image: ImageMetadata, wide: boolean) => {
   return `(min-width: 60em) ${widest}, 100vw`;
 };
 
-const optimize = async (img: HTMLRewriterTypes.Element, hero: boolean) => {
+const optimize = async (img: HTMLRewriterTypes.Element, wide: boolean) => {
   const [src = "", anchor] = (img.getAttribute("src") ?? "").split("#");
   // Unter einem Unterpfad steht er schon davor oder auch nicht; `pictures` kennt die Adressen ohne ihn
   const url = base && src.startsWith(`${base}/`) ? src.slice(base.length) : src;
@@ -39,7 +39,7 @@ const optimize = async (img: HTMLRewriterTypes.Element, hero: boolean) => {
   const width = declared;
   img.setAttribute("src", anchor ? `${image.src}#${anchor}` : image.src);
   img.setAttribute("srcset", image.srcSet.attribute);
-  img.setAttribute("sizes", shown ? `${shown}px` : sizesFor(source, hero || (img.getAttribute("class")?.includes("showcase-cover") ?? false)));
+  img.setAttribute("sizes", shown ? `${shown}px` : sizesFor(source, wide));
   img.setAttribute("width", String(width));
   img.setAttribute("height", String(Math.round((source.height * width) / source.width)));
 };
@@ -48,7 +48,7 @@ const optimize = async (img: HTMLRewriterTypes.Element, hero: boolean) => {
  * Alle Bilder außer dem ersten laden erst, wenn sie in Sicht kommen. Das Bild oben nie: Es steht in
  * drei Fassungen da (hell, dunkel, Handy), und zu sehen ist oft nicht die erste.
  */
-export const optimizeImages = (html: string) => {
+export const optimizeImages = (html: string, fullWidth: boolean) => {
   const seen: string[] = [];
   let hero = false;
   return new HTMLRewriter()
@@ -66,7 +66,8 @@ export const optimizeImages = (html: string) => {
         if (seen.push(img.getAttribute("src") ?? "") > 1 && !cover) {
           img.setAttribute("loading", "lazy");
         }
-        await optimize(img, hero);
+        // Neben dem Menü (ohne `hide: [navigation]`) ist auch das große Bild nur so breit wie der Text
+        await optimize(img, fullWidth && (hero || (cover ?? false)));
       },
     })
     .transform(new Response(html))

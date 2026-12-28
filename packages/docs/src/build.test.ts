@@ -43,8 +43,8 @@ describe("example/, eine Sprache", () => {
     expect(page(example, "index.html")).toContain('class="dt-cards"');
   });
 
-  test("das große Bild lädt so breit, wie es dasteht", () => {
-    expect(page(example, "index.html")).toMatch(/<img(?=[^>]*alt="Aufnahme groß")(?=[^>]*sizes="\(min-width: 60em\) 90rem, 100vw")/);
+  test("das große Bild neben dem Menü lädt nur so breit wie der Text", () => {
+    expect(page(example, "index.html")).toMatch(/<img(?=[^>]*alt="Aufnahme groß")(?=[^>]*sizes="\(min-width: 60em\) 50rem, 100vw")/);
   });
 
   test("das Menü holt den aktuellen Eintrag in die Sicht", () => {
@@ -192,6 +192,8 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
 
   test("hide: [navigation] und die Sprache des Browsers nur auf der ersten Startseite", () => {
     expect(html("guide.html")).toContain('name="dt-hide-navigation"');
+    // Ohne Menü geht das große Bild über die ganze Breite
+    expect(html("guide.html")).toMatch(/<img(?=[^>]*alt="Large")(?=[^>]*sizes="\(min-width: 60em\) 90rem, 100vw")/);
     expect(html("index.html")).toContain("docs-language:/projekt");
     expect(html("index.html")).toContain('{"en":"/projekt/","de":"/projekt/de/"}');
     for (const other of ["guide.html", "de/index.html"]) expect(html(other)).not.toContain("location.replace(homes[lang]");

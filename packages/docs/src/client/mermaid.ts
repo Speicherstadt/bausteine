@@ -28,6 +28,16 @@ const draw = async (theme: "dark" | "neutral") => {
   });
 };
 
+/** Ob ein Diagramm rollt, ändert sich auch mit der Breite, etwa beim Drehen des Handys */
+const resized = new ResizeObserver((entries) => {
+  entries.forEach(({ target }) => {
+    keepReadable(target as HTMLElement);
+  });
+});
+diagrams.forEach(({ element }) => {
+  resized.observe(element);
+});
+
 /** Wartet, bis das Thema ein anderes ist als das gezeichnete (auch wenn es schon eines ist). */
 const themeChangedFrom = (drawn: string) =>
   new Promise<void>((resolve) => {
