@@ -190,3 +190,8 @@ test("eine Weiterleitung oder eine Seite mit noindex gehört nicht in die Sitema
     "sitemap.xml: versteckt.html gehört nicht hinein",
   ]);
 });
+
+test("auch das Standbild eines Videos muss da sein", () => {
+  const page = parse("a.html", '<video src="v.mp4" poster="p.png"></video>');
+  expect(brokenLinks(byPath(page), new Set(["a.html", "v.mp4"]), RULES)).toEqual(["a.html: p.png (Datei fehlt)"]);
+});

@@ -7,3 +7,5 @@ description: Die Startseite unter einem Pfad.
 ![Bild](../bild.png)
 
 [Anleitung](guide.md#part)
+
+## Ein Einstieg { #hero }

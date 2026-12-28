@@ -3,7 +3,14 @@
  * eingebunden ist (Skript, Stil, Bild, Video), muss deshalb eine Ebene höher gesucht werden; Links auf Seiten bleiben in
  * der Sprache.
  */
-const ATTRIBUTES = { "script[src]": "src", 'link[rel="stylesheet"]': "href", "img[src]": "src", "source[src]": "src", "video[src]": "src", "video[poster]": "poster" };
+const ATTRIBUTES = {
+  "script[src]": "src",
+  'link[rel="stylesheet"]': "href",
+  "img[src]": "src",
+  "source[src]": "src",
+  "video[src]": "src",
+  "video[poster]": "poster",
+};
 
 const up = (url: string) => (/^([a-z][a-z+.-]*:|\/|#)/i.test(url) ? url : `../${url}`);
 

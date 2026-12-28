@@ -116,6 +116,8 @@ export const parsePage = (path: string, html: string, site: string): Page => {
         if (id) page.ids.add(id);
         const url = element.getAttribute("href") ?? element.getAttribute("src");
         if (url) page.links.push(url.replaceAll("&amp;", "&"));
+        const poster = element.getAttribute("poster");
+        if (poster) page.links.push(poster);
         const srcset = element.getAttribute("srcset")?.split(",") ?? [];
         page.links.push(...srcset.map((entry) => entry.trim().split(" ")[0] ?? ""));
       },
