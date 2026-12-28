@@ -17,6 +17,12 @@ test("unter einem Unterpfad stimmt canonical, ob das Ziel ihn nennt oder relativ
   }
 });
 
+test("ohne öffentliche Adresse ohne canonical", async () => {
+  const page = await redirect({ site: "/doku", title: "Neu", target: "neu.html" }).text();
+  expect(page).not.toContain("canonical");
+  expect(page).toContain('location.replace("neu.html" + location.hash)');
+});
+
 test("Angriff: Titel und Ziel brechen nicht aus", async () => {
   const page = await html("</title><script>alert(1)</script>", '/"+alert(2)+"');
   expect(page).not.toContain("<script>alert(1)");

@@ -21,6 +21,12 @@ const without = (reason: string) => {
   return false as const;
 };
 
+/**
+ * In einem flachen Klon (CI ohne `fetch-depth: 0`) trägt jede ältere Datei das Datum des ältesten geholten Commits. Ohne
+ * git oder Repository: false, dort gibt es ohnehin keine Daten.
+ */
+export const isShallow = (dir: string) => spawnSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: dir, encoding: "utf-8" }).stdout?.trim() === "true";
+
 /** Datum des letzten Commits der Datei; ohne Commit (neue Seite beim Schreiben) keines. */
 export const lastCommit = (file: string, run: Run = gitLog): Date | false => {
   const { status, stdout, stderr, error } = run(file);

@@ -18,6 +18,7 @@ export default defineConfig(
     previewImage: "bild.png",
     shortLinks: true,
     llms: true,
+    movedAnchors: { guide: { "früher-hier": "setup#setup" } },
     starlight: { customCss: ["../docs/assets/eigen.css"] },
   }),
 );

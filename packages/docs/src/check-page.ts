@@ -1,5 +1,6 @@
 /** Eine gebaute Seite lesen und ihre Links den Dateien der Website zuordnen. */
 import { siteOf } from "./languages.ts";
+import { decodeHtml } from "./text.ts";
 
 export type LinkRules = {
   /** https://example.org, auch mit Unterpfad */
@@ -16,12 +17,20 @@ export type Page = {
   own: Set<string>;
   html: string;
   lang: string;
+  /** Inhalt von <title>, wie er in der Datei steht */
+  title: string;
+  /** Links im Hauptteil, ohne Kopf, Menü und Fußleiste */
+  mainLinks: string[];
   canonical: string;
   redirect: boolean;
   noindex: boolean;
+  /** Ersatzseite einer Website ohne öffentliche Adresse; sonst zeigt das canonical */
+  fallback: boolean;
   description: string;
   /** Sprache aus hreflang → Datei */
   alternates: Map<string, string>;
+  /** Umgezogene Abschnitte dieser Seite: alter Anker → Adresse */
+  moved: Record<string, string>;
   /** Die Markdown-Fassung im Kopf */
   markdown: string;
   /** Anker im Text der Seite, ohne die der Oberfläche */
@@ -30,9 +39,15 @@ export type Page = {
 
 const inside = (pathname: string, base: string) => !base || pathname === base || pathname.startsWith(`${base}/`);
 
+/** Ohne öffentliche Adresse steht ein erfundener Ursprung, damit sich Links auflösen lassen */
+const rootOf = (site: string) => {
+  const { origin, base } = siteOf(site);
+  return { origin: origin || "http://local.invalid", base };
+};
+
 /** Die Datei hinter einer Adresse der Website; außerhalb davon bleibt es die Adresse, die auf keine Datei passt. */
 export const fileOf = (url: URL, site: string) => {
-  const { origin, base } = siteOf(site);
+  const { origin, base } = rootOf(site);
   if (url.origin !== origin || !inside(url.pathname, base)) return url.href;
   return decodeURIComponent(url.pathname.slice(base.length))
     .replace(/^\//, "")
@@ -41,9 +56,15 @@ export const fileOf = (url: URL, site: string) => {
 
 /** Was im <head> über die Seite steht */
 const headReader = (rewriter: HTMLRewriter, page: Page, site: string) => {
-  const absolute = (href: string | null) => new URL(href ?? "", `${site}/`);
+  const { origin, base } = rootOf(site);
+  const absolute = (href: string | null) => new URL(href ?? "", `${origin}${base}/`);
   const own = (href: string | null) => page.own.add(href ?? "");
   rewriter
+    .on("head > title", {
+      text(chunk) {
+        page.title += chunk.text;
+      },
+    })
     .on("html", {
       element(element) {
         page.lang = element.getAttribute("lang") ?? "";
@@ -72,6 +93,7 @@ const headReader = (rewriter: HTMLRewriter, page: Page, site: string) => {
         const name = element.getAttribute("name");
         const content = element.getAttribute("content") ?? "";
         if (name === "robots") page.noindex ||= content.includes("noindex");
+        if (name === "dt-fallback") page.fallback = true;
         if (name === "description") page.description = content;
         // Das Vorschaubild ist kein Link, muss aber genauso als Datei da sein
         if (element.getAttribute("property") === "og:image") {
@@ -94,17 +116,31 @@ export const parsePage = (path: string, html: string, site: string): Page => {
     links: [],
     own: new Set(),
     lang: "",
+    title: "",
+    mainLinks: [],
     canonical: "",
     redirect: false,
     noindex: false,
+    fallback: false,
     description: "",
     alternates: new Map(),
     markdown: "",
+    moved: {},
     anchors: new Set(),
   };
   const rewriter = new HTMLRewriter();
   headReader(rewriter, page, siteOf(site).site);
   rewriter
+    .on("script[data-moved]", {
+      element(element) {
+        page.moved = JSON.parse(decodeHtml(element.getAttribute("data-moved") ?? "{}"));
+      },
+    })
+    .on("main a[href]", {
+      element(element) {
+        page.mainLinks.push((element.getAttribute("href") ?? "").replaceAll("&amp;", "&"));
+      },
+    })
     .on(".sl-markdown-content [id]", {
       element(element) {
         page.anchors.add(element.getAttribute("id") ?? "");
@@ -133,7 +169,7 @@ export const parsePage = (path: string, html: string, site: string): Page => {
  * den Unterpfad weg. Als ganze Adresse geschrieben ist das eine Nachbarseite, außer sie muss die eigene sein (`own`).
  */
 export const target = (from: string, link: string, { site, later = [] }: LinkRules, own = false) => {
-  const { origin, base } = siteOf(site);
+  const { origin, base } = rootOf(site);
   const url = new URL(link, `${origin}${base}/${from}`);
   if (url.origin !== origin) return undefined;
   if (!inside(url.pathname, base)) return own || !/^([a-z][a-z+.-]*:)?\/\//i.test(link) ? { forgot: base } : undefined;

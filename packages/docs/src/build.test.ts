@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { check, type Rules } from "./check.ts";
+import { check, hints, type Rules } from "./check.ts";
 
 const packageDir = join(import.meta.dirname, "..");
 const example = join(packageDir, "example/website");
@@ -28,6 +28,12 @@ describe("example/, eine Sprache", () => {
     expect(await check(join(example, "dist"), rules)).toEqual([]);
   });
 
+  test("Hinweise gibt es zu den Längen, zur Startseite keinen", async () => {
+    const found = (await hints(join(example, "dist"), rules)).join("\n");
+    expect(found).toContain("Zeichen");
+    expect(found).not.toContain("kein Link in die Doku");
+  });
+
   test("mit einer Sprache gibt es weder Auswahl noch hreflang", () => {
     expect(page(example, "index.html")).toContain('<html lang="de"');
     expect(page(example, "index.html")).not.toMatch(/hreflang=|class="[^"]*dt-language/);
@@ -49,6 +55,14 @@ describe("example/, eine Sprache", () => {
 
   test("das Menü holt den aktuellen Eintrag in die Sicht", () => {
     expect(page(example, "anleitung.html")).toContain('getElementById("starlight__sidebar")');
+  });
+
+  test("„Doku“ steht im Kopf und im Menü und führt auf die erste Seite nach der Startseite", () => {
+    const links = (name: string) => page(example, name).match(/<a href="[^"]*" class="dt-docs[^>]*>/g) ?? [];
+    expect(links("index.html")).toHaveLength(2);
+    expect(links("index.html").join()).toContain('href="/anleitung.html"');
+    expect(links("index.html").join()).not.toContain("aria-current");
+    for (const link of links("anleitung.html")) expect(link).toContain('aria-current="page"');
   });
 
   test("der Kopf verweist auf das Repository", () => {
@@ -92,7 +106,19 @@ describe("test/two-languages/, eine Seite nicht übersetzt", () => {
   test("die Ersatzseite verweist auf das Original und steht nicht im Suchindex", () => {
     const html = page(bilingual, "de/only-english.html");
     expect(html).toContain('<link rel="canonical" href="https://example.org/only-english.html"');
-    expect(html).not.toMatch(/data-pagefind-body|hreflang=/);
+    // Kein noindex neben einem canonical auf eine andere Seite: Die Signale widersprächen sich
+    expect(html).not.toMatch(/data-pagefind-body|hreflang=|content="noindex|application\/ld\+json/);
+    expect(page(bilingual, "only-english.html")).not.toContain("hreflang=");
+  });
+
+  test("Vorschau für X, ohne eigene Angaben WebSite auf der Startseite", () => {
+    const home = page(bilingual, "de/index.html");
+    expect(home).toContain('name="twitter:title" content="Startseite"');
+    expect(home).toMatch(/name="twitter:description" content="[^"]+"/);
+    expect(home).toContain('name="twitter:image" content="https://example.org/pictures/a.png"');
+    const data = JSON.parse(home.match(/<script type="application\/ld\+json">(.*?)<\/script>/)?.[1] ?? "{}");
+    expect(data).toMatchObject({ "@type": "WebSite", name: "Example", url: "https://example.org/de/", inLanguage: "de" });
+    expect(page(bilingual, "only-english.html")).not.toContain("application/ld+json");
   });
 
   test("Bilder aus einem eigenen Ordner kommen als WebP in mehreren Breiten", () => {
@@ -122,6 +148,12 @@ describe("test/two-languages/, eine Seite nicht übersetzt", () => {
     expect((await checkWith(file, change)).join("\n")).toContain(problem);
   });
 
+  test("mit dates: false fehlt das Datum ohne Meldung, etwa ohne git im Container", async () => {
+    const undated = (html: string) => html.replaceAll("<time datetime=", "<time ");
+    expect(await checkWith("index.html", undated)).toContain("index.html: Datum fehlt");
+    expect(await checkWith("index.html", undated, { dates: false })).toEqual([]);
+  });
+
   test("die Prüfung meldet, was das Projekt verlangt und fehlt", async () => {
     const same = (html: string) => html;
     const problems = await checkWith("index.html", same, { everywhere: ["Impressum"], required: [["index.html", "Preis"]] });
@@ -138,6 +170,11 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
     expect(await check(join(subpath, "dist"), rules)).toEqual([]);
   });
 
+  test("„Doku“ bleibt in der Sprache und unter dem Unterpfad", () => {
+    expect(html("de/index.html")).toMatch(/<a href="\/projekt\/de\/guide\.html" class="dt-docs[^>]*>\s*Doku\s*<\/a>/);
+    expect(html("adr/decision.html")).toMatch(/<a href="\/projekt\/guide\.html" class="dt-docs[^>]*aria-current="true"/);
+  });
+
   test("alle Adressen tragen den Unterpfad", () => {
     const home = html("index.html");
     expect(home).toContain('<link rel="canonical" href="https://example.org/projekt/"');
@@ -146,6 +183,22 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
     expect(home).toContain('href="/projekt/sitemap.xml"');
     expect(home).toMatch(/<img[^>]*src="\/projekt\/_astro\/[^"]*\.webp/);
     expect(html("sitemap.xml")).toContain("<loc>https://example.org/projekt/guide.html</loc>");
+  });
+
+  test("eine Seite in einer Gruppe des Menüs nennt ihren Weg, die erste Seite der Gruppe nicht", () => {
+    const data = JSON.parse(html("setup.html").match(/<script type="application\/ld\+json">(.*?)<\/script>/)?.[1] ?? "{}");
+    expect(data.itemListElement.map(({ name, item }: Record<string, string>) => [name, item])).toEqual([
+      ["Subpath", "https://example.org/projekt/"],
+      ["Operations", "https://example.org/projekt/guide.html"],
+      ["Setup", "https://example.org/projekt/setup.html"],
+    ]);
+    expect(html("guide.html")).not.toContain("BreadcrumbList");
+  });
+
+  test("umgezogene Abschnitte: Das Skript steht nur auf der alten Seite, je Sprache mit eigenem Ziel", () => {
+    expect(html("guide.html")).toContain('data-moved="{&quot;früher-hier&quot;:&quot;/projekt/setup.html#setup&quot;}"');
+    expect(html("de/guide.html")).toContain("/projekt/de/setup.html#setup");
+    expect(html("setup.html")).not.toContain("data-moved");
   });
 
   test("Dateien aus docs/ liegen unter derselben Adresse, andere nicht", () => {
@@ -248,11 +301,81 @@ test("ohne Repository baut die Website, und die Prüfung meldet die fehlenden Da
   try {
     cpSync(join(packageDir, "example"), copy, { recursive: true });
     const website = join(copy, "website");
+    rmSync(join(website, "public/robots.txt"));
+    writeFileSync(join(copy, "docs/anleitung.md"), `${readFileSync(join(copy, "docs/anleitung.md"), "utf-8")}\n\`\`\`caddy\nexample.org {\n}\n\`\`\`\n`);
     // Wie ein eingehängter Worktree, dessen Verzeichnis von git fehlt
     const { stdout, stderr } = await build(website, { GIT_DIR: join(copy, "fehlt") });
     expect(stdout + stderr).toContain("ohne Änderungsdatum");
+    expect(stdout + stderr).not.toContain("language could not be found");
+    expect(page(website, "robots.txt")).toContain("Sitemap: https://example.org/sitemap.xml");
     expect(await check(join(website, "dist"), { site: "https://example.org", languages: ["de"] })).toContain("anleitung.html: Datum fehlt");
   } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("ohne Adresse und Repository: noindex, keine Sitemap, kein Verweis auf GitHub, und die Prüfung findet nichts", async () => {
+  const copy = mkdtempSync(join(packageDir, "test/tmp-"));
+  try {
+    cpSync(join(packageDir, "test/two-languages"), copy, { recursive: true });
+    const website = join(copy, "website");
+    rmSync(join(website, "public/robots.txt"));
+    rmSync(join(website, "dist"), { recursive: true, force: true });
+    const config = join(website, "astro.config.ts");
+    const changed = readFileSync(config, "utf-8")
+      .replace('site: "https://example.org"', 'site: "/doku/"')
+      .replace('title: "Example"', 'title: "Handbuch Warenwirtschaft"')
+      .replace(/ +repo: .*\n/, "    llms: true,\n");
+    writeFileSync(config, changed);
+    const { stdout, stderr } = await build(website);
+    expect(stdout + stderr).not.toContain("Sterne und Forks");
+    const rules = { site: "/doku", languages: ["en", "de"], llms: true };
+    // Die Kopie hat keine Commits
+    expect((await check(join(website, "dist"), rules)).filter((problem) => !problem.includes("Datum fehlt"))).toEqual([]);
+    for (const file of ["sitemap.xml", "robots.txt"]) expect(existsSync(join(website, "dist", file))).toBe(false);
+    for (const name of ["index.html", "de/only-english.html"]) {
+      const html = page(website, name);
+      expect(html).toContain('name="robots" content="noindex"');
+      expect(html).toContain('name="dt-long-title"');
+      expect(html).not.toMatch(/rel="canonical"|rel="sitemap"|og:url|og:image|hreflang="|application\/ld\+json|github\.com|class="dt-repo|dt-menu-footer"/);
+    }
+    expect(page(website, "index.html")).toContain('href="/doku/only-english.html" class="dt-docs"');
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("lastmod aus dem letzten Commit der Datei, im flachen Klon keines: Jede Seite trüge das Datum des neuesten", async () => {
+  const source = mkdtempSync(join(tmpdir(), "docs-flach-"));
+  const copy = mkdtempSync(join(packageDir, "test/tmp-"));
+  try {
+    cpSync(join(packageDir, "example"), source, { recursive: true, filter: (path) => !/(node_modules|dist|\.astro)$/.test(path) });
+    const git = (cwd: string, date: string, ...args: string[]) =>
+      promisify(execFile)("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", ...args], {
+        cwd,
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+      });
+    await git(source, "2020-01-01T12:00:00Z", "init", "--quiet");
+    await git(source, "2020-01-01T12:00:00Z", "add", ".");
+    await git(source, "2020-01-01T12:00:00Z", "commit", "--quiet", "-m", "alt");
+    writeFileSync(join(source, "neu.txt"), "neu");
+    await git(source, "2024-01-01T12:00:00Z", "add", ".");
+    await git(source, "2024-01-01T12:00:00Z", "commit", "--quiet", "-m", "neu");
+    const website = join(copy, "website");
+    const clone = async (...depth: string[]) => {
+      rmSync(copy, { recursive: true, force: true });
+      await git(packageDir, "2024-01-01T12:00:00Z", "clone", "--quiet", ...depth, `file://${source}`, copy);
+      await build(website);
+    };
+    await clone();
+    expect(page(website, "sitemap.xml")).toContain("<loc>https://example.org/anleitung.html</loc><lastmod>2020-01-01T12:00:00.000Z</lastmod>");
+    await clone("--depth", "1");
+    expect(page(website, "sitemap.xml")).toContain("<loc>https://example.org/anleitung.html</loc>");
+    expect(page(website, "sitemap.xml")).not.toContain("<lastmod>");
+    // Das Datum unter der Seite bleibt, sonst meldete check „Datum fehlt“ in jeder CI ohne ganze Historie
+    expect(page(website, "anleitung.html")).toContain('<time datetime="2024-01-01');
+  } finally {
+    rmSync(source, { recursive: true, force: true });
     rmSync(copy, { recursive: true, force: true });
   }
 }, 60_000);

@@ -6,12 +6,12 @@ Name, Farbe, Menü, Fußleiste und Texte.
 
 **Was drin ist**
 
-- **Aussehen:** Kopf mit Repository, Version, Sternen und Forks, Hell/Dunkel, Sprache, Suche, Fußleiste, breites Layout, Startseite in Bildern (`showcase-…`)
+- **Aussehen:** Kopf mit „Doku“, Repository, Version, Sternen und Forks, Hell/Dunkel, Sprache, Suche, Fußleiste, breites Layout, Startseite in Bildern (`showcase-…`)
 - **Markdown wie in MkDocs und auf GitHub:** die Quellen bleiben, wie sie sind ([Markdown](#markdown))
 - **Bilder:** PNG als WebP in passenden Breiten, ein Klick öffnet die Galerie der Seite
 - **Sprachen:** die erste ohne Präfix, jede weitere unter `/de/`; nicht übersetzte Seiten zeigen den Text der ersten Sprache. Wer die Startseite öffnet, landet in der Sprache des Browsers; eine Wahl im Sprachmenü geht immer vor
-- **Suchmaschinen:** Titel, Vorschaubild, `canonical`, `hreflang`, Sitemap, schema.org
-- **Prüfung der gebauten Seiten:** kaputte Links und Anker, Übersetzungen mit anderen Ankern als das Original, fremde Schriften und CDNs
+- **Suchmaschinen:** Titel, Vorschaubild (auch für X), `canonical`, `hreflang`, Sitemap mit Änderungsdatum, schema.org (`BreadcrumbList` auf Seiten in einer Gruppe des Menüs)
+- **Prüfung der gebauten Seiten:** kaputte Links und Anker, Übersetzungen mit anderen Ankern als das Original, fremde Schriften und CDNs; Hinweise für Suchmaschinen
 
 Schriften und Mermaid kommen aus npm und von der eigenen Adresse. Nach Sternen und Forks fragt nur der Build bei GitHub;
 ohne Antwort fehlen die Zahlen. `GITHUB_TOKEN` in der Umgebung hebt das Limit für Anfragen an.
@@ -77,13 +77,24 @@ export const collections = {
 ```
 
 Jede Seite braucht im Front Matter eine `description:`. Je weiterer Sprache gibt es mindestens eine übersetzte
-Startseite (`docs/de/index.md`). In `website/public/` gehören `favicon.svg` und `robots.txt` mit der Zeile
-`Sitemap: https://example.org/sitemap.xml`. Bilder und andere Dateien aus `docs/` nennt `files`; ein Verweis in
+Startseite (`docs/de/index.md`). In `website/public/` gehört `favicon.svg`; `robots.txt` mit der Adresse der Sitemap
+erzeugt das Paket, wenn keine eigene da ist. Bilder und andere Dateien aus `docs/` nennt `files`; ein Verweis in
 `website/public/` geht weiterhin.
 
 Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bun astro dev` die Vorschau. Wer `website/`
 typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json` unter `compilerOptions` die Zeile
 `"types": ["bun"]`: Die Quellen des Pakets nutzen die Typen von Bun.
+
+## Internes Handbuch
+
+Ohne öffentliche Adresse steht statt `site: "https://…"` nur der Unterpfad, unter dem eine App die Seiten ausliefert
+(`site: "/doku"`), an der Wurzel nichts. Dann tragen alle Seiten `noindex`; `canonical`, `hreflang`, Sitemap,
+`robots.txt`, Vorschaubild und schema.org entfallen. `runCheck` bekommt dieselbe Angabe (`site: "/doku"`).
+
+Ohne `repo` gibt es keinen Link zu GitHub, keine Sterne, kein „Seite bearbeiten“ und beim Bauen keine Anfrage dorthin.
+
+Ein Name über 16 Zeichen steht am Handy in zwei Zeilen, getrennt nur zwischen Wörtern. Was auch so nicht passt, etwa ein sehr
+langes einzelnes Wort, endet mit „…“.
 
 ## Weitere Angaben
 
@@ -91,15 +102,17 @@ typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json`
 |---|---|
 | `accent.button` | `true`: der Hauptknopf (`.md-button--primary`) trägt die Akzentfarbe statt Schwarz oder Weiß; `light` und `dark` dann als `#rrggbb` |
 | `version` | steht im Kopf neben dem Repository |
+| `docsLink` | wohin „Doku“ (sonst „Docs“) im Kopf führt: Datei ohne `.md`; `false` ohne Link. Vorgabe: die erste Seite im Menü nach der Startseite. Passt er am Handy nicht neben den Namen, steht er oben im Menü |
 | `footer` | Satz unter dem Logo, Spalten mit Links, Rechtliches; jeder Text einmal oder je Sprache |
 | `icons` | Symbole der Karten: Seite → SVG, etwa aus `lucide-static` |
 | `files` | was aus `docs/` unter derselben Adresse ausgeliefert wird: `["*.png", "assets/**", "robots.txt"]`; versteckte Dateien nie, auch nicht über einen Verweis |
 | `pictures` | welche Bilder in `docs/` als WebP kommen, ein Muster oder mehrere (`["*.png", "screenshots/**/*.png"]`), sonst alle PNG in `docs/screenshots/`; ausliefern muss sie `files` oder `website/public/` |
 | `docsDir` | der Ordner der Quellen neben `website/`, sonst `docs`; derselbe gehört an `docsLoader({ …, docsDir })` |
+| `movedAnchors` | umgezogene Abschnitte, etwa beim Teilen einer langen Seite: `{ mail: { filter: "regeln", urlaub: "regeln#abwesenheit" } }` schickt `mail.html#filter` auf `regeln.html#filter` und `#urlaub` auf `regeln.html#abwesenheit`, in jeder Sprache; `runCheck` prüft, dass das Ziel da ist und der alte Anker weg |
 | `shortLinks` | `true`: `/api/` führt auf `api.html` |
 | `llms` | `true` oder `{ intro }`: `llms.txt` und jede Seite auch als `.md` |
 | `previewImage` | Vorschaubild geteilter Links, wo die Seite kein eigenes hat |
-| `structuredData` | schema.org-Angaben der Startseite je Sprache; das Vorschaubild kommt als `image` dazu, außer neben `@graph` |
+| `structuredData` | schema.org-Angaben der Startseite je Sprache, sonst `WebSite`; das Vorschaubild kommt als `image` dazu, außer neben `@graph` |
 | `starlight` | alles Weitere für Starlight: `logo`, `favicon`, `social`, eigene Bausteine; `social` ersetzt den Link auf `repo` im Kopf |
 
 `createRoutes({ site, languages })` rechnet die Adressen je Sprache aus, etwa für die Fußleiste:
@@ -107,7 +120,8 @@ typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json`
 umgezogenen Seite.
 
 `site` darf einen Unterpfad haben (`https://example.org/projekt`); dann liegt alles darunter, auch Links, die in den
-Quellen mit `/` beginnen. Eine Datei in `website/public/` wie `robots.txt` nennt die Adresse mit Unterpfad.
+Quellen mit `/` beginnen. Eine eigene `robots.txt` nennt die Adresse mit Unterpfad; Suchmaschinen lesen sie allerdings nur an der Wurzel einer
+Domain.
 
 ## Front Matter
 
@@ -139,6 +153,10 @@ nach den Stilen des Pakets; wer eine Regel überschreibt, braucht mindestens der
 | `<div markdown>`, `<p markdown>` | Markdown im HTML; `<div class="grid cards" markdown>` um eine Liste gibt Karten |
 | `:material-…:`, `:octicons-…:`, `:fontawesome-…:`, `:simple-…:` | Symbol aus `symbols`; fehlt es, bricht der Build ab |
 | ` ```mermaid ` | Diagramm |
+| ` ```caddy `, ` ```caddyfile ` | Farben wie nginx |
+
+In Tabellen dürfen am Handy nur Codewörter über 14 Zeichen umbrechen (Code aus rohem HTML überall); was dann noch
+nicht passt, scrollt in der Tabelle.
 
 Außerdem wird eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, zu Karten.
 
@@ -171,12 +189,17 @@ await runCheck("dist", {
   // Nach Bedarf:
   llms: true, // mit der Option `llms`: llms.txt, und jede Seite nennt ihre Markdown-Fassung
   picturesPerLanguage: true, // übersetzte Seiten zeigen nur Bilder aus docs/screenshots/de/
+  dates: false, // ohne git gebaut: fehlende Änderungsdaten nicht melden
   everywhere: ["/impressum/"], // muss auf jeder Seite stehen, etwa aus `footer`
   later: ["/demo/"], // kommt erst nach dem Build dazu
   required: [["index.html", "application/ld+json"]], // muss in dieser Datei stehen, hier aus `structuredData`
 });
 ```
 
+Hinweise machen den Build nicht rot: Titel über 60 Zeichen (mit Projektnamen), Beschreibung unter 70 oder über 160,
+doppelte Titel oder Beschreibungen in einer Sprache und eine Startseite, deren Text in keine andere Seite führt.
+
 Das Datum unter jeder Seite kommt aus dem letzten Commit ihrer Datei. Die CI braucht deshalb die ganze Historie
 (`fetch-depth: 0`). Ohne git oder außerhalb eines Repositorys (Container, eingehängter Worktree) baut die Website mit
-einem Hinweis im Log und ohne Datum; `check` meldet dann „Datum fehlt“.
+einem Hinweis im Log und ohne Datum; `check` meldet dann „Datum fehlt“, außer mit `dates: false`. In einem flachen Klon
+steht kein `lastmod` in der Sitemap.

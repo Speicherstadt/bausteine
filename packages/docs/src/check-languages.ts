@@ -1,6 +1,6 @@
 /** Sprachen: lang, hreflang, Ersatzseiten, Anker der Übersetzungen und die Sitemap. */
 import { fileOf, type Page } from "./check-page.ts";
-import { siteOf } from "./languages.ts";
+import { isPublic, siteOf } from "./languages.ts";
 
 type Rules = { site: string; languages: readonly string[]; picturesPerLanguage?: boolean };
 
@@ -47,9 +47,10 @@ const foreignPictures = ({ path, html }: Page, lang: string, site: string) => {
 /** Eine Seite unter /de/ ist eine Übersetzung oder verweist mit canonical auf die in der ersten Sprache. */
 const translationProblems = (page: Page, pages: Map<string, Page>, { site, languages, picturesPerLanguage }: Rules) => {
   const { lang, original: path } = languageOf(page.path, languages);
-  if (page.canonical !== page.path) {
+  const open = isPublic(site);
+  if (open ? page.canonical !== page.path : page.fallback) {
     return [
-      ...(page.canonical === path ? [] : [`${page.path}: canonical falsch`]),
+      ...(!open || page.canonical === path ? [] : [`${page.path}: canonical falsch`]),
       ...(page.alternates.size ? [`${page.path}: hreflang auf einer nicht übersetzten Seite`] : []),
       ...(page.html.includes("data-pagefind-body") ? [`${page.path}: Ersatzseite steht im Suchindex`] : []),
     ];
@@ -61,7 +62,7 @@ const translationProblems = (page: Page, pages: Map<string, Page>, { site, langu
   const extra = only(page.anchors, original.anchors);
   return [
     ...(picturesPerLanguage ? foreignPictures(page, lang, site) : []),
-    ...(page.alternates.size ? [] : [`${page.path}: hreflang fehlt`]),
+    ...(!open || page.alternates.size ? [] : [`${page.path}: hreflang fehlt`]),
     ...(missing === "–" && extra === "–" ? [] : [`${page.path}: Anker anders als in ${path} (nur dort: ${missing}; nur hier: ${extra})`]),
   ];
 };

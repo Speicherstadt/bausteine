@@ -1,0 +1,25 @@
+---
+// „Doku“ im Kopf; am Handy steht er oben im Menü, wenn er neben dem Namen keinen Platz hat (client/docs-fit.ts).
+import { docsPage } from "virtual:docs-theme";
+import { docsLabel, docsLink } from "../docs-link.ts";
+import { routes } from "../routes.ts";
+
+type Props = { class?: string };
+const { class: className } = Astro.props;
+const { id, lang, sidebar } = Astro.locals.starlightRoute;
+const { page, lang: current } = routes.splitRoute(id === "404" ? "" : id);
+const link = docsLink({
+  sidebar,
+  target: typeof docsPage === "string" ? routes.pagePath(docsPage, current) : docsPage,
+  home: routes.pagePath("index", current),
+  page: id === "404" ? undefined : routes.pagePath(page, current),
+});
+---
+
+{
+  link && (
+    <a href={link.href} class:list={["dt-docs", className]} aria-current={link.current}>
+      {docsLabel(lang)}
+    </a>
+  )
+}

@@ -2,11 +2,17 @@
 // Nach Starlights Menü, das seine gemerkte Position schon beim Lesen der Seite setzt: Ist der aktuelle Eintrag dann
 // nicht zu sehen, rollt die Leiste noch vor dem ersten Bild zu ihm.
 import Default from "@astrojs/starlight/components/Sidebar.astro";
+import { fitDocsLink } from "../client/docs-fit.ts";
 import { revealCurrent } from "../client/sidebar.ts";
+import DocsLink from "./DocsLink.astro";
 
 // Am Handy beim ersten Öffnen: requestAnimationFrame läuft, wenn das Menü da, aber noch nicht gezeichnet ist
 const script = `(()=>{const reveal=${revealCurrent.toString()};const pane=document.getElementById("starlight__sidebar");if(!pane)return;reveal(pane);const first=(event)=>{if(event.newState!=="open")return;pane.removeEventListener("beforetoggle",first);requestAnimationFrame(()=>reveal(pane))};pane.addEventListener("beforetoggle",first)})()`;
+// Vor dem ersten Bild, und noch einmal, wenn die Schrift da ist oder das Fenster sich ändert
+const fit = `(()=>{const fit=()=>(${fitDocsLink.toString()})(document.documentElement);fit();document.fonts.ready.then(fit);addEventListener("resize",fit)})()`;
 ---
 
+<DocsLink class="dt-docs-menu" />
 <Default><slot /></Default>
+<script is:inline set:html={fit} aria-hidden="true"></script>
 <script is:inline set:html={script} aria-hidden="true"></script>

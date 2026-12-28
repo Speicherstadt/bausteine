@@ -5,19 +5,26 @@
  */
 export type Route = { page: string; lang: string };
 
+/** Eine Website mit öffentlicher Adresse; sonst ist `site` nur ihr Unterpfad, etwa ein Handbuch in einer App */
+export const isPublic = (site: string) => /^https?:/.test(site);
+
+const PLAIN = /^(\/(?!\.{1,2}(\/|$))[A-Za-z0-9._~-]+)*$/;
+
 /**
  * `site` in Ursprung und Unterpfad („/projekt“, ohne Unterpfad ""). Ein Schrägstrich am Ende ist egal. Der Unterpfad
  * landet in Seiten und Dateinamen, deshalb nur schlichte Zeichen, und so geschrieben, wie der Browser ihn liest.
+ * Ohne öffentliche Adresse beginnt `site` mit /, und `origin` ist leer.
  */
 export const siteOf = (input: string) => {
   const text = input.replace(/\/$/, "");
-  const url = URL.canParse(text) ? new URL(text) : undefined;
-  const base = url?.pathname.replace(/\/$/, "") ?? "";
-  const plain = base === "" || /^(\/[A-Za-z0-9._~-]+)+$/.test(base);
-  if (!url || !/^https?:$/.test(url.protocol) || !plain || `${url.origin}${base}` !== text) {
-    throw new Error(`site: „${input}“ muss eine Adresse wie https://example.org oder https://example.org/projekt sein`);
+  const local = input.startsWith("/");
+  const url = !local && URL.canParse(text) ? new URL(text) : undefined;
+  const base = local ? text : (url?.pathname.replace(/\/$/, "") ?? "");
+  const valid = local ? PLAIN.test(base) : url && /^https?:$/.test(url.protocol) && `${url.origin}${base}` === text;
+  if (!valid || !PLAIN.test(base)) {
+    throw new Error(`site: „${input}“ muss eine Adresse wie https://example.org/projekt oder nur ein Unterpfad wie /projekt sein`);
   }
-  return { site: text, origin: url.origin, base };
+  return { site: local ? base || "/" : text, origin: url?.origin ?? "", base };
 };
 
 /** Sonst entstünden Adressen, die niemand findet. */
@@ -28,7 +35,8 @@ const assertSupported = (languages: readonly string[]) => {
 
 export const createRoutes = ({ site, languages }: { site: string; languages: readonly string[] }) => {
   assertSupported(languages);
-  const { origin, base, site: whole } = siteOf(site);
+  const { origin, base } = siteOf(site);
+  const whole = `${origin}${base}`;
   const [root = "en", ...others] = languages;
 
   /** `route.id` von Starlight ("" und "de" sind die Startseiten) oder die id eines Eintrags aus docs/ */
