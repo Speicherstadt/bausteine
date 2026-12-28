@@ -7,7 +7,7 @@ Name, Farbe, Menü, Fußleiste und Texte.
 **Was drin ist**
 
 - **Aussehen:** Kopf mit Repository, Version, Sternen und Forks, Hell/Dunkel, Sprache, Suche, Fußleiste, breites Layout, Startseite in Bildern (`showcase-…`)
-- **Markdown mit Zusätzen von Python-Markdown:** `{ #anker .klasse }`, Kästen (`!!! note`, `tip`, `warning`, `danger`; andere brechen den Build ab), `??? question`, `<div markdown>`, dazu Links auf `seite.md` und Mermaid; eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, wird zu Karten
+- **Markdown wie in MkDocs und auf GitHub:** die Quellen bleiben, wie sie sind ([Markdown](#markdown))
 - **Bilder:** PNG als WebP in passenden Breiten, ein Klick öffnet die Galerie der Seite
 - **Sprachen:** die erste ohne Präfix, jede weitere unter `/de/`; nicht übersetzte Seiten zeigen den Text der ersten Sprache
 - **Suchmaschinen:** Titel, Vorschaubild, `canonical`, `hreflang`, Sitemap, schema.org
@@ -97,6 +97,34 @@ Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bu
 `createRoutes({ site, languages })` rechnet die Adressen je Sprache aus, etwa für die Fußleiste:
 `routes.inEveryLanguage("installation")`. `redirect()` aus `@speicherstadt/docs/redirect` baut die Weiterleitung einer
 umgezogenen Seite.
+
+## Markdown
+
+| Schreibweise | wird |
+|---|---|
+| `> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION` | Kasten; mit eigenem Titel dahinter, mit `-` oder `+` aufklappbar |
+| `!!! typ "Titel"`, `??? typ`, `???+ typ` | Kasten, aufklappbar; alle Typen von Material, unbekannte brechen den Build ab |
+| `=== "Titel"` | Tabs; ohne JavaScript steht alles untereinander, `===!` beginnt eine neue Gruppe |
+| `{ #anker .klasse target=_blank }` | Attribute an Überschrift, Link, Bild, Hervorhebung oder Absatz |
+| `<div markdown>`, `<p markdown>` | Markdown im HTML; `<div class="grid cards" markdown>` um eine Liste gibt Karten |
+| `:material-…:`, `:octicons-…:`, `:fontawesome-…:`, `:simple-…:` | Symbol aus `symbols`; fehlt es, bricht der Build ab |
+| ` ```mermaid ` | Diagramm |
+
+Außerdem wird eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, zu Karten.
+
+Links auf `seite.md` und relative Bilder gelten wie auf GitHub, auch aus Unterordnern und in rohem HTML. Bilder liegen
+auf der Website an der Wurzel (`docs/adr/x.png` unter `/adr/x.png`); Unterordner gehören in `pattern` und `nav`.
+
+In `docsConfig`:
+
+```ts
+// Anker wie bei pymdownx.slugs.slugify (case: lower): Umlaute bleiben. Vorgabe "ascii", wie Python-Markdown
+anchors: "unicode",
+// Name ohne Doppelpunkte → SVG, etwa aus den Dateien von Material Design Icons
+symbols: { "material-bug-outline": bugOutline },
+// Titel der Kästen sind deutsch oder englisch; für weitere Sprachen:
+boxTitles: { fr: { note: "Note", important: "Important" } },
+```
 
 ## Gebaute Seiten prüfen
 

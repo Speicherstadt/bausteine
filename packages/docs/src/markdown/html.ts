@@ -5,13 +5,18 @@
 import { fenceAfter } from "./fence.ts";
 
 const OPEN_MARKDOWN = /^( *<(?:div|section|article|figure)\b[^>]*?) +markdown(?:="(?:1|block)")?([^>]*>) *$/;
-const PARAGRAPH = /^( *)<p\b([^>]*?) +markdown(?:="(?:1|span)")?([^>]*)>/;
+const PARAGRAPH = /^( *)<p\b((?:[^>"]|"[^"]*")*?) +markdown(?:="(?:1|span)")?((?:[^>"]|"[^"]*")*)>/;
 const TAGS = /<(\/?)(?:div|section|article|figure)\b[^>]*>/g;
 
 /** class="a b" id="c" → { .a .b #c } */
 const attributeList = (attributes: string) => {
-  const classes = /\bclass="([^"]*)"/.exec(attributes)?.[1]?.split(/\s+/).filter(Boolean) ?? [];
-  const id = /\bid="([^"]*)"/.exec(attributes)?.[1];
+  // Nur Namen: Alles andere stünde danach als Text im Markdown und damit als HTML auf der Seite
+  const classes =
+    /\bclass="([^"]*)"/
+      .exec(attributes)?.[1]
+      ?.split(/\s+/)
+      .filter((name) => /^[\w-]+$/.test(name)) ?? [];
+  const id = /\bid="([\w-]+)"/.exec(attributes)?.[1];
   const list = [...(id ? [`#${id}`] : []), ...classes.map((name) => `.${name}`)];
   return list.length ? `{ ${list.join(" ")} }` : "";
 };
@@ -36,6 +41,22 @@ const paragraphs = (lines: string[]) => {
     const list = attributeList(before + after);
     out.push("", ...inner.filter((text) => text.trim()), ...(list ? [indent + list] : []), "");
     at = end;
+  }
+  return out;
+};
+
+const INLINE_OPEN = /^ {0,3}<(?:a|span|em|strong|b|i|kbd|sup|sub|small|abbr)\b[^>]*>\s*$/i;
+
+/** Ein Tag im Fließtext allein auf seiner Zeile: Für CommonMark begänne damit ein Block aus rohem HTML */
+const inlineTags = (lines: string[]) => {
+  const out: string[] = [];
+  let fence = "";
+  for (let at = 0; at < lines.length; at++) {
+    let line = lines[at] ?? "";
+    fence = fenceAfter(line, fence);
+    // Mit der nächsten Zeile verbunden, wenn dort Markdown steht
+    while (!fence && INLINE_OPEN.test(line) && /^\s*(!?\[|[*_`\p{L}])/u.test(lines[at + 1] ?? "")) line += (lines[++at] ?? "").trimStart();
+    out.push(line);
   }
   return out;
 };
@@ -79,4 +100,4 @@ const containers = (lines: string[]) => {
   return out;
 };
 
-export const translateHtml = (lines: string[]) => containers(paragraphs(lines));
+export const translateHtml = (lines: string[]) => containers(paragraphs(inlineTags(lines)));

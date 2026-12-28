@@ -91,4 +91,14 @@ describe("Attribute und HTML mit Markdown", () => {
   test('<div align="center"> mit Markdown zwischen Leerzeilen bleibt wie auf GitHub', async () => {
     expect(await html("<div>\n\n**fett**\n\n</div>")).toContain("<strong>fett</strong>");
   });
+
+  test("ein <a> allein auf seiner Zeile verschluckt das Markdown darin nicht", async () => {
+    const out = await html('<div markdown>\n<a href="demo/">\n![a](a.png)\n![b](b.png)\n</a>\n</div>');
+    expect(out.match(/<img /g)).toHaveLength(2);
+    expect(out).toContain('<a href="demo/">');
+  });
+
+  test("Angriff: ein Klassenwert an <p markdown> wird nicht zu HTML", async () => {
+    expect(await html('<p class="<script>alert(1)</script> ok" markdown>x</p>')).toBe('<p class="ok">x</p>');
+  });
 });
