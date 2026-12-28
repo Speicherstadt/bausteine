@@ -1,9 +1,10 @@
 /** Der Kopf jeder Seite für Suchmaschinen und Link-Vorschauen (WhatsApp, Signal, Mail, LinkedIn). */
-import { llms, previewImage, site, structuredData } from "virtual:docs-theme";
+import { description, llms, previewImage, site, structuredData, title } from "virtual:docs-theme";
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { homeScript, languageKey } from "./home-language.ts";
 import { pageUrl } from "./markdown/links.ts";
 import { redirectPaths, routes, translations } from "./routes.ts";
+import { breadcrumbs, website } from "./seo.ts";
 import { scriptJson, structured, textIn } from "./text.ts";
 
 type Route = Parameters<Parameters<typeof defineRouteMiddleware>[0]>[0]["locals"]["starlightRoute"];
@@ -42,6 +43,14 @@ const redirectHead = (target: string, url: string): Head => [
   { tag: "script", attrs: {}, content: `const to=${scriptJson(target)};location.replace(location.hash?to.split("#")[0]+location.hash:to)` },
 ];
 
+const jsonLd = (data: object): Head[number] => ({ tag: "script", attrs: { type: "application/ld+json" }, content: scriptJson(data) });
+
+/** X (Twitter) und manche Vorschauen lesen nur ihre eigenen Angaben; was ein Projekt in `head` selbst setzt, bleibt */
+const twitter = (head: Head, values: Record<string, string | undefined>): Head =>
+  Object.entries(values).flatMap(([name, content]) =>
+    content && !head.some(({ attrs }) => attrs?.name === `twitter:${name}`) ? [meta("name", `twitter:${name}`, content)] : [],
+  );
+
 /** Nur auf der Startseite der ersten Sprache, früh, damit die falsche nicht aufblitzt (home-language.ts) */
 const toOwnLanguage = (head: Head): Head => {
   const paths = Object.fromEntries([root, ...others].map((lang) => [lang, pagePath("index", lang)]));
@@ -57,6 +66,17 @@ const assertNoRedirects = async (entries: Entry[], lang: string) => {
   if (listed) throw new Error(`nav: ${listed.href} ist eine Weiterleitung und gehört nicht ins Menü`);
 };
 
+/** Die Angaben des Projekts, sonst WebSite, sofern es nicht selbst welche in `head` setzt */
+const homeData = (route: Route, lang: string, url: string, image: string | undefined) => {
+  const given = structuredData?.[lang];
+  if (!given && route.head.some(({ attrs }) => attrs?.type === "application/ld+json")) return undefined;
+  const fallback = website({ name: title, url, lang, description: route.entry.data.description ?? description });
+  return structured(given ?? fallback, image);
+};
+
+const subpageData = (route: Route, lang: string, { indexed }: { indexed: boolean }) =>
+  indexed ? breadcrumbs({ sidebar: route.sidebar, origin: new URL(site).origin, home: { name: title, url: address("index", lang) } }) : undefined;
+
 export const onRequest = defineRouteMiddleware(async (context) => {
   const route = context.locals.starlightRoute;
   const data = route.entry.data as typeof route.entry.data & { og_title?: string; image?: string; redirect?: string; hideNavigation?: boolean };
@@ -71,20 +91,18 @@ export const onRequest = defineRouteMiddleware(async (context) => {
   const url = address(page, textLang);
   const picture = data.image ?? (previewImage && textIn(textLang, previewImage));
   const image = picture && `${site}/${picture}`;
-  const found: Head = [link({ rel: "canonical", href: url }), meta("property", "og:url", url)];
-  if (llms && !route.isFallback) found.push(link({ rel: "alternate", type: "text/markdown", href: markdownAddress(page, lang) }));
+  const own: Head = [link({ rel: "canonical", href: url }), meta("property", "og:url", url)];
+  if (llms && !route.isFallback) own.push(link({ rel: "alternate", type: "text/markdown", href: markdownAddress(page, lang) }));
   const added: Head = [
     meta("property", "og:type", isHome ? "website" : "article"),
     meta("property", "og:locale", locale(lang)),
     meta("property", "og:title", data.og_title ?? data.title),
     ...(image ? [meta("property", "og:image", image)] : []),
     link({ rel: "sitemap", href: `${base}/sitemap.xml` }),
-    ...(redirect ? redirectHead(redirect, address(page, lang)) : is404 ? [meta("name", "robots", "noindex")] : found),
+    ...(redirect ? redirectHead(redirect, address(page, lang)) : is404 ? [meta("name", "robots", "noindex")] : own),
     ...(data.hideNavigation ? [meta("name", "dt-hide-navigation", "true")] : []),
     ...(translated && !route.isFallback ? alternates(page, translated).map(([hreflang, href]) => link({ rel: "alternate", hreflang, href })) : []),
-    ...(isHome && structuredData?.[lang]
-      ? [{ tag: "script", attrs: { type: "application/ld+json" }, content: scriptJson(structured(structuredData[lang], image)) } as const]
-      : []),
+    ...twitter(route.head, { title: data.og_title ?? data.title, description: data.description ?? description, image }),
   ];
   if (route.isFallback) {
     // Eine Kopie: den Eintrag teilt sich die Ersatzseite mit der eigentlichen
@@ -96,6 +114,9 @@ export const onRequest = defineRouteMiddleware(async (context) => {
     if (entry) entry.href = home(entry.href);
   });
   const head = [...route.head.filter((entry) => !isReplaced(entry)), ...added];
+  // Nach den Adressen oben: Das Menü nennt jetzt auch die Startseite „/“
+  const found = isHome ? homeData(route, lang, url, image) : subpageData(route, lang, { indexed: !(is404 || redirect || route.isFallback) });
+  if (found) head.push(jsonLd(found));
   const asksLanguage = others.length > 0 && isHome && lang === root && !redirect;
   route.head = asksLanguage ? toOwnLanguage(head) : head;
 });

@@ -5,12 +5,14 @@ import { createRoutes } from "./languages.ts";
 
 export const routes = createRoutes({ site, languages });
 
-type Entry = { id: string; data: { redirect?: string | undefined } };
+type Entry = { id: string; data: { redirect?: string | undefined; lastUpdated?: Date | boolean | undefined } };
 
 /** Die Seiten aus docs/ (ohne Ersatzseiten), die gefunden werden sollen: ohne Weiterleitungen und 404 */
 export const indexedPages = async () => {
   const entries: Entry[] = await getCollection("docs");
-  return entries.filter(({ id, data }) => !data.redirect && id !== "404").map(({ id }) => ({ id, ...routes.splitRoute(id) }));
+  return entries
+    .filter(({ id, data }) => !data.redirect && id !== "404")
+    .map(({ id, data }) => ({ id, updated: data.lastUpdated instanceof Date ? data.lastUpdated : undefined, ...routes.splitRoute(id) }));
 };
 
 /** Die Adressen aller Weiterleitungen in einer Sprache */

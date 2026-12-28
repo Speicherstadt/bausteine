@@ -10,7 +10,7 @@ Name, Farbe, Menü, Fußleiste und Texte.
 - **Markdown wie in MkDocs und auf GitHub:** die Quellen bleiben, wie sie sind ([Markdown](#markdown))
 - **Bilder:** PNG als WebP in passenden Breiten, ein Klick öffnet die Galerie der Seite
 - **Sprachen:** die erste ohne Präfix, jede weitere unter `/de/`; nicht übersetzte Seiten zeigen den Text der ersten Sprache. Wer die Startseite öffnet, landet in der Sprache des Browsers; eine Wahl im Sprachmenü geht immer vor
-- **Suchmaschinen:** Titel, Vorschaubild, `canonical`, `hreflang`, Sitemap, schema.org
+- **Suchmaschinen:** Titel, Vorschaubild (auch für X), `canonical`, `hreflang`, Sitemap mit Änderungsdatum, schema.org (`BreadcrumbList` auf Seiten in einer Gruppe des Menüs)
 - **Prüfung der gebauten Seiten:** kaputte Links und Anker, Übersetzungen mit anderen Ankern als das Original, fremde Schriften und CDNs
 
 Schriften und Mermaid kommen aus npm und von der eigenen Adresse. Nach Sternen und Forks fragt nur der Build bei GitHub;
@@ -100,7 +100,7 @@ typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json`
 | `shortLinks` | `true`: `/api/` führt auf `api.html` |
 | `llms` | `true` oder `{ intro }`: `llms.txt` und jede Seite auch als `.md` |
 | `previewImage` | Vorschaubild geteilter Links, wo die Seite kein eigenes hat |
-| `structuredData` | schema.org-Angaben der Startseite je Sprache; das Vorschaubild kommt als `image` dazu, außer neben `@graph` |
+| `structuredData` | schema.org-Angaben der Startseite je Sprache, sonst `WebSite`; das Vorschaubild kommt als `image` dazu, außer neben `@graph` |
 | `starlight` | alles Weitere für Starlight: `logo`, `favicon`, `social`, eigene Bausteine; `social` ersetzt den Link auf `repo` im Kopf |
 
 `createRoutes({ site, languages })` rechnet die Adressen je Sprache aus, etwa für die Fußleiste:

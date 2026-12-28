@@ -100,7 +100,20 @@ describe("test/two-languages/, eine Seite nicht übersetzt", () => {
   test("die Ersatzseite verweist auf das Original und steht nicht im Suchindex", () => {
     const html = page(bilingual, "de/only-english.html");
     expect(html).toContain('<link rel="canonical" href="https://example.org/only-english.html"');
-    expect(html).not.toMatch(/data-pagefind-body|hreflang=/);
+    // Kein noindex neben einem canonical auf eine andere Seite: Die Signale widersprächen sich
+    expect(html).not.toMatch(/data-pagefind-body|hreflang=|content="noindex|application\/ld\+json/);
+    expect(page(bilingual, "only-english.html")).not.toContain("hreflang=");
+  });
+
+  test("Sitemap mit Datum, Vorschau für X, ohne eigene Angaben WebSite auf der Startseite", () => {
+    expect(page(bilingual, "sitemap.xml")).toMatch(/<loc>https:\/\/example\.org\/<\/loc><lastmod>\d{4}-\d\d-\d\dT[\d:.]+Z<\/lastmod>/);
+    const home = page(bilingual, "de/index.html");
+    expect(home).toContain('name="twitter:title" content="Startseite"');
+    expect(home).toMatch(/name="twitter:description" content="[^"]+"/);
+    expect(home).toContain('name="twitter:image" content="https://example.org/pictures/a.png"');
+    const data = JSON.parse(home.match(/<script type="application\/ld\+json">(.*?)<\/script>/)?.[1] ?? "{}");
+    expect(data).toMatchObject({ "@type": "WebSite", name: "Example", url: "https://example.org/de/", inLanguage: "de" });
+    expect(page(bilingual, "only-english.html")).not.toContain("application/ld+json");
   });
 
   test("Bilder aus einem eigenen Ordner kommen als WebP in mehreren Breiten", () => {
@@ -159,6 +172,16 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
     expect(home).toContain('href="/projekt/sitemap.xml"');
     expect(home).toMatch(/<img[^>]*src="\/projekt\/_astro\/[^"]*\.webp/);
     expect(html("sitemap.xml")).toContain("<loc>https://example.org/projekt/guide.html</loc>");
+  });
+
+  test("eine Seite in einer Gruppe des Menüs nennt ihren Weg, die erste Seite der Gruppe nicht", () => {
+    const data = JSON.parse(html("setup.html").match(/<script type="application\/ld\+json">(.*?)<\/script>/)?.[1] ?? "{}");
+    expect(data.itemListElement.map(({ name, item }: Record<string, string>) => [name, item])).toEqual([
+      ["Subpath", "https://example.org/projekt/"],
+      ["Operations", "https://example.org/projekt/guide.html"],
+      ["Setup", "https://example.org/projekt/setup.html"],
+    ]);
+    expect(html("guide.html")).not.toContain("BreadcrumbList");
   });
 
   test("Dateien aus docs/ liegen unter derselben Adresse, andere nicht", () => {

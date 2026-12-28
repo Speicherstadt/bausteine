@@ -6,10 +6,11 @@ const link = ([lang, href]: readonly [string, string]) => `<xhtml:link rel="alte
 export const GET: APIRoute = async () => {
   const translated = await translations();
   const urls = (await indexedPages())
-    .map(({ page, lang }) => {
+    .map(({ page, lang, updated }) => {
       const others = translated.get(page);
       const links = others ? routes.alternates(page, others).map(link).join("") : "";
-      return `  <url><loc>${routes.address(page, lang)}</loc>${links}</url>`;
+      const lastmod = updated ? `<lastmod>${updated.toISOString()}</lastmod>` : "";
+      return `  <url><loc>${routes.address(page, lang)}</loc>${lastmod}${links}</url>`;
     })
     .sort();
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>
