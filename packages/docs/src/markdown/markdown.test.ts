@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { createMarkdownProcessor } from "@astrojs/markdown-remark";
 import { rehypeHeadingSlugs, slugify } from "./rehype.ts";
-import { imageUrl, pageUrl, remarkPythonMarkdown } from "./remark.ts";
+import { imageUrl, pageUrl } from "./links.ts";
+import { remarkPythonMarkdown } from "./remark.ts";
 import { translateSource } from "./source.ts";
 
 const processor = await createMarkdownProcessor({
@@ -48,8 +49,8 @@ test("Bilder aus docs/ liegen an der Wurzel, auch von docs/de/ aus", () => {
 
 describe("Hinweiskästen und Klappfragen", () => {
   test("!!! wird ein Kasten, auch in einer Liste", () => {
-    expect(translateSource('!!! warning "T"\n    a\n\n    b\n\nc')).toBe(":::caution[T]\na\n\nb\n:::\n\nc");
-    expect(translateSource("- x\n\n    !!! note\n        a")).toBe("- x\n\n    :::note\n    a\n    :::");
+    expect(translateSource('!!! warning "T"\n    a\n\n    b\n\nc')).toBe("> [!!warning] T\n>\n> a\n>\n> b\n\nc");
+    expect(translateSource("- x\n\n    !!! note\n        a")).toBe("- x\n\n    > [!!note]\n    >\n    > a");
   });
 
   test("??? wird <details>", async () => {
@@ -67,10 +68,6 @@ describe("Hinweiskästen und Klappfragen", () => {
   test("auch <div markdown> in einem Codeblock bleibt", () => {
     const source = "```html\n<div markdown>\nx\n</div>\n```";
     expect(translateSource(source)).toBe(source);
-  });
-
-  test("ein unbekannter Typ bricht den Build ab", () => {
-    expect(() => translateSource("!!! abstract\n    a")).toThrow("abstract");
   });
 });
 

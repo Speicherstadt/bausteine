@@ -1,5 +1,6 @@
 import type { StarlightUserConfig } from "@astrojs/starlight/types";
 import type { CardIcons } from "./markdown/cards.ts";
+import type { MarkdownOptions } from "./markdown/remark.ts";
 import type { Nav } from "./nav.ts";
 import type { Text } from "./text.ts";
 
@@ -16,6 +17,8 @@ export type Footer = {
 export type ThemeOptions = {
   /** https://example.org oder mit Unterpfad https://example.org/projekt */
   site: string;
+  /** Der Ordner der Quellen neben website/, Vorgabe docs; derselbe gehört an `docsLoader` */
+  docsDir?: string;
   /** Kürzel → Name; die erste Sprache liegt ohne Präfix, die weiteren unter /<kürzel>/ und in docs/<kürzel>/ */
   languages: Readonly<Record<string, string>>;
   /** Farbe für Links, den aktiven Menüpunkt und Kanten; als Text auf Weiß und auf Schwarz lesbar (4,5:1) */
@@ -37,14 +40,15 @@ export type ThemeOptions = {
   structuredData?: Readonly<Record<string, object>>;
 };
 
-export type DocsOptions = ThemeOptions & {
-  title: string;
-  description: string;
-  nav: Nav;
-  /** Symbole der Karten: Seite → SVG, etwa { mail: Mail } aus lucide-static */
-  icons?: CardIcons;
-  /** Das Repository auf GitHub, für den Kopf und „Seite bearbeiten“; die Website liegt darin in website/ */
-  repo: string;
-  /** Alles Weitere für Starlight, etwa logo, favicon und social (ersetzt den Link auf `repo`) */
-  starlight?: Omit<StarlightUserConfig, "title" | "description" | "sidebar" | "locales" | "defaultLocale">;
-};
+export type DocsOptions = ThemeOptions &
+  MarkdownOptions & {
+    title: string;
+    description: string;
+    nav: Nav;
+    /** Symbole der Karten: Seite → SVG, etwa { mail: Mail } aus lucide-static */
+    icons?: CardIcons;
+    /** Das Repository auf GitHub, für den Kopf und „Seite bearbeiten“; die Website liegt darin in website/ */
+    repo: string;
+    /** Alles Weitere für Starlight, etwa logo, favicon und social (ersetzt den Link auf `repo`) */
+    starlight?: Omit<StarlightUserConfig, "title" | "description" | "sidebar" | "locales" | "defaultLocale">;
+  };

@@ -2,6 +2,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { StarlightPlugin } from "@astrojs/starlight/types";
+import { docsDirOf } from "./docs-dir.ts";
 import { assertPatterns } from "./files.ts";
 import { extraFiles } from "./integration.ts";
 import type { DocsOptions } from "./options.ts";
@@ -17,6 +18,7 @@ const modules = (options: DocsOptions, stats: RepoStats | undefined): Record<str
   const { site, title, description, nav, version, footer, previewImage, structuredData, pictures = "screenshots/**/*.png" } = options;
   const llms = options.llms === true ? {} : options.llms || undefined;
   const values = { site, title, description, nav, llms, languages: Object.keys(options.languages), version, footer, stats, previewImage, structuredData };
+  const docsDir = docsDirOf(options.docsDir);
   const patterns = [pictures].flat();
   assertPatterns(patterns, "pictures");
   return {
@@ -24,8 +26,8 @@ const modules = (options: DocsOptions, stats: RepoStats | undefined): Record<str
       .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
       .join("\n"),
     // Schlüssel wie /../docs/screenshots/mail.png; die Adresse auf der Website beginnt hinter docs
-    "virtual:docs-theme/pictures": `const files = import.meta.glob(${JSON.stringify(patterns.map((pattern) => `/../docs/${pattern}`))}, { eager: true });
-export const pictures = new Map(Object.entries(files).map(([file, image]) => [file.slice(file.indexOf("/docs/") + 5), image.default]));`,
+    "virtual:docs-theme/pictures": `const files = import.meta.glob(${JSON.stringify(patterns.map((pattern) => `/../${docsDir}/${pattern}`))}, { eager: true });
+export const pictures = new Map(Object.entries(files).map(([file, image]) => [file.slice(${`/../${docsDir}`.length}), image.default]));`,
   };
 };
 
@@ -56,7 +58,7 @@ export const docsTheme = (options: DocsOptions): StarlightPlugin => ({
                 ssr: { noExternal: ["@speicherstadt/docs"] },
                 // Nur für `astro dev`: Mermaid braucht Vites Umwandlung, die Bilder und das Logo liegen neben website/
                 optimizeDeps: { include: ["@speicherstadt/docs > mermaid"] },
-                server: { fs: { allow: [".", "../docs"] } },
+                server: { fs: { allow: [".", `../${docsDirOf(options.docsDir)}`] } },
               },
             });
           },
@@ -70,7 +72,7 @@ export const docsTheme = (options: DocsOptions): StarlightPlugin => ({
         customCss: [
           installed("@fontsource-variable/geist/index.css"),
           installed("@fontsource-variable/geist-mono/index.css"),
-          ...["tokens", "layout", "navigation", "menu", "content", "showcase", "footer", "gallery"].map((name) => file(`./styles/${name}.css`)),
+          ...["tokens", "layout", "navigation", "menu", "content", "tabs", "showcase", "footer", "gallery"].map((name) => file(`./styles/${name}.css`)),
           ...(config.customCss ?? []),
         ],
         head: [

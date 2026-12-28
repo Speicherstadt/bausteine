@@ -197,3 +197,73 @@ pre.mermaid:not([data-processed]) {
 .dt-card-text a {
   position: relative;
 }
+
+/* Aufklappbare Kästen (markdown/boxes.ts), in den Farben von Starlights Hinweisen */
+.sl-markdown-content details.dt-details {
+  --dt-box: var(--sl-color-blue);
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--dt-box) 30%, transparent);
+  border-inline-start: 0.25rem solid var(--dt-box);
+  border-radius: 0.75rem;
+  background: color-mix(in oklab, var(--dt-box) 9%, transparent);
+}
+
+.sl-markdown-content details.dt-details--tip {
+  --dt-box: var(--sl-color-purple);
+}
+
+.sl-markdown-content details.dt-details--caution {
+  --dt-box: var(--sl-color-orange);
+}
+
+.sl-markdown-content details.dt-details--danger {
+  --dt-box: var(--sl-color-red);
+}
+
+.sl-markdown-content details.dt-details > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Symbole (markdown/symbols.ts); Symbole aus Linien behalten ihr fill="none" */
+.sl-markdown-content .dt-icon > svg {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: text-bottom;
+}
+
+.sl-markdown-content .dt-icon > svg:not([fill]) {
+  fill: currentcolor;
+}
+
+.sl-markdown-content .dt-icon.lg > svg {
+  width: 1.75em;
+  height: 1.75em;
+}
+
+.sl-markdown-content .dt-icon.middle > svg {
+  vertical-align: middle;
+}
+
+/* <div class="grid cards" markdown>: je Listenpunkt eine Karte */
+.sl-markdown-content .grid.cards > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 0.875rem;
+  padding: 0;
+  list-style: none;
+}
+
+.sl-markdown-content .grid.cards > ul > li {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--dt-line);
+  border-radius: 0.875rem;
+  background: var(--dt-card);
+}
+
+.sl-markdown-content .grid.cards > ul > li > hr {
+  margin-block: 0.75rem;
+  border-color: var(--dt-line);
+}

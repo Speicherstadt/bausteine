@@ -7,9 +7,9 @@ Name, Farbe, Menü, Fußleiste und Texte.
 **Was drin ist**
 
 - **Aussehen:** Kopf mit Repository, Version, Sternen und Forks, Hell/Dunkel, Sprache, Suche, Fußleiste, breites Layout, Startseite in Bildern (`showcase-…`)
-- **Markdown mit Zusätzen von Python-Markdown:** `{ #anker .klasse }`, Kästen (`!!! note`, `tip`, `warning`, `danger`; andere brechen den Build ab), `??? question`, `<div markdown>`, dazu Links auf `seite.md` und Mermaid; eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, wird zu Karten
+- **Markdown wie in MkDocs und auf GitHub:** die Quellen bleiben, wie sie sind ([Markdown](#markdown))
 - **Bilder:** PNG als WebP in passenden Breiten, ein Klick öffnet die Galerie der Seite
-- **Sprachen:** die erste ohne Präfix, jede weitere unter `/de/`; nicht übersetzte Seiten zeigen den Text der ersten Sprache
+- **Sprachen:** die erste ohne Präfix, jede weitere unter `/de/`; nicht übersetzte Seiten zeigen den Text der ersten Sprache. Wer die Startseite öffnet, landet in der Sprache des Browsers; eine Wahl im Sprachmenü geht immer vor
 - **Suchmaschinen:** Titel, Vorschaubild, `canonical`, `hreflang`, Sitemap, schema.org
 - **Prüfung der gebauten Seiten:** kaputte Links und Anker, Übersetzungen mit anderen Ankern als das Original, fremde Schriften und CDNs
 
@@ -75,10 +75,10 @@ export const collections = {
 };
 ```
 
-Jede Seite braucht im Front Matter eine `description:`. `title:`, `og_title:`, `image:` und `hide: [toc]` gehen dazu.
-Je weiterer Sprache gibt es mindestens eine
-übersetzte Startseite (`docs/de/index.md`). In `website/public/` gehören `favicon.svg`, ein Verweis auf
-`docs/screenshots` und `robots.txt` mit der Zeile `Sitemap: https://example.org/sitemap.xml`.
+Jede Seite braucht im Front Matter eine `description:`. Je weiterer Sprache gibt es mindestens eine übersetzte
+Startseite (`docs/de/index.md`). In `website/public/` gehören `favicon.svg` und `robots.txt` mit der Zeile
+`Sitemap: https://example.org/sitemap.xml`. Bilder und andere Dateien aus `docs/` nennt `files`; ein Verweis in
+`website/public/` geht weiterhin.
 
 Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bun astro dev` die Vorschau.
 
@@ -89,7 +89,11 @@ Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bu
 | `version` | steht im Kopf neben dem Repository |
 | `footer` | Satz unter dem Logo, Spalten mit Links, Rechtliches; jeder Text einmal oder je Sprache |
 | `icons` | Symbole der Karten: Seite → SVG, etwa aus `lucide-static` |
-| `pictures` | welche Bilder in `docs/` als WebP kommen, sonst alle PNG in `docs/screenshots/`; auch sie brauchen einen Verweis in `website/public/` |
+| `files` | was aus `docs/` unter derselben Adresse ausgeliefert wird: `["*.png", "assets/**", "robots.txt"]` |
+| `pictures` | welche Bilder in `docs/` als WebP kommen, ein Muster oder mehrere (`["*.png", "screenshots/**/*.png"]`), sonst alle PNG in `docs/screenshots/`; ausliefern muss sie `files` oder `website/public/` |
+| `docsDir` | der Ordner der Quellen neben `website/`, sonst `docs`; derselbe gehört an `docsLoader({ …, docsDir })` |
+| `shortLinks` | `true`: `/api/` führt auf `api.html` |
+| `llms` | `true` oder `{ intro }`: `llms.txt` und jede Seite auch als `.md` |
 | `previewImage` | Vorschaubild geteilter Links, wo die Seite kein eigenes hat |
 | `structuredData` | schema.org-Angaben der Startseite je Sprache |
 | `starlight` | alles Weitere für Starlight: `logo`, `favicon`, `social`, eigene Bausteine; `social` ersetzt den Link auf `repo` im Kopf |
@@ -97,6 +101,56 @@ Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bu
 `createRoutes({ site, languages })` rechnet die Adressen je Sprache aus, etwa für die Fußleiste:
 `routes.inEveryLanguage("installation")`. `redirect()` aus `@speicherstadt/docs/redirect` baut die Weiterleitung einer
 umgezogenen Seite.
+
+`site` darf einen Unterpfad haben (`https://example.org/projekt`); dann liegt alles darunter, auch Links, die in den
+Quellen mit `/` beginnen. Eine Datei in `website/public/` wie `robots.txt` nennt die Adresse mit Unterpfad.
+
+## Front Matter
+
+| Angabe | wird |
+|---|---|
+| `description` | Pflicht: Text für Suchmaschinen |
+| `title`, sonst der Name in `nav`, sonst die erste `#`-Überschrift | Titel; die Seite muss nicht in `nav` stehen |
+| `og_title`, `image` | Titel und Vorschaubild geteilter Links |
+| `redirect` (oder `weiterleitung`) | die Seite leitet sofort dorthin und behält den Anker; nicht in Menü, Suche und Sitemap |
+| `search: { exclude: true }` | nicht in der Suche |
+| `hide: [navigation, toc]` | ohne Menü an der Seite oder ohne Inhaltsverzeichnis |
+
+Eigene Skripte und Stile einer Seite (`<script src="assets/x.js">`) laufen; `files` muss sie nennen.
+
+## Eigenes Aussehen
+
+Was nur ein Projekt braucht, steht in seinem CSS: `starlight: { customCss: ["./src/styles/projekt.css"] }`. Es kommt
+nach den Stilen des Pakets; wer eine Regel überschreibt, braucht mindestens deren Spezifität
+(`.sl-markdown-content .x`). Farben und Abstände heißen `--sl-…` und `--dt-…`, nicht `--md-…`.
+
+## Markdown
+
+| Schreibweise | wird |
+|---|---|
+| `> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION` | Kasten; mit eigenem Titel dahinter, mit `-` oder `+` aufklappbar |
+| `!!! typ "Titel"`, `??? typ`, `???+ typ` | Kasten, aufklappbar; `""` als Titel lässt ihn weg; alle Typen von Material, unbekannte brechen den Build ab |
+| `=== "Titel"` | Tabs; ohne JavaScript steht alles untereinander, `===!` beginnt eine neue Gruppe |
+| `{ #anker .klasse target=_blank }` | Attribute an Überschrift, Link, Bild, Hervorhebung oder Absatz |
+| `<div markdown>`, `<p markdown>` | Markdown im HTML; `<div class="grid cards" markdown>` um eine Liste gibt Karten |
+| `:material-…:`, `:octicons-…:`, `:fontawesome-…:`, `:simple-…:` | Symbol aus `symbols`; fehlt es, bricht der Build ab |
+| ` ```mermaid ` | Diagramm |
+
+Außerdem wird eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, zu Karten.
+
+Links auf `seite.md` und relative Bilder gelten wie auf GitHub, auch aus Unterordnern und in rohem HTML. Bilder liegen
+auf der Website an der Wurzel (`docs/adr/x.png` unter `/adr/x.png`); Unterordner gehören in `pattern` und `nav`.
+
+In `docsConfig`:
+
+```ts
+// Anker wie bei pymdownx.slugs.slugify (case: lower): Umlaute bleiben. Vorgabe "ascii", wie Python-Markdown
+anchors: "unicode",
+// Name ohne Doppelpunkte → SVG, etwa aus den Dateien von Material Design Icons
+symbols: { "material-bug-outline": bugOutline },
+// Titel der Kästen sind deutsch oder englisch; für weitere Sprachen:
+boxTitles: { fr: { note: "Note", important: "Important" } },
+```
 
 ## Gebaute Seiten prüfen
 
@@ -110,6 +164,7 @@ await runCheck("dist", {
   site: "https://example.org",
   languages: ["en", "de"],
   // Nach Bedarf:
+  llms: true, // mit der Option `llms`: llms.txt, und jede Seite nennt ihre Markdown-Fassung
   picturesPerLanguage: true, // übersetzte Seiten zeigen nur Bilder aus docs/screenshots/de/
   everywhere: ["/impressum/"], // muss auf jeder Seite stehen, etwa aus `footer`
   later: ["/demo/"], // kommt erst nach dem Build dazu

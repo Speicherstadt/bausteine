@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -193,6 +193,30 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
       const nav = join(copy, "website/src/nav.ts");
       writeFileSync(nav, readFileSync(nav, "utf-8").replace('["guide", "Guide", "Anleitung"]', '["old", "Old", "Alt"]'));
       await expect(build(join(copy, "website"))).rejects.toThrow("Weiterleitung");
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("die Quellen liegen in handbuch/, eine Seite behält Punkt und Großbuchstaben im Namen", async () => {
+    const copy = mkdtempSync(join(packageDir, "test/tmp-"));
+    try {
+      cpSync(join(packageDir, "test/subpath"), copy, { recursive: true });
+      renameSync(join(copy, "docs"), join(copy, "handbuch"));
+      writeFileSync(join(copy, "handbuch/Stand-1.2.md"), "---\ndescription: Stand\n---\n\n# Stand\n\n![Bild](bild.png)\n");
+      const change = (file: string, from: string, to: string) => {
+        const path = join(copy, "website", file);
+        writeFileSync(path, readFileSync(path, "utf-8").replace(from, to));
+      };
+      change("astro.config.ts", "nav,\n", 'nav,\n    docsDir: "handbuch",\n');
+      change("astro.config.ts", "../docs/assets", "../handbuch/assets");
+      change("src/content.config.ts", "titles, pattern", 'titles, docsDir: "handbuch", pattern');
+      const website = join(copy, "website");
+      await build(website);
+      const html = page(website, "Stand-1.2.html");
+      expect(html).toContain("/projekt/_astro/bild.");
+      expect(html).toContain("https://github.com/example/example/edit/main/handbuch/Stand-1.2.md");
+      expect(existsSync(join(website, "dist/assets/seite.js"))).toBe(true);
     } finally {
       rmSync(copy, { recursive: true, force: true });
     }

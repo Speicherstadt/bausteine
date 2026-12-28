@@ -1,0 +1,45 @@
+/* Inhalts-Tabs (markdown/boxes.ts, client/tabs.ts) */
+.sl-markdown-content .dt-tablist {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--dt-line);
+}
+
+.sl-markdown-content .dt-tablist > [role="tab"] {
+  flex: none;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+  cursor: pointer;
+  outline-offset: -2px;
+}
+
+.sl-markdown-content .dt-tablist > [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--dt-accent);
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+.sl-markdown-content :is(.dt-tablist, .dt-tab-title) + * {
+  margin-top: 1rem;
+}
+
+/* Ohne Skript */
+.sl-markdown-content .dt-tab-title {
+  font-weight: 600;
+}
+
+@media print {
+  .sl-markdown-content .dt-tablist {
+    display: none;
+  }
+
+  .sl-markdown-content .dt-tab[hidden],
+  .sl-markdown-content .dt-tab-title[hidden] {
+    display: block;
+  }
+}

@@ -12,6 +12,7 @@ const html = await optimizeImages(isFallback ? await fromFallback(content) : con
 
 <script>
   import "../client/tables.ts";
+  import "../client/tabs.ts";
   // Mermaid ist groß: nur auf Seiten mit Diagramm laden
   if (document.querySelector("pre.mermaid")) import("../client/mermaid.ts");
 </script>

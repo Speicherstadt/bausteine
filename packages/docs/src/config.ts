@@ -2,6 +2,7 @@ import { rename } from "node:fs/promises";
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import type { AstroIntegration, AstroUserConfig } from "astro";
+import { docsDirOf } from "./docs-dir.ts";
 import { createRoutes, siteOf } from "./languages.ts";
 import { rehypeCards } from "./markdown/cards.ts";
 import { rehypeHeadingSlugs } from "./markdown/rehype.ts";
@@ -32,7 +33,9 @@ const locales = (languages: DocsOptions["languages"]) => {
 /** Die ganze Konfiguration einer Doku-Website: `export default defineConfig(docsConfig({ … }))` in astro.config.ts */
 export const docsConfig = (options: DocsOptions): AstroUserConfig => {
   const { title, description, languages, nav, icons, repo, starlight: more = {} } = options;
+  const { anchors, symbols, boxTitles } = options;
   const { site, origin, base } = siteOf(options.site);
+  const docsDir = docsDirOf(options.docsDir);
   const codes = Object.keys(languages);
   // Bricht früh ab, wenn Adresse oder Kürzel nicht gehen
   const { others } = createRoutes({ site, languages: codes });
@@ -46,9 +49,11 @@ export const docsConfig = (options: DocsOptions): AstroUserConfig => {
       // Python-Markdown setzt keine typografischen Zeichen, also auch hier keine
       processor: unified({
         smartypants: false,
-        // `base` gehört vor Bild-Adressen, die an der Wurzel beginnen
-        remarkPlugins: [[remarkPythonMarkdown, { base }]],
-        rehypePlugins: [rehypeHeadingSlugs, [rehypeCards, icons]],
+        remarkPlugins: [[remarkPythonMarkdown, { base, docsDir, languages: codes, symbols, boxTitles }]],
+        rehypePlugins: [
+          [rehypeHeadingSlugs, { anchors }],
+          [rehypeCards, icons],
+        ],
       }),
     },
     integrations: [
@@ -63,7 +68,7 @@ export const docsConfig = (options: DocsOptions): AstroUserConfig => {
         description,
         defaultLocale: "root",
         locales: locales(languages),
-        markdown: { processedDirs: ["../docs"] },
+        markdown: { processedDirs: [`../${docsDir}`] },
         sidebar: sidebar(nav, codes),
         plugins: [docsTheme({ ...options, site }), ...(more.plugins ?? [])],
       }),
