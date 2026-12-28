@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +9,7 @@ import { check, type Rules } from "./check.ts";
 const packageDir = join(import.meta.dirname, "..");
 const example = join(packageDir, "example/website");
 const bilingual = join(packageDir, "test/two-languages/website");
+const subpath = join(packageDir, "test/subpath/website");
 const page = (website: string, name: string) => readFileSync(join(website, "dist", name), "utf-8");
 
 const build = (website: string) =>
@@ -18,7 +19,7 @@ const build = (website: string) =>
     env: { PATH: process.env.PATH, HOME: process.env.HOME, ASTRO_TELEMETRY_DISABLED: "1", NODE_ENV: "production" },
   });
 
-beforeAll(() => Promise.all([example, bilingual].map(build)), 90_000);
+beforeAll(() => Promise.all([example, bilingual, subpath].map(build)), 90_000);
 
 describe("example/, eine Sprache", () => {
   const rules = { site: "https://example.org", languages: ["de"], everywhere: ["Impressum"] };
@@ -119,4 +120,81 @@ describe("test/two-languages/, eine Seite nicht übersetzt", () => {
     expect(problems).toContain("only-english.html: „Impressum“ fehlt");
     expect(problems).toContain("index.html: „Preis“ fehlt");
   });
+});
+
+describe("test/subpath/, unter https://example.org/projekt/", () => {
+  const rules: Rules = { site: "https://example.org/projekt/", languages: ["en", "de"], later: ["/demo/"], llms: true };
+  const html = (name: string) => page(subpath, name);
+
+  test("die Prüfung findet nichts", async () => {
+    expect(await check(join(subpath, "dist"), rules)).toEqual([]);
+  });
+
+  test("alle Adressen tragen den Unterpfad", () => {
+    const home = html("index.html");
+    expect(home).toContain('<link rel="canonical" href="https://example.org/projekt/"');
+    expect(home).toContain('hreflang="de" href="https://example.org/projekt/de/"');
+    expect(home).toContain('content="https://example.org/projekt/bild.png"');
+    expect(home).toContain('href="/projekt/sitemap.xml"');
+    expect(home).toMatch(/<img[^>]*src="\/projekt\/_astro\/[^"]*\.webp/);
+    expect(html("sitemap.xml")).toContain("<loc>https://example.org/projekt/guide.html</loc>");
+  });
+
+  test("Dateien aus docs/ liegen unter derselben Adresse, andere nicht", () => {
+    for (const file of ["bild.png", "assets/seite.js", "assets/seite.css", "robots.txt"]) expect(existsSync(join(subpath, "dist", file))).toBe(true);
+    expect(existsSync(join(subpath, "dist/index.md.bak"))).toBe(false);
+    expect(html("guide.html")).toContain('<script type="module" src="assets/seite.js"></script>');
+  });
+
+  test("eine Ersatzseite lädt dieselben Skripte und Stile", () => {
+    expect(html("de/guide.html")).toContain('<script type="module" src="../assets/seite.js"></script>');
+    expect(html("de/guide.html")).toContain('href="../assets/seite.css"');
+  });
+
+  test("die Weiterleitung nimmt den Anker mit und ist weder in Sitemap noch Suche", () => {
+    const moved = html("old.html");
+    expect(moved).toContain('content="0; url=guide.html#part"');
+    expect(moved).toContain('const to="guide.html#part";location.replace(location.hash?to.split("#")[0]+location.hash:to)');
+    expect(moved).toContain('<meta name="robots" content="noindex"');
+    expect(moved).not.toMatch(/data-pagefind-body|text\/markdown/);
+    expect(html("sitemap.xml")).not.toContain("old.html");
+    expect(existsSync(join(subpath, "dist/old.md"))).toBe(false);
+  });
+
+  test("eine Seite ohne Eintrag im Menü heißt wie ihre Überschrift, die einmal dasteht", () => {
+    const decision = html("adr/decision.html");
+    expect(decision).toContain("<title>Decision: files from docs - Subpath</title>");
+    expect(decision.match(/<h1\b/g)).toHaveLength(1);
+    expect(decision).not.toContain("data-pagefind-body");
+    expect(html("sitemap.xml")).toContain("adr/decision.html");
+  });
+
+  test("kurze Adressen, llms.txt und Markdown", () => {
+    expect(html("guide/index.html")).toContain("url=../guide.html");
+    expect(html("llms.txt")).toContain("## Operations\n\n- [Guide](https://example.org/projekt/guide.md): ");
+    expect(html("guide.md")).toContain("url: https://example.org/projekt/guide.html\n---\n\n# Guide");
+    expect(html("de/index.md")).toContain('title: "Startseite"');
+    expect(html("guide.html")).toContain('<link rel="alternate" type="text/markdown" href="https://example.org/projekt/guide.md"');
+  });
+
+  test("hide: [navigation] und die Sprache des Browsers nur auf der ersten Startseite", () => {
+    expect(html("guide.html")).toContain('name="dt-hide-navigation"');
+    expect(html("index.html")).toContain("docs-language:/projekt");
+    expect(html("index.html")).toContain('{"en":"/projekt/","de":"/projekt/de/"}');
+    for (const other of ["guide.html", "de/index.html"]) expect(html(other)).not.toContain("location.replace(homes[lang]");
+    expect(page(bilingual, "index.html")).toContain("docs-language:/");
+    expect(page(example, "index.html")).not.toContain("docs-language:");
+  });
+
+  test("Angriff: eine Seite in nav, die weiterleitet, bricht den Build ab", async () => {
+    const copy = mkdtempSync(join(packageDir, "test/tmp-"));
+    try {
+      cpSync(join(packageDir, "test/subpath"), copy, { recursive: true });
+      const nav = join(copy, "website/src/nav.ts");
+      writeFileSync(nav, readFileSync(nav, "utf-8").replace('["guide", "Guide", "Anleitung"]', '["old", "Old", "Alt"]'));
+      await expect(build(join(copy, "website"))).rejects.toThrow("Weiterleitung");
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

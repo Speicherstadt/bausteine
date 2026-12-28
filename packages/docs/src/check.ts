@@ -60,9 +60,9 @@ const pageProblems = (page: Page, { everywhere = [], llms }: Rules) => {
 
 /** Startseiten unter „/“ und „/de/“, und robots.txt nennt die Sitemap */
 const homeRules = ({ site, languages, llms }: Rules): (readonly [string, string])[] => {
-  const { address, pagePath } = createRoutes({ site, languages });
+  const { address, pagePath, base } = createRoutes({ site, languages });
   return [
-    ...languages.map((lang) => [`${pagePath("index", lang).slice(1)}index.html`, `<link rel="canonical" href="${address("index", lang)}"`] as const),
+    ...languages.map((lang) => [`${pagePath("index", lang).slice(base.length + 1)}index.html`, `<link rel="canonical" href="${address("index", lang)}"`] as const),
     ["sitemap.xml", `<loc>${site}/</loc>`],
     ["robots.txt", `Sitemap: ${site}/sitemap.xml`],
     ...(llms ? [["llms.txt", `](${site}/index.md)`] as const] : []),

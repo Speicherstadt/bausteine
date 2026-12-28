@@ -2,7 +2,7 @@
 description: Die Startseite unter einem Pfad.
 ---
 
-# Startseite
+# Startseite { #home }
 
 ![Bild](../bild.png)
 

@@ -1,8 +1,11 @@
 ---
 import Default from "@astrojs/starlight/components/MarkdownContent.astro";
+import { fromFallback } from "../fallback.ts";
 import { optimizeImages } from "../pictures.ts";
 
-const html = await optimizeImages(await Astro.slots.render("default"));
+const content = await Astro.slots.render("default");
+const { isFallback } = Astro.locals.starlightRoute;
+const html = await optimizeImages(isFallback ? await fromFallback(content) : content);
 ---
 
 <Default><Fragment set:html={html} /></Default>
