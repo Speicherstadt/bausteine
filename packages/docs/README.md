@@ -58,6 +58,7 @@ export default defineConfig(
     accent: { light: "#1f6f5c", dark: "#4fb894" }, // als Text lesbar: 4,5:1 auf Weiß und auf Schwarz
     repo: "https://github.com/example/beispiel",
     nav,
+    files: ["screenshots/**/*.png"], // was aus docs/ unter derselben Adresse ausgeliefert wird
     previewImage: "screenshots/uebersicht.png", // Vorschau geteilter Links
   }),
 );
@@ -112,7 +113,7 @@ Quellen mit `/` beginnen. Eine Datei in `website/public/` wie `robots.txt` nennt
 | `description` | Pflicht: Text für Suchmaschinen |
 | `title`, sonst der Name in `nav`, sonst die erste `#`-Überschrift | Titel; die Seite muss nicht in `nav` stehen |
 | `og_title`, `image` | Titel und Vorschaubild geteilter Links |
-| `redirect` (oder `weiterleitung`) | die Seite leitet sofort dorthin und behält den Anker; nicht in Menü, Suche und Sitemap |
+| `redirect` (oder `weiterleitung`) | die Seite leitet sofort dorthin und behält den Anker; nicht in Suche und Sitemap; steht sie in `nav`, bricht der Build ab |
 | `search: { exclude: true }` | nicht in der Suche |
 | `hide: [navigation, toc]` | ohne Menü an der Seite oder ohne Inhaltsverzeichnis |
 
@@ -129,7 +130,7 @@ nach den Stilen des Pakets; wer eine Regel überschreibt, braucht mindestens der
 | Schreibweise | wird |
 |---|---|
 | `> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION` | Kasten; mit eigenem Titel dahinter, mit `-` oder `+` aufklappbar |
-| `!!! typ "Titel"`, `??? typ`, `???+ typ` | Kasten, aufklappbar; `""` als Titel lässt ihn weg; alle Typen von Material, unbekannte brechen den Build ab |
+| `!!! typ "Titel"`, `??? typ`, `???+ typ` | Kasten; mit `???` zugeklappt, mit `???+` offen aufklappbar; `!!! typ ""` ohne Titel; alle Typen von Material, unbekannte brechen den Build ab |
 | `=== "Titel"` | Tabs; ohne JavaScript steht alles untereinander, `===!` beginnt eine neue Gruppe |
 | `{ #anker .klasse target=_blank }` | Attribute an Überschrift, Link, Bild, Hervorhebung oder Absatz |
 | `<div markdown>`, `<p markdown>` | Markdown im HTML; `<div class="grid cards" markdown>` um eine Liste gibt Karten |
@@ -139,7 +140,8 @@ nach den Stilen des Pakets; wer eine Regel überschreibt, braucht mindestens der
 Außerdem wird eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, zu Karten.
 
 Links auf `seite.md` und relative Bilder gelten wie auf GitHub, auch aus Unterordnern und in rohem HTML. Bilder liegen
-auf der Website an der Wurzel (`docs/adr/x.png` unter `/adr/x.png`); Unterordner gehören in `pattern` und `nav`.
+auf der Website an der Wurzel (`docs/adr/x.png` unter `/adr/x.png`). Ausnahme: In Übersetzungen zählt der Sprachordner
+nicht mit, `screenshots/a.png` meint auch in `docs/de/` das Bild in `docs/screenshots/`. Unterordner gehören in `pattern`.
 
 In `docsConfig`:
 
