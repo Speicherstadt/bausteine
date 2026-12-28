@@ -30,7 +30,7 @@ export interface S3Aufruf {
 
 /** Fehler einer Anfrage an S3, mit dem Code aus der Antwort (etwa `NoSuchBucket`) und dem HTTP-Status */
 export interface S3Fehler extends Error {
-  code?: string;
+  code?: string | undefined;
   status?: number;
 }
 
@@ -68,7 +68,7 @@ export async function s3Aufruf(ziel: S3Ziel, aufruf: S3Aufruf): Promise<Response
     return await (ziel.fetch ?? fetch)(adresse, {
       method: aufruf.methode,
       headers: kopf,
-      body: aufruf.methode === "PUT" ? alsArrayBuffer(inhalt) : undefined,
+      body: aufruf.methode === "PUT" ? alsArrayBuffer(inhalt) : null,
       redirect: "manual",
       signal: AbortSignal.timeout(ziel.zeitlimit ?? 30_000),
     });

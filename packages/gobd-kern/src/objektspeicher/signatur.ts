@@ -24,7 +24,7 @@ export interface Anfrage {
   /** Pfad, nicht kodiert; S3 kodiert ihn genau einmal und normalisiert ihn nicht */
   pfad: string;
   /** Parameter, nicht kodiert */
-  query?: [string, string][];
+  query?: [string, string][] | undefined;
   /** Weitere Kopfzeilen; alle werden mitsigniert */
   kopf?: Record<string, string>;
   /** SHA-256 des Inhalts als Hex, beim leeren Inhalt der des leeren Texts */

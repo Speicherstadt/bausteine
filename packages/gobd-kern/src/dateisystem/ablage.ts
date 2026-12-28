@@ -10,7 +10,7 @@ const REST_ENDUNG = /\.[0-9a-f]{12}\.tmp$/;
 /** Was die Teile des Dateispeichers teilen: Wurzel, Verschlüsselung und Pfade zu den Namen des Schemas */
 export interface Ablage {
   bezeichnung: string;
-  verschluesselung?: Verschluesselung;
+  verschluesselung?: Verschluesselung | undefined;
   /** Wurzel des Speichers, erst beim Zugriff gelesen */
   wurzel(): string;
   /** Name relativ zur Wurzel, wie im Bucket: ab/abcdef… oder enc/<id>/ab/abcdef… */

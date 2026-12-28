@@ -14,7 +14,7 @@ export interface DateispeicherOptionen {
   /** Wort für eine Datei in Fehlermeldungen, etwa „Belegdatei“ */
   bezeichnung?: string;
   /** Ohne Angabe liegt jede Datei Byte für Byte unter ihrem SHA-256; mit ihr verschlüsselt unter enc/<id>/ab/… */
-  verschluesselung?: Verschluesselung;
+  verschluesselung?: Verschluesselung | undefined;
 }
 
 export type Dateibefund = "fehlt" | "beschädigt" | "nicht lesbar";
