@@ -42,6 +42,8 @@
 .showcase-phone img {
   display: block;
   border: 1px solid var(--dt-line);
+  /* Ein Bild, das schmaler ist als sein Platz, steht in der Mitte */
+  margin-inline: auto;
   border-radius: 0.875rem;
   box-shadow: 0 1.5rem 4rem -1rem rgb(0 0 0 / 22%);
 }
