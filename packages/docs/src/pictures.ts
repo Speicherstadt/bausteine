@@ -7,16 +7,9 @@ import { getImage } from "astro:assets";
 import { site } from "virtual:docs-theme";
 import { pictures } from "virtual:docs-theme/pictures";
 import { siteOf } from "./languages.ts";
+import { sizesFor, widthsFor } from "./picture-widths.ts";
 
 const { base } = siteOf(site);
-
-/** Wie breit ein Bild höchstens dasteht, nach dem CSS in styles/showcase.css */
-const sizesFor = (image: ImageMetadata, wide: boolean) => {
-  if (image.height > image.width) return "(min-width: 30rem) 21.2rem, 90vw";
-  // Das Bild oben und das große darunter gehen über die ganze Breite
-  const widest = wide ? "90rem" : "50rem";
-  return `(min-width: 60em) ${widest}, 100vw`;
-};
 
 const optimize = async (img: HTMLRewriterTypes.Element, wide: boolean) => {
   const [src = "", anchor] = (img.getAttribute("src") ?? "").split("#");
@@ -30,11 +23,10 @@ const optimize = async (img: HTMLRewriterTypes.Element, wide: boolean) => {
   // nur den Platz frei.
   const declared = Number(img.getAttribute("width")) || source.width;
   const shown = declared < source.width ? declared : undefined;
-  const steps = shown ? [shown, shown * 2] : source.height > source.width ? [390, source.width] : [720, 1080, source.width];
   const image = await getImage({
     src: source,
     format: "webp",
-    widths: steps.filter((width) => width <= source.width),
+    widths: shown ? [shown, shown * 2].filter((width) => width <= source.width) : widthsFor(source),
   });
   const width = declared;
   img.setAttribute("src", anchor ? `${image.src}#${anchor}` : image.src);
