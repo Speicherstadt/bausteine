@@ -1,14 +1,16 @@
 /** Der Kopf jeder Seite für Suchmaschinen und Link-Vorschauen (WhatsApp, Signal, Mail, LinkedIn). */
-import { previewImage, site, structuredData } from "virtual:docs-theme";
+import { llms, previewImage, site, structuredData } from "virtual:docs-theme";
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
-import { routes, translations } from "./routes.ts";
+import { homeScript, languageKey } from "./home-language.ts";
+import { pageUrl } from "./markdown/links.ts";
+import { redirectPaths, routes, translations } from "./routes.ts";
 import { scriptJson, textIn } from "./text.ts";
 
 type Route = Parameters<Parameters<typeof defineRouteMiddleware>[0]>[0]["locals"]["starlightRoute"];
 type Head = Route["head"];
 type Entry = Route["sidebar"][number];
 
-const { address, alternates, others, pagePath, root, splitRoute } = routes;
+const { address, alternates, base, markdownAddress, others, pagePath, root, splitRoute } = routes;
 
 const meta = (key: "name" | "property", name: string, content: string): Head[number] => ({ tag: "meta", attrs: { [key]: name, content }, content: "" });
 
@@ -23,7 +25,7 @@ const flatten = (entries: Entry[]): Extract<Entry, { type: "link" }>[] =>
   entries.flatMap((entry) => (entry.type === "link" ? [entry] : flatten(entry.entries)));
 
 /** Die Startseiten heißen überall „/“ und „/de/“, nicht index.html oder de.html. */
-const homes = new Map([["/index.html", pagePath("index", root)], ...others.map((lang) => [`/${lang}.html`, pagePath("index", lang)] as const)]);
+const homes = new Map([[`${base}/index.html`, pagePath("index", root)], ...others.map((lang) => [`${base}/${lang}.html`, pagePath("index", lang)] as const)]);
 const home = (href: string) => homes.get(href) ?? href;
 
 /** de → de_DE */
@@ -32,25 +34,53 @@ const locale = (lang: string) => {
   return `${language}_${region}`;
 };
 
+/** Eine umgezogene Seite: sofort weiter. Ein Anker im alten Link ersetzt den im Ziel. */
+const redirectHead = (target: string, url: string): Head => [
+  meta("name", "robots", "noindex"),
+  link({ rel: "canonical", href: new URL(target, url).href }),
+  { tag: "meta", attrs: { "http-equiv": "refresh", content: `0; url=${target}` }, content: "" },
+  { tag: "script", attrs: {}, content: `const to=${scriptJson(target)};location.replace(location.hash?to.split("#")[0]+location.hash:to)` },
+];
+
+/** Nur auf der Startseite der ersten Sprache, früh, damit die falsche nicht aufblitzt (home-language.ts) */
+const toOwnLanguage = (head: Head): Head => {
+  const paths = Object.fromEntries([root, ...others].map((lang) => [lang, pagePath("index", lang)]));
+  const after = head.findLastIndex(({ tag, attrs }) => tag === "meta" && ("charset" in (attrs ?? {}) || attrs?.name === "viewport")) + 1;
+  const script = { tag: "script", attrs: {}, content: homeScript({ key: languageKey(base), homes: paths }) } as const;
+  return [...head.slice(0, after), script, ...head.slice(after)];
+};
+
+/** Eine Weiterleitung in `nav` stünde im Menü und unter „weiter“ */
+const assertNoRedirects = async (entries: Entry[], lang: string) => {
+  const redirects = await redirectPaths(lang);
+  const listed = flatten(entries).find(({ href }) => redirects.has(href));
+  if (listed) throw new Error(`nav: ${listed.href} ist eine Weiterleitung und gehört nicht ins Menü`);
+};
+
 export const onRequest = defineRouteMiddleware(async (context) => {
   const route = context.locals.starlightRoute;
-  const data = route.entry.data as typeof route.entry.data & { og_title?: string; image?: string };
+  const data = route.entry.data as typeof route.entry.data & { og_title?: string; image?: string; redirect?: string; hideNavigation?: boolean };
   const { page, lang } = splitRoute(route.id);
   const is404 = route.id === "404";
   const isHome = !is404 && page === "index" && !route.isFallback;
-  const translated = is404 ? undefined : (await translations()).get(page);
+  // Wie ein Link der Seite: seite.md → seite.html, und / beginnt unter dem Unterpfad
+  const redirect = data.redirect && pageUrl(data.redirect, { base, dir: "", index: false });
+  const translated = is404 || redirect ? undefined : (await translations()).get(page);
   // Eine Ersatzseite ist die in der ersten Sprache noch einmal: canonical dorthin, nicht in die Suche
   const textLang = route.isFallback ? root : lang;
   const url = address(page, textLang);
   const picture = data.image ?? (previewImage && textIn(textLang, previewImage));
   const image = picture && `${site}/${picture}`;
+  const found: Head = [link({ rel: "canonical", href: url }), meta("property", "og:url", url)];
+  if (llms && !route.isFallback) found.push(link({ rel: "alternate", type: "text/markdown", href: markdownAddress(page, lang) }));
   const added: Head = [
     meta("property", "og:type", isHome ? "website" : "article"),
     meta("property", "og:locale", locale(lang)),
     meta("property", "og:title", data.og_title ?? data.title),
     ...(image ? [meta("property", "og:image", image)] : []),
-    link({ rel: "sitemap", href: "/sitemap.xml" }),
-    ...(is404 ? [meta("name", "robots", "noindex")] : [link({ rel: "canonical", href: url }), meta("property", "og:url", url)]),
+    link({ rel: "sitemap", href: `${base}/sitemap.xml` }),
+    ...(redirect ? redirectHead(redirect, address(page, lang)) : is404 ? [meta("name", "robots", "noindex")] : found),
+    ...(data.hideNavigation ? [meta("name", "dt-hide-navigation", "true")] : []),
     ...(translated && !route.isFallback ? alternates(page, translated).map(([hreflang, href]) => link({ rel: "alternate", hreflang, href })) : []),
     ...(isHome && structuredData?.[lang]
       ? [{ tag: "script", attrs: { type: "application/ld+json" }, content: scriptJson({ ...structuredData[lang], image }) } as const]
@@ -60,9 +90,12 @@ export const onRequest = defineRouteMiddleware(async (context) => {
     // Eine Kopie: den Eintrag teilt sich die Ersatzseite mit der eigentlichen
     route.entry = { ...route.entry, data: { ...route.entry.data, pagefind: false } };
   }
+  await assertNoRedirects(route.sidebar, lang);
   route.siteTitleHref = home(route.siteTitleHref);
   [...flatten(route.sidebar), route.pagination.prev, route.pagination.next].forEach((entry) => {
     if (entry) entry.href = home(entry.href);
   });
-  route.head = [...route.head.filter((entry) => !isReplaced(entry)), ...added];
+  const head = [...route.head.filter((entry) => !isReplaced(entry)), ...added];
+  const asksLanguage = others.length > 0 && isHome && lang === root && !redirect;
+  route.head = asksLanguage ? toOwnLanguage(head) : head;
 });

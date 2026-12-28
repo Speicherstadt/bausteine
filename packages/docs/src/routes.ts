@@ -1,18 +1,26 @@
 /** Die Adressen dieser Website, für alles, was Astro baut (nicht für die Konfiguration: dort gibt es das Modul noch nicht) */
 import { getCollection } from "astro:content";
 import { languages, site } from "virtual:docs-theme";
-import { createRoutes, type Route } from "./languages.ts";
+import { createRoutes } from "./languages.ts";
 
 export const routes = createRoutes({ site, languages });
 
-/** Alle Seiten aus docs/, ohne die Ersatzseiten der nicht übersetzten */
-export const allRoutes = async (): Promise<Route[]> => {
-  const entries: { id: string }[] = await getCollection("docs");
-  return entries.map(({ id }) => routes.splitRoute(id));
+type Entry = { id: string; data: { redirect?: string | undefined } };
+
+/** Die Seiten aus docs/ (ohne Ersatzseiten), die gefunden werden sollen: ohne Weiterleitungen und 404 */
+export const indexedPages = async () => {
+  const entries: Entry[] = await getCollection("docs");
+  return entries.filter(({ id, data }) => !data.redirect && id !== "404").map(({ id }) => ({ id, ...routes.splitRoute(id) }));
+};
+
+/** Die Adressen aller Weiterleitungen in einer Sprache */
+export const redirectPaths = async (lang: string): Promise<ReadonlySet<string>> => {
+  const entries: Entry[] = await getCollection("docs");
+  return new Set(entries.filter(({ data }) => data.redirect).map(({ id }) => routes.pagePath(routes.splitRoute(id).page, lang)));
 };
 
 /** Seite → die weiteren Sprachen, in denen es sie gibt */
 export const translations = async (): Promise<ReadonlyMap<string, string[]>> => {
-  const translated = (await allRoutes()).filter(({ lang }) => lang !== routes.root);
+  const translated = (await indexedPages()).filter(({ lang }) => lang !== routes.root);
   return new Map(translated.map(({ page }) => [page, translated.filter((other) => other.page === page).map(({ lang }) => lang)]));
 };

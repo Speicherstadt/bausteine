@@ -1,5 +1,9 @@
 declare module "virtual:docs-theme" {
   export const site: string;
+  export const title: string;
+  export const description: string;
+  export const nav: import("./nav.ts").Nav;
+  export const llms: { intro?: string } | undefined;
   export const languages: readonly string[];
   export const version: string | undefined;
   export const footer: import("./options.ts").Footer | undefined;

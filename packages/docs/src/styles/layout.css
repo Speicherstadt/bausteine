@@ -147,3 +147,14 @@ header.header {
     animation-duration: 160ms;
   }
 }
+
+/* `hide: [navigation]`: ohne Menü neben dem Text, am Handy bleibt es im Knopf oben */
+@media screen and (min-width: 50rem) {
+  :root:has(meta[name="dt-hide-navigation"]) .sidebar {
+    display: none;
+  }
+
+  :root[data-has-sidebar]:has(meta[name="dt-hide-navigation"]) {
+    --sl-content-inline-start: 0rem;
+  }
+}

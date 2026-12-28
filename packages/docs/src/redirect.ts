@@ -9,7 +9,7 @@ export const redirect = ({ site, title, target }: { site: string; title: string;
     <meta charset="utf-8">
     <meta name="robots" content="noindex">
     <title>${escapeHtml(title)}</title>
-    <link rel="canonical" href="${escapeHtml(site + target)}">
+    <link rel="canonical" href="${escapeHtml(new URL(target, `${site.replace(/\/$/, "")}/`).href)}">
     <script>location.replace(${scriptJson(target)} + location.hash)</script>
     <meta http-equiv="refresh" content="0; url=${escapeHtml(target)}">
   </head>

@@ -23,11 +23,40 @@
   color: var(--sl-color-gray-2);
 }
 
-.showcase-shot img {
+/* Ein Wort der Überschrift in der Farbe des Projekts */
+.showcase-akzent,
+.showcase-accent {
+  color: var(--dt-accent);
+}
+
+/* Die kleine Zeile unter den Knöpfen oder unter einem Bild, etwa „noch Beta“ */
+.sl-markdown-content .showcase-hinweis {
+  max-width: 44em;
+  margin: 0.4rem auto 0;
+  text-align: center;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+}
+
+.showcase-shot img,
+.showcase-phone img {
   display: block;
   border: 1px solid var(--dt-line);
   border-radius: 0.875rem;
   box-shadow: 0 1.5rem 4rem -1rem rgb(0 0 0 / 22%);
+}
+
+/* Das große Bild unter dem Einstieg */
+.showcase-shot--hero img {
+  margin: 0 auto 1rem;
+}
+
+/* Ein einzelnes Handy-Bild neben dem Text */
+.showcase-phone img {
+  max-width: min(16rem, 100%);
+  height: auto;
+  margin: 0 auto;
+  border-radius: 1.4rem;
 }
 
 /* The picture at the top: the desktop from md on, the phone's own screen below, never shrunk to

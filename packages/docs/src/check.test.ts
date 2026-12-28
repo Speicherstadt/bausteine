@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { brokenLinks, FOREIGN, languageProblems, parsePage, sitemapProblems, type Page, type Rules } from "./check.ts";
 
 const SITE = "https://example.com";
@@ -44,6 +44,17 @@ test("meldet fehlende Dateien und Anker, nicht Fremdes und die Demo", () => {
 test("das Vorschaubild (og:image) muss als Datei vorhanden sein", () => {
   const page = parse("de/a.html", `<meta property="og:image" content="${SITE}/screenshots/de/mail.png">`);
   expect(brokenLinks(byPath(page), new Set(["de/a.html"]), RULES)).toEqual([`de/a.html: ${SITE}/screenshots/de/mail.png (Datei fehlt)`]);
+});
+
+test.each([
+  "<script src=https://unpkg.com/x.js></script>",
+  '<SCRIPT SRC="HTTPS://UNPKG.COM/x.js"></SCRIPT>',
+  '<script src = "https://cdn.jsdelivr.net/npm/x"></script>',
+  '<img srcset="a.png 1x, https://cdn.jsdelivr.net/b.png 2x">',
+  '<video poster="//unpkg.com/a.png">',
+  "a{background:URL( //fonts.gstatic.com/a.png )}",
+])("Angriff: %s bleibt nicht unbemerkt", (source) => {
+  expect(FOREIGN.test(source)).toBe(true);
 });
 
 test("erkennt fremde Schriften, auch als @import", () => {
@@ -141,4 +152,57 @@ test("mit drei Sprachen nennt hreflang jede vorhandene Fassung", () => {
   expect(languageErrors(byPath(...pages.values(), built("de/a.html", { lang: "de", head: pair })), rules)).toContain(
     "a.html: hreflang nicht wechselseitig mit de/a.html",
   );
+});
+
+describe("unter einem Unterpfad", () => {
+  const rules: Rules = { site: "https://example.org/projekt/", languages: ["de"] };
+  const files = new Set(["a.html", "b.html", "i.png", "demo.html"]);
+  const links = (html: string) => {
+    const page = parsePage("a.html", html, rules.site);
+    return brokenLinks(new Map([[page.path, page]]), files, { ...rules, later: ["/demo/"] });
+  };
+
+  test("Links mit ihm, relative Links und Nachbarn auf derselben Domain sind in Ordnung", () => {
+    expect(
+      links(`<a href="/projekt/b.html"></a><a href="b.html"></a><a href="/projekt/"></a><a href="/projekt"></a>
+             <a href="https://example.org/partner/"></a><a href="//example.org/"></a><a href="/projekt/demo/"></a>`),
+    ).toEqual(["a.html: /projekt/ (Datei fehlt)", "a.html: /projekt (Datei fehlt)"]);
+  });
+
+  test("erkennt einen Link, der den Unterpfad vergisst", () => {
+    expect(links('<a href="/b.html"></a><img src="/i.png"><a href="../b.html"></a><img srcset="/i.png 2x">')).toEqual([
+      "a.html: /b.html (ohne den Unterpfad /projekt)",
+      "a.html: /i.png (ohne den Unterpfad /projekt)",
+      "a.html: ../b.html (ohne den Unterpfad /projekt)",
+      "a.html: /i.png (ohne den Unterpfad /projekt)",
+    ]);
+  });
+
+  test("Vorschaubild und canonical brauchen ihn auch als ganze Adresse", () => {
+    expect(links('<meta property="og:image" content="https://example.org/i.png"><link rel="canonical" href="https://example.org/a.html">')).toEqual([
+      "a.html: https://example.org/i.png (ohne den Unterpfad /projekt)",
+      "a.html: https://example.org/a.html (ohne den Unterpfad /projekt)",
+    ]);
+  });
+});
+
+test("das Ziel einer Weiterleitung muss es samt Anker geben", () => {
+  const moved = parse("alt.html", '<meta http-equiv="refresh" content="0; url=b.html#weg">');
+  const pages = byPath(moved, parse("b.html", ""));
+  expect(brokenLinks(pages, new Set(["alt.html", "b.html"]), RULES)).toEqual(["alt.html: b.html#weg (Anker fehlt)"]);
+});
+
+test("eine Weiterleitung oder eine Seite mit noindex gehört nicht in die Sitemap", () => {
+  const moved = built("alt.html", { head: '<meta http-equiv="refresh" content="0; url=a.html">' });
+  const hidden = built("versteckt.html", { head: '<meta name="robots" content="noindex">' });
+  const xml = `<url><loc>${address("alt.html")}</loc></url><url><loc>${address("versteckt.html")}</loc></url>`;
+  expect(sitemapProblems(xml, byPath(moved, hidden), SITE)).toEqual([
+    "sitemap.xml: alt.html gehört nicht hinein",
+    "sitemap.xml: versteckt.html gehört nicht hinein",
+  ]);
+});
+
+test("auch das Standbild eines Videos muss da sein", () => {
+  const page = parse("a.html", '<video src="v.mp4" poster="p.png"></video>');
+  expect(brokenLinks(byPath(page), new Set(["a.html", "v.mp4"]), RULES)).toEqual(["a.html: p.png (Datei fehlt)"]);
 });

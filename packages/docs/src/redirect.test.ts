@@ -10,6 +10,13 @@ test("schickt mit und ohne JavaScript weiter und behält den Anker", async () =>
   expect(page).toContain('<link rel="canonical" href="https://example.org/neu.html">');
 });
 
+test("unter einem Unterpfad stimmt canonical, ob das Ziel ihn nennt oder relativ ist", async () => {
+  for (const target of ["/projekt/neu.html", "neu.html"]) {
+    const page = await redirect({ site: "https://example.org/projekt/", title: "Neu", target }).text();
+    expect(page).toContain('<link rel="canonical" href="https://example.org/projekt/neu.html">');
+  }
+});
+
 test("Angriff: Titel und Ziel brechen nicht aus", async () => {
   const page = await html("</title><script>alert(1)</script>", '/"+alert(2)+"');
   expect(page).not.toContain("<script>alert(1)");

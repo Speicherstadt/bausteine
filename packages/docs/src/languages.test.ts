@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createRoutes } from "./languages.ts";
+import { createRoutes, siteOf } from "./languages.ts";
 
 const { address, alternates, inEveryLanguage, pagePath, splitRoute } = createRoutes({ site: "https://example.org", languages: ["en", "de"] });
 
@@ -32,9 +32,37 @@ test("mit einer Sprache gibt es keine Präfixe", () => {
   expect(routes.pagePath("mail", "de")).toBe("/mail.html");
 });
 
-test("lehnt Adressen und Kürzel ab, die nicht gehen", () => {
-  const routes = (site: string, lang: string) => () => createRoutes({ site, languages: ["en", lang] });
-  expect(routes("https://example.org/", "de")).toThrow("site");
-  expect(routes("https://example.org/pfad", "de")).toThrow("site");
-  expect(routes("https://example.org", "pt-BR")).toThrow("Region");
+test("unter einem Unterpfad tragen alle Adressen ihn, ein Schrägstrich am Ende ist egal", () => {
+  const routes = createRoutes({ site: "https://speicherstadt.org/projekt/", languages: ["en", "de"] });
+  expect(routes.pagePath("index", "en")).toBe("/projekt/");
+  expect(routes.pagePath("mail", "de")).toBe("/projekt/de/mail.html");
+  expect(routes.address("index", "de")).toBe("https://speicherstadt.org/projekt/de/");
+  expect(routes.inEveryLanguage("mail")).toEqual({ en: "/projekt/mail.html", de: "/projekt/de/mail.html" });
+});
+
+test("zerlegt die Adresse in Ursprung und Unterpfad", () => {
+  expect(siteOf("https://example.org/")).toEqual({ site: "https://example.org", origin: "https://example.org", base: "" });
+  expect(siteOf("https://example.org/a/b/")).toEqual({ site: "https://example.org/a/b", origin: "https://example.org", base: "/a/b" });
+});
+
+test.each([
+  "example.org",
+  "ftp://example.org",
+  "https://example.org/a?x=1",
+  "https://example.org/a#x",
+  "https://name:wort@example.org",
+  "https://example.org//a",
+])("lehnt die Adresse %s ab", (site) => {
+  expect(() => siteOf(site)).toThrow("site");
+});
+
+test.each(['https://example.org/"><script>', "https://example.org/a/../..", "https://example.org/a/%2e%2e", "https://example.org/a b"])(
+  "Angriff: %s kommt nicht als Unterpfad in Seiten und Dateipfade",
+  (site) => {
+    expect(() => siteOf(site)).toThrow("site");
+  },
+);
+
+test("lehnt Kürzel mit Region ab", () => {
+  expect(() => createRoutes({ site: "https://example.org", languages: ["en", "pt-BR"] })).toThrow("Region");
 });

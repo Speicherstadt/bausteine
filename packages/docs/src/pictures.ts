@@ -4,7 +4,11 @@
  * bleibt am src hängen, daran hängt das CSS.
  */
 import { getImage } from "astro:assets";
+import { site } from "virtual:docs-theme";
 import { pictures } from "virtual:docs-theme/pictures";
+import { siteOf } from "./languages.ts";
+
+const { base } = siteOf(site);
 
 /** Wie breit ein Bild höchstens dasteht, nach dem CSS in styles/showcase.css */
 const sizesFor = (image: ImageMetadata, classes: string) => {
@@ -14,7 +18,9 @@ const sizesFor = (image: ImageMetadata, classes: string) => {
 };
 
 const optimize = async (img: HTMLRewriterTypes.Element) => {
-  const [url = "", anchor] = (img.getAttribute("src") ?? "").split("#");
+  const [src = "", anchor] = (img.getAttribute("src") ?? "").split("#");
+  // Unter einem Unterpfad steht er schon davor oder auch nicht; `pictures` kennt die Adressen ohne ihn
+  const url = base && src.startsWith(`${base}/`) ? src.slice(base.length) : src;
   const source = pictures.get(url);
   if (!source) return;
   // Welches Bild hinter dem WebP steckt: daran erkennt check.ts die Sprache

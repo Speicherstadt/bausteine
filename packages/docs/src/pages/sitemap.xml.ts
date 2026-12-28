@@ -1,11 +1,11 @@
 import type { APIRoute } from "astro";
-import { allRoutes, routes, translations } from "../routes.ts";
+import { indexedPages, routes, translations } from "../routes.ts";
 
 const link = ([lang, href]: readonly [string, string]) => `<xhtml:link rel="alternate" hreflang="${lang}" href="${href}"/>`;
 
 export const GET: APIRoute = async () => {
   const translated = await translations();
-  const urls = (await allRoutes())
+  const urls = (await indexedPages())
     .map(({ page, lang }) => {
       const others = translated.get(page);
       const links = others ? routes.alternates(page, others).map(link).join("") : "";

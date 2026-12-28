@@ -1,5 +1,6 @@
 import type { StarlightUserConfig } from "@astrojs/starlight/types";
 import type { CardIcons } from "./markdown/cards.ts";
+import type { MarkdownOptions } from "./markdown/remark.ts";
 import type { Nav } from "./nav.ts";
 import type { Text } from "./text.ts";
 
@@ -14,8 +15,10 @@ export type Footer = {
 };
 
 export type ThemeOptions = {
-  /** https://…, ohne Schrägstrich am Ende */
+  /** https://example.org oder mit Unterpfad https://example.org/projekt */
   site: string;
+  /** Der Ordner der Quellen neben website/, Vorgabe docs; derselbe gehört an `docsLoader` */
+  docsDir?: string;
   /** Kürzel → Name; die erste Sprache liegt ohne Präfix, die weiteren unter /<kürzel>/ und in docs/<kürzel>/ */
   languages: Readonly<Record<string, string>>;
   /** Farbe für Links, den aktiven Menüpunkt und Kanten; als Text auf Weiß und auf Schwarz lesbar (4,5:1) */
@@ -24,21 +27,28 @@ export type ThemeOptions = {
   version?: string;
   footer?: Footer;
   /** Welche Bilder in docs/ als WebP in passenden Breiten kommen; sonst alle PNG in docs/screenshots/ */
-  pictures?: string;
+  pictures?: string | readonly string[];
+  /** Was aus docs/ unter derselben Adresse ausgeliefert wird, etwa ["*.png", "assets/**", "robots.txt"] */
+  files?: readonly string[];
+  /** /api/ führt auf api.html */
+  shortLinks?: boolean;
+  /** llms.txt und jede Seite auch als .md; `intro` steht in llms.txt unter der Zusammenfassung */
+  llms?: boolean | { intro?: string };
   /** Vorschaubild geteilter Links, wo die Seite kein eigenes `image:` hat; Pfad ab der Startseite ohne / am Anfang */
   previewImage?: Text;
   /** schema.org-Angaben der Startseite je Sprache; das Bild kommt dazu */
   structuredData?: Readonly<Record<string, object>>;
 };
 
-export type DocsOptions = ThemeOptions & {
-  title: string;
-  description: string;
-  nav: Nav;
-  /** Symbole der Karten: Seite → SVG, etwa { mail: Mail } aus lucide-static */
-  icons?: CardIcons;
-  /** Das Repository auf GitHub, für den Kopf und „Seite bearbeiten“; die Website liegt darin in website/ */
-  repo: string;
-  /** Alles Weitere für Starlight, etwa logo, favicon und social (ersetzt den Link auf `repo`) */
-  starlight?: Omit<StarlightUserConfig, "title" | "description" | "sidebar" | "locales" | "defaultLocale">;
-};
+export type DocsOptions = ThemeOptions &
+  MarkdownOptions & {
+    title: string;
+    description: string;
+    nav: Nav;
+    /** Symbole der Karten: Seite → SVG, etwa { mail: Mail } aus lucide-static */
+    icons?: CardIcons;
+    /** Das Repository auf GitHub, für den Kopf und „Seite bearbeiten“; die Website liegt darin in website/ */
+    repo: string;
+    /** Alles Weitere für Starlight, etwa logo, favicon und social (ersetzt den Link auf `repo`) */
+    starlight?: Omit<StarlightUserConfig, "title" | "description" | "sidebar" | "locales" | "defaultLocale">;
+  };
