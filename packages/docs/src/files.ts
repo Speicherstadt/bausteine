@@ -13,17 +13,19 @@ export const assertPatterns = (patterns: readonly string[], option: string) => {
   if (outside !== undefined) throw new Error(`${option}: „${outside}“ muss ein Muster innerhalb von docs/ sein, etwa assets/**`);
 };
 
+const visible = (segments: readonly string[]) => segments.every((segment) => segment && !segment.startsWith("."));
+
 const matches = (path: string, patterns: readonly string[]) => patterns.some((pattern) => new Bun.Glob(pattern).match(path));
 
 /** Die Datei hinter einem Pfad ab docs/, falls sie ausgeliefert werden darf */
 const allowed = async (docs: string, path: string, patterns: readonly string[]) => {
   // Keine versteckten Dateien, damit auch kein „..“
-  const plain = !/[\\\0]/.test(path) && path.split("/").every((segment) => segment && !segment.startsWith("."));
+  const plain = !/[\\\0]/.test(path) && visible(path.split("/"));
   if (!plain || !matches(path, patterns)) return undefined;
   try {
     const [root, file] = await Promise.all([realpath(docs), realpath(join(docs, path))]);
-    // Ein Verweis in docs/ darf nicht hinausführen
-    return file.startsWith(root + sep) && (await stat(file)).isFile() ? file : undefined;
+    // Ein Verweis in docs/ darf weder hinausführen noch auf Verstecktes zeigen
+    return file.startsWith(root + sep) && visible(file.slice(root.length + 1).split(sep)) && (await stat(file)).isFile() ? file : undefined;
   } catch {
     return undefined;
   }
