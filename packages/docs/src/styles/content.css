@@ -198,9 +198,8 @@ pre.mermaid:not([data-processed]) {
   position: relative;
 }
 
-/* Aufklappbare Kästen (markdown/boxes.ts), in den Farben von Starlights Hinweisen */
-.sl-markdown-content details.dt-details {
-  --dt-box: var(--sl-color-blue);
+/* Aufklappbare Kästen (markdown/boxes.ts): Fragen und Hinweise bleiben schlicht wie jedes <details>; nur was auffallen soll, bekommt einen farbigen Kasten */
+.sl-markdown-content details:is(.dt-details--tip, .dt-details--caution, .dt-details--danger) {
   padding: 0.75rem 1rem;
   border: 1px solid color-mix(in oklab, var(--dt-box) 30%, transparent);
   border-inline-start: 0.25rem solid var(--dt-box);

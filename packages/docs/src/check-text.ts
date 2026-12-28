@@ -15,7 +15,8 @@ const RESTS: readonly RegExp[] = [
 
 /** Je Fund ein Stück des Textes; in Codeblöcken darf alles stehen */
 export const markdownRests = (html: string) => {
-  const text = html.replace(CODE, "");
+  // Ein Platzhalter bleibt: Sonst finge „`sequence` + 1“ am Zeilenanfang wie eine Liste an
+  const text = html.replace(CODE, "…");
   return RESTS.flatMap((pattern) => text.match(pattern) ?? []).map((found) =>
     found
       .replace(/<[^>]*>/g, "")

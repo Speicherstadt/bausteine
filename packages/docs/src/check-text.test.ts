@@ -19,3 +19,7 @@ test("als Code darf es stehen, und eine Zahl am Anfang des Absatzes auch", () =>
     '<p>Mit <code>> [!NOTE]</code> und <code>:material-check:</code></p><pre><p>[!TIP]\n- x</p></pre><p>1. Januar - ein Tag</p><script>"<p>=== "</script>';
   expect(markdownRests(html)).toEqual([]);
 });
+
+test("Code am Zeilenanfang, danach ein Plus, ist keine Liste", () => {
+  expect(markdownRests("<p>die App schreibt\n<code>sequence</code> + 1 in den Termin</p>")).toEqual([]);
+});
