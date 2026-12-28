@@ -146,7 +146,10 @@
   margin-top: 0.25rem;
 }
 
-.showcase-kicker {
+/* Auch als <p> in der Akzentfarbe: `.showcase-hero p` stäche die Klasse allein aus */
+.showcase-kicker,
+.showcase-hero p.showcase-kicker,
+.showcase-feature p.showcase-kicker {
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--dt-accent);
@@ -223,6 +226,19 @@
   margin-top: 0;
 }
 
+/* Im Einstieg steht die kleine Zeile dicht über der Überschrift */
+.sl-markdown-content .showcase-hero :is(p.showcase-kicker, p:has(> .showcase-kicker)) {
+  margin-bottom: 0;
+}
+
+.sl-markdown-content .showcase-hero :is(p.showcase-kicker, p:has(> .showcase-kicker)) + .sl-heading-wrapper {
+  margin-top: 0.5rem;
+}
+
+.sl-markdown-content .showcase-hero p:has(> .md-button) + .showcase-hinweis {
+  margin-top: 1.25rem;
+}
+
 /* The pictures carry their size, so the page doesn't move while they load. */
 .showcase-shot img,
 .showcase-phones img {
@@ -254,23 +270,15 @@
   }
 }
 
-/* The start page has the sidebar only in the menu on phones, and uses the whole width. */
-:root:has(.showcase-hero) {
+/* A start page without the sidebar (`hide: [navigation]`, layout.css) uses the whole width. */
+:root:has(.showcase-hero):has(meta[name="dt-hide-navigation"]) {
   --sl-content-width: var(--dt-frame);
 }
 
 @media screen and (min-width: 50rem) {
-  :root:has(.showcase-hero) .sidebar {
-    display: none;
-  }
-
   /* Bündig mit dem Kopf */
-  :root:has(.showcase-hero) {
+  :root:has(.showcase-hero):has(meta[name="dt-hide-navigation"]) {
     --sl-content-pad-x: 0rem;
-  }
-
-  :root[data-has-sidebar]:has(.showcase-hero) {
-    --sl-content-inline-start: 0rem;
   }
 }
 
@@ -336,13 +344,15 @@
   background: var(--dt-hover);
 }
 
+/* --dt-button*: die Akzentfarbe, wenn das Projekt `accent.button` angibt (accent.ts) */
 .sl-markdown-content .md-button--primary,
 .sl-markdown-content .md-button--primary:hover {
   border-color: transparent;
-  background: var(--sl-color-white);
+  background: var(--dt-button, var(--sl-color-white));
   color: var(--sl-color-black);
 }
 
 .sl-markdown-content .md-button--primary:hover {
-  opacity: 0.88;
+  background: var(--dt-button-hover, var(--sl-color-white));
+  opacity: var(--dt-button-fade, 0.88);
 }

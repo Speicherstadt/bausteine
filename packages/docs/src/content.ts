@@ -1,5 +1,4 @@
 /** Für src/content.config.ts eines Projekts. */
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,16 +7,7 @@ import { glob, type Loader } from "astro/loaders";
 import { z } from "astro/zod";
 import { docsDirOf } from "./docs-dir.ts";
 import { adaptFrontMatter, redirectTarget } from "./front-matter.ts";
-
-/** Datum des letzten Commits der Datei; ohne Commit (neue Seite beim Schreiben) keines. */
-const lastCommit = (file: string): Date | false => {
-  const git = spawnSync("git", ["log", "-1", "--format=%cI", "--", file], {
-    cwd: resolve(file, ".."),
-    encoding: "utf-8",
-  });
-  if (git.status !== 0) throw new Error(`git log ${file}: ${git.stderr}`);
-  return git.stdout.trim() ? new Date(git.stdout.trim()) : false;
-};
+import { lastCommit } from "./git.ts";
 
 /**
  * Die Seite behält den Namen ihrer Datei wie in MkDocs: Astro machte aus „Stand-1.2.md“ sonst „stand-12“, und geteilte

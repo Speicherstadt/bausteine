@@ -1,4 +1,5 @@
 import mermaid from "mermaid";
+import { keepReadable } from "./diagram-size.ts";
 
 const root = document.documentElement;
 const diagrams = [...document.querySelectorAll<HTMLElement>("pre.mermaid")].map((element) => ({
@@ -22,6 +23,9 @@ const draw = async (theme: "dark" | "neutral") => {
     element.removeAttribute("data-processed");
   });
   await mermaid.run({ nodes: diagrams.map(({ element }) => element) });
+  diagrams.forEach(({ element }) => {
+    keepReadable(element);
+  });
 };
 
 /** Wartet, bis das Thema ein anderes ist als das gezeichnete (auch wenn es schon eines ist). */

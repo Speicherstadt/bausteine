@@ -4,7 +4,7 @@ import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { homeScript, languageKey } from "./home-language.ts";
 import { pageUrl } from "./markdown/links.ts";
 import { redirectPaths, routes, translations } from "./routes.ts";
-import { scriptJson, textIn } from "./text.ts";
+import { scriptJson, structured, textIn } from "./text.ts";
 
 type Route = Parameters<Parameters<typeof defineRouteMiddleware>[0]>[0]["locals"]["starlightRoute"];
 type Head = Route["head"];
@@ -83,7 +83,7 @@ export const onRequest = defineRouteMiddleware(async (context) => {
     ...(data.hideNavigation ? [meta("name", "dt-hide-navigation", "true")] : []),
     ...(translated && !route.isFallback ? alternates(page, translated).map(([hreflang, href]) => link({ rel: "alternate", hreflang, href })) : []),
     ...(isHome && structuredData?.[lang]
-      ? [{ tag: "script", attrs: { type: "application/ld+json" }, content: scriptJson({ ...structuredData[lang], image }) } as const]
+      ? [{ tag: "script", attrs: { type: "application/ld+json" }, content: scriptJson(structured(structuredData[lang], image)) } as const]
       : []),
   ];
   if (route.isFallback) {
