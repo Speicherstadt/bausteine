@@ -26,7 +26,9 @@ export type Rules = LinkRules & {
   llms?: boolean;
 };
 
-export const FOREIGN = /(?:(?:src|href)=["']|url\(["']?|@import\s*["'])(?:https?:)?\/\/(?:fonts\.googleapis|fonts\.gstatic|unpkg|cdn\.jsdelivr)/;
+// HTML erlaubt Großbuchstaben, Leerraum ums „=“ und Werte ohne Anführungszeichen; in srcset steht die Adresse auch weiter hinten
+export const FOREIGN =
+  /(?:(?:src|href|poster)\s*=\s*["']?|srcset\s*=\s*(?:["'][^"'>]*?)?|url\(\s*["']?|@import\s*["'])(?:https?:)?\/\/(?:fonts\.googleapis|fonts\.gstatic|unpkg|cdn\.jsdelivr)/i;
 
 const count = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 0;
 

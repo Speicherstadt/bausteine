@@ -4,7 +4,9 @@
  */
 import type { Nodes, Parent } from "mdast";
 
-export const ATTRIBUTES = String.raw`\{:?((?:\s*(?:[#.][\w-]+|[\w-]+=(?:"[^"]*"|'[^']*'|[^\s"'{}]+)))+)\s*\}`;
+// Ein Wert ohne Anführungszeichen reicht bis zum Leerraum (Lookahead): Sonst ließe sich „a=a=a=“ auf beliebig viele
+// Arten teilen, und eine Zeile ohne „}“ hielte den Build an
+export const ATTRIBUTES = String.raw`\{:?((?:\s*(?:[#.][\w-]+|[\w-]+=(?:"[^"]*"|'[^']*'|[^\s"'{}]+(?![^\s"'{}]))))+)\s*\}`;
 const LEADING = new RegExp(`^${ATTRIBUTES}`);
 const TRAILING_HEADING = new RegExp(String.raw`\s*${ATTRIBUTES}\s*$`);
 const TRAILING_LINE = new RegExp(String.raw`(?:^|\n)\s*${ATTRIBUTES}\s*$`);

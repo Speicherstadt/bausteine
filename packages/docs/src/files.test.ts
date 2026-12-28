@@ -50,6 +50,15 @@ test("Angriff: ein Verweis in docs/, der hinausführt, liefert nichts", async ()
   expect(await find("nach-aussen.png")).toBeUndefined();
 });
 
+test("Angriff: ein Verweis in docs/ auf eine versteckte Datei liefert sie nicht", async () => {
+  write("docs/.env.local");
+  write("docs/.intern/notiz.txt");
+  symlinkSync(join(docs, ".env.local"), join(docs, "assets/konfig.txt"));
+  symlinkSync(join(docs, ".intern/notiz.txt"), join(docs, "assets/notiz.txt"));
+  expect(await find("assets/konfig.txt")).toBeUndefined();
+  expect(await find("assets/notiz.txt")).toBeUndefined();
+});
+
 describe("Muster", () => {
   test.each(["../*.png", "assets/../../**", "/etc/**", "", "a\\b"])("Angriff: %j wird abgelehnt", (pattern) => {
     expect(() => assertPatterns([pattern], "files")).toThrow("files");

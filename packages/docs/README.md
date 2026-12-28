@@ -89,7 +89,7 @@ Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bu
 | `version` | steht im Kopf neben dem Repository |
 | `footer` | Satz unter dem Logo, Spalten mit Links, Rechtliches; jeder Text einmal oder je Sprache |
 | `icons` | Symbole der Karten: Seite → SVG, etwa aus `lucide-static` |
-| `files` | was aus `docs/` unter derselben Adresse ausgeliefert wird: `["*.png", "assets/**", "robots.txt"]` |
+| `files` | was aus `docs/` unter derselben Adresse ausgeliefert wird: `["*.png", "assets/**", "robots.txt"]`; versteckte Dateien nie, auch nicht über einen Verweis |
 | `pictures` | welche Bilder in `docs/` als WebP kommen, ein Muster oder mehrere (`["*.png", "screenshots/**/*.png"]`), sonst alle PNG in `docs/screenshots/`; ausliefern muss sie `files` oder `website/public/` |
 | `docsDir` | der Ordner der Quellen neben `website/`, sonst `docs`; derselbe gehört an `docsLoader({ …, docsDir })` |
 | `shortLinks` | `true`: `/api/` führt auf `api.html` |
