@@ -71,4 +71,5 @@ const blocks = (lines: string[]): string[] => {
 
 const translate = (lines: string[]): string[] => translateHtml(blocks(lines));
 
-export const translateSource = (source: string) => translate(source.split("\n")).join("\n");
+/** Mit CRLF (Git unter Windows) träfe kein Muster mit „bis Zeilenende“ */
+export const translateSource = (source: string) => translate(source.split(/\r?\n/)).join("\n");

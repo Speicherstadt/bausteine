@@ -161,6 +161,11 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
     expect(existsSync(join(subpath, "dist/old.md"))).toBe(false);
   });
 
+  test("Weiterleitungen an die Wurzel bleiben unter dem Unterpfad, die auf .md führen auf die Seite", () => {
+    expect(html("adr/root.html")).toContain('content="0; url=/projekt/guide.html"');
+    expect(html("adr/source.html")).toContain('content="0; url=../guide.html#part"');
+  });
+
   test("eine Seite ohne Eintrag im Menü heißt wie ihre Überschrift, die einmal dasteht", () => {
     const decision = html("adr/decision.html");
     expect(decision).toContain("<title>Decision: files from docs - Subpath</title>");

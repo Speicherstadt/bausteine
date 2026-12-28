@@ -48,3 +48,9 @@ test.each(["javascript:alert(1)", "JavaScript:alert(1)", " javascript:alert(1)",
     expect(redirectTarget.safeParse(target).success).toBe(false);
   },
 );
+
+// Git checkt unter Windows gern mit CRLF aus; `#` ist im Front Matter ein Kommentar, keine Überschrift
+test.each(["\n", "\r\n"])("die erste Überschrift steht hinter dem Front Matter (Zeilenende %j)", (end) => {
+  const source = ["---", "# Kommentar", "description: x", "---", "", "# Titel"].join(end);
+  expect(firstHeading(source)).toBe("Titel");
+});

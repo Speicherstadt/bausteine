@@ -40,7 +40,7 @@ export const docsLoader = ({ titles, pattern, docsDir }: { titles: ReadonlyMap<s
         ...context,
         parseData: (entry) => {
           const file = resolve(fileURLToPath(context.config.root), entry.filePath ?? "");
-          const body = readFileSync(file, "utf-8").replace(/^---\n[\s\S]*?\n---\n/, "");
+          const body = readFileSync(file, "utf-8");
           const data = adaptFrontMatter(entry.data as Record<string, unknown>, { title: titles.get(entry.id), body });
           return context.parseData({ ...entry, data: { ...data, lastUpdated: lastCommit(file) } as unknown as typeof entry.data });
         },

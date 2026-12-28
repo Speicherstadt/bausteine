@@ -1,5 +1,6 @@
 /** Codeblöcke in der Quelle erkennen: Darin wird nichts übersetzt. */
-const FENCE = /^ *(`{3,}|~{3,})/;
+/** Auch hinter dem Zeichen eines Listenpunkts; nach ``` steht laut CommonMark kein weiteres `, sonst ist es Code im Text */
+const FENCE = /^ *(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?=[^`]*$)|~{3,})/;
 
 /** Der offene Codeblock nach dieser Zeile, "" außerhalb. */
 export const fenceAfter = (line: string, fence: string) => {

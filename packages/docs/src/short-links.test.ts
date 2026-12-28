@@ -27,3 +27,11 @@ test("Angriff: ein Dateiname bricht nicht aus", () => {
   const page = shortLinkPage('../"></a></script><script>alert(1)</script>.html', "de");
   expect(page).not.toContain("<script>alert(1)");
 });
+
+test("/adr/ führt auf adr.html, auch wenn adr/ Unterseiten hat", async () => {
+  const site = join(dist, "unterordner");
+  mkdirSync(join(site, "adr"), { recursive: true });
+  for (const path of ["adr.html", "adr/decision.html"]) writeFileSync(join(site, path), `<html lang="de"></html>`);
+  expect(await addShortLinks(site)).toEqual(["adr", "adr/decision"]);
+  expect(readFileSync(join(site, "adr/index.html"), "utf-8")).toContain('location.replace("../adr.html" + location.hash)');
+});
