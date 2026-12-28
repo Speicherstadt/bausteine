@@ -1,0 +1,36 @@
+---
+// Statt Starlights Symbolen: das Repository aus `social` der Konfiguration, darunter Version, Sterne
+// und Forks. Die übrigen Adressen aus `social` stehen nur in der Fußleiste.
+import { stats, version } from "virtual:docs-theme";
+import config from "virtual:starlight/user-config";
+import { Icon } from "@astrojs/starlight/components";
+import { GitFork, Star, Tag } from "lucide-static";
+
+const repo = config.social?.find(({ icon }) => icon === "github");
+const facts = [
+  { icon: Tag, label: "Version", value: version && `v${version}` },
+  { icon: Star, label: "Stars", value: stats?.stars },
+  { icon: GitFork, label: "Forks", value: stats?.forks },
+].filter(({ value }) => value);
+---
+
+{
+  repo && (
+    <a href={repo.href} class="dt-repo" title={repo.label}>
+      <Icon name="github" size="1.75rem" />
+      <span class="dt-repo-text">
+        <span>{new URL(repo.href).pathname.slice(1)}</span>
+        {facts.length > 0 && (
+          <span class="dt-repo-facts">
+            {facts.map((fact) => (
+              <span>
+                <Fragment set:html={fact.icon} />
+                <span class="sr-only">{fact.label}</span> {fact.value}
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
+    </a>
+  )
+}

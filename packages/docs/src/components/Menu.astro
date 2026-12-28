@@ -1,0 +1,22 @@
+---
+// Ein Knopf im Kopf, unter dem eine kleine Liste aufgeht. <details> geht auch ohne JavaScript auf.
+import { ChevronDown } from "lucide-static";
+
+type Props = { label: string; class?: string };
+const { label, class: className } = Astro.props;
+---
+
+<details class:list={["dt-menu", className]}>
+  <summary title={label}>
+    <span class="sr-only">{label}:</span>
+    <slot name="value" />
+    <Fragment set:html={ChevronDown} />
+  </summary>
+  <div class="dt-menu-list"><slot /></div>
+</details>
+
+<script>
+  import { setUpMenus } from "../client/menu.ts";
+
+  setUpMenus();
+</script>

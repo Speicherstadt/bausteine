@@ -1,0 +1,39 @@
+---
+// Ein Klick auf ein Bild öffnet es groß; von dort geht es mit Wischen, Pfeiltasten oder Knöpfen durch
+// alle Bilder der Seite. Bilder in Links und mit der Klasse `no-gallery` bleiben, wie sie sind.
+import { ChevronLeft, ChevronRight, X } from "lucide-static";
+
+const german = Astro.locals.starlightRoute.lang === "de";
+const text = german
+  ? {
+      gallery: "Bilder dieser Seite",
+      open: "Groß ansehen",
+      previous: "Voriges Bild",
+      next: "Nächstes Bild",
+      close: "Schließen",
+    }
+  : {
+      gallery: "Pictures on this page",
+      open: "View larger",
+      previous: "Previous picture",
+      next: "Next picture",
+      close: "Close",
+    };
+---
+
+<dialog class="dt-gallery print:hidden" aria-label={text.gallery} data-open-label={text.open}>
+  <div class="dt-gallery-bar">
+    <span class="dt-gallery-count" aria-live="polite"></span>
+    <button type="button" data-close aria-label={text.close} title={text.close}><Fragment set:html={X} /></button>
+  </div>
+  <div class="dt-gallery-track"></div>
+  <button type="button" data-step="-1" aria-label={text.previous} title={text.previous}><Fragment set:html={ChevronLeft} /></button>
+  <button type="button" data-step="1" aria-label={text.next} title={text.next}><Fragment set:html={ChevronRight} /></button>
+</dialog>
+
+<script>
+  import { setUpGallery } from "../client/gallery.ts";
+
+  const dialog = document.querySelector<HTMLDialogElement>("dialog.dt-gallery");
+  if (dialog) setUpGallery(dialog);
+</script>

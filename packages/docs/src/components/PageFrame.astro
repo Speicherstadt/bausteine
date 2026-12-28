@@ -1,0 +1,14 @@
+---
+// Unter Menü, Text und Inhaltsverzeichnis die Fußleiste, so breit wie alle drei zusammen.
+import Default from "@astrojs/starlight/components/PageFrame.astro";
+import Gallery from "./Gallery.astro";
+import SiteFooter from "./SiteFooter.astro";
+---
+
+<Default>
+  <slot name="header" slot="header" />
+  <slot name="sidebar" slot="sidebar" />
+  <slot />
+</Default>
+<SiteFooter />
+<Gallery />

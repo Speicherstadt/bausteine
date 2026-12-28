@@ -1,0 +1,54 @@
+---
+// Hell, dunkel oder wie das System; gemerkt unter Starlights Schlüssel, den ThemeProvider früh liest.
+import { Check, Monitor, Moon, Sun } from "lucide-static";
+import Menu from "./Menu.astro";
+
+const choices = [
+  { value: "light", icon: Sun, label: Astro.locals.t("themeSelect.light") },
+  { value: "dark", icon: Moon, label: Astro.locals.t("themeSelect.dark") },
+  { value: "auto", icon: Monitor, label: Astro.locals.t("themeSelect.auto") },
+];
+---
+
+<Menu label={Astro.locals.t("themeSelect.accessibleLabel")} class="dt-theme">
+  <Fragment slot="value">
+    {
+      choices.map(({ value, icon, label }) => (
+        <span class="dt-menu-value" data-theme-value={value} hidden={value !== "auto"}>
+          <Fragment set:html={icon} />
+          <span>{label}</span>
+        </span>
+      ))
+    }
+  </Fragment>
+  {
+    choices.map(({ value, icon, label }) => (
+      <button type="button" data-theme-choice={value} aria-pressed={String(value === "auto")}>
+        <Fragment set:html={icon} />
+        <span>{label}</span>
+        <Fragment set:html={Check} />
+      </button>
+    ))
+  }
+</Menu>
+
+{/* Sofort, sonst zeigt der Kopf bis zum Modul kurz das Symbol für „Auto“ */}
+<script is:inline>
+  (() => {
+    try {
+      const stored = localStorage.getItem("starlight-theme");
+      const choice = stored === "light" || stored === "dark" ? stored : "auto";
+      for (const value of document.querySelectorAll("[data-theme-value]")) {
+        value.hidden = value.dataset.themeValue !== choice;
+      }
+    } catch {
+      // Gesperrter Speicher: es bleibt bei „Auto“
+    }
+  })();
+</script>
+
+<script>
+  import { setUpThemeSelect } from "../client/theme-select.ts";
+
+  setUpThemeSelect();
+</script>

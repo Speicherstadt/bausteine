@@ -1,0 +1,227 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: die Regeln je Baustein bleiben beisammen; keine
+   überschreibt dasselbe Element einer anderen */
+/* Hell/Dunkel und Sprache im Kopf (theme/components/Menu.astro) */
+.dt-menu {
+  position: relative;
+  font-size: var(--sl-text-sm);
+}
+
+.dt-menu > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 2.25rem;
+  padding: 0 0.625rem;
+  border-radius: 0.625rem;
+  color: var(--sl-color-gray-2);
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dt-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dt-menu > summary:hover,
+.dt-menu[open] > summary {
+  background: var(--dt-hover);
+  color: var(--sl-color-white);
+}
+
+.dt-menu svg {
+  flex-shrink: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  stroke-width: 1.5;
+}
+
+.dt-menu > summary > svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  transition: rotate 120ms;
+}
+
+.dt-menu[open] > summary > svg {
+  rotate: 180deg;
+}
+
+.dt-menu-value:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.dt-menu-list {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 0.375rem);
+  inset-inline-end: 0;
+  display: grid;
+  min-width: 10rem;
+  padding: 0.25rem;
+  border: 1px solid var(--dt-line);
+  border-radius: 0.75rem;
+  background: var(--sl-color-bg-nav);
+  box-shadow: 0 0.75rem 2rem -0.5rem rgb(0 0 0 / 35%);
+}
+
+.dt-menu .dt-menu-list > :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  color: var(--sl-color-gray-2);
+  cursor: pointer;
+}
+
+.dt-menu .dt-menu-list > :is(a, button):is(:hover, :focus-visible) {
+  background: var(--dt-hover);
+  color: var(--sl-color-white);
+}
+
+.dt-menu .dt-menu-list > :is([aria-pressed="true"], [aria-current="true"]) {
+  color: var(--sl-color-white);
+}
+
+/* Der Haken steht nur beim gewählten */
+.dt-menu-list .lucide-check {
+  width: 1rem;
+  height: 1rem;
+  margin-inline-start: auto;
+  color: var(--dt-accent);
+}
+
+.dt-menu-list > :not([aria-pressed="true"], [aria-current="true"]) > .lucide-check {
+  visibility: hidden;
+}
+
+/* Vom Thema steht nur das Symbol da */
+.dt-theme > summary {
+  justify-content: center;
+  width: 2.25rem;
+  padding: 0;
+}
+
+.dt-theme > summary > svg {
+  display: none;
+}
+
+/* Unsichtbar, aber weiter vorgelesen */
+.dt-theme .dt-menu-value > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dt-menu-footer {
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--dt-line);
+}
+
+@media (min-width: 50rem) {
+  header .right-group {
+    gap: 0.25rem;
+  }
+
+  header .dt-repo {
+    margin-inline-end: 0.75rem;
+  }
+
+  .dt-menu .dt-short {
+    display: none;
+  }
+}
+
+/* Am Handy: Suche, Thema und Sprache als Kürzel fest im Kopf */
+@media (max-width: 49.99rem) {
+  /* Bei doppelter Schrift dürfen Ränder und Knöpfe nicht mitwachsen, bis die Sprache unter dem Menüknopf liegt.
+     Bis 100 % gelten die rem-Werte. */
+  :root {
+    --sl-nav-pad-x: min(1rem, 5vw);
+    --sl-nav-gap: min(1rem, 5vw);
+  }
+
+  header .header {
+    gap: 0;
+    container-type: inline-size;
+  }
+
+  header .title-wrapper {
+    margin-inline-end: auto;
+  }
+
+  header .right-group {
+    display: flex;
+    gap: 0;
+  }
+
+  header .right-group .social-icons {
+    display: none;
+  }
+
+  header :is(button[data-open-modal], .dt-theme > summary) {
+    justify-content: center;
+    width: min(2.5rem, 12.5vw);
+    height: 2.75rem;
+    padding: 0;
+  }
+
+  .dt-language > summary {
+    height: 2.75rem;
+    padding: 0 min(0.375rem, 1.875vw);
+  }
+
+  .dt-language .dt-short {
+    padding: 0.125rem min(0.375rem, 1.875vw);
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+  }
+
+  .dt-language > summary svg {
+    display: none;
+  }
+
+  .dt-language .dt-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .dt-menu .dt-menu-list > :is(a, button) {
+    min-height: 2.75rem;
+  }
+
+  .dt-menu-list {
+    max-height: calc(100dvh - var(--sl-nav-height));
+    overflow-y: auto;
+  }
+}
+
+/* Große Schrift im schmalen Fenster: Unter dem Knopf liefe die Liste links hinaus, sie steht am Fensterrand.
+   em wächst mit der Schrift; bei 100 % ist der Kopf am Handy immer breiter als 12em. */
+@container (max-width: 12em) {
+  header .dt-menu {
+    position: static;
+  }
+
+  header .dt-menu-list {
+    inset-inline-end: 0;
+  }
+}

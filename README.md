@@ -5,7 +5,7 @@
 **Einmal gut gebaut, in jeder App eingebunden.**
 
 Gemeinsame Pakete der Apps der [Speicherstadt](https://speicherstadt.org): Anmeldung, Mailversand, E-Rechnung,
-GoBD-Archiv, MCP, PDF-Vorschau und Betrieb. Was eine App gut gelöst hat, bekommen die anderen, und ein Fix kommt mit dem
+GoBD-Archiv, MCP, PDF-Vorschau, Doku-Website und Betrieb. Was eine App gut gelöst hat, bekommen die anderen, und ein Fix kommt mit dem
 Umstellen in jede App.
 
 [![CI](https://github.com/Speicherstadt/bausteine/actions/workflows/ci.yml/badge.svg)](https://github.com/Speicherstadt/bausteine/actions/workflows/ci.yml)
@@ -50,6 +50,7 @@ TypeScript für Bun und Bundler wie Vite.
 |---|---|
 | 🛡️ [`auth-security`](packages/auth-security) | Client-Adresse hinter vertrauten Proxys, Schutz vor Anfragen fremder Seiten (CSRF), API-Tokens, Einrichtungscode |
 | 🔐 [`auth-baseline`](packages/auth-baseline) | Mindestwerte für Better Auth: Rate-Limits, Passwortlänge, gesperrte Kontopfade, keine Tokens der Anbieter, OIDC-Konto aus Issuer und `sub` |
+| 📚 [`docs`](packages/docs) | Doku-Website aus dem Markdown in `docs/` (Astro Starlight): gemeinsames Aussehen, Sprachen, Bilder mit Galerie, Suchmaschinen, Prüfung der gebauten Seiten |
 | ✉️ [`mail`](packages/mail) | SMTP und IMAP mit TLS-Pflicht, SMTP-Zugang aus einer URL, gezieltes Löschen per IMAP, RFC 2047 und Base64 |
 | 🧾 [`einvoice`](packages/einvoice) | E-Rechnung nach EN 16931: XRechnung und Factur-X als CII, UBL, ZUGFeRD im PDF einbetten, eingehende E-Rechnungen lesen |
 | 🗄️ [`gobd-kern`](packages/gobd-kern) | Unveränderbare Aufbewahrung nach GoBD: Datei- und Objektspeicher (S3) unter SHA-256, Hash-Kette, Siegel und Sperren in Postgres, Beschreibungsstandard, Verfahrensdoku |
@@ -75,7 +76,7 @@ dann in der App mit der neuen Version.
 | Er ändert sich selten zusammen mit einer App | Er wird oft mit der App zusammen geändert |
 | Sicherheit, Formate und Normen (TLS, CSRF, EN 16931, GoBD) | Oberfläche, Rollen, Datenbankschema, DATEV, OCR |
 
-Werkzeuge wie Lint-Regeln, Doku-Plugins und `checks` gehören nicht hierher, die verteilt die
+Werkzeuge wie Lint-Regeln und `checks` gehören nicht hierher, die verteilt die
 [Werkbank](https://github.com/Speicherstadt/werkbank). Mehr unter „Nicht hier“ in [PLAN.md](PLAN.md#nicht-hier).
 
 ## Einbinden

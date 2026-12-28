@@ -1,0 +1,14 @@
+---
+import Default from "@astrojs/starlight/components/MarkdownContent.astro";
+import { optimizeImages } from "../pictures.ts";
+
+const html = await optimizeImages(await Astro.slots.render("default"));
+---
+
+<Default><Fragment set:html={html} /></Default>
+
+<script>
+  import "../client/tables.ts";
+  // Mermaid ist groß: nur auf Seiten mit Diagramm laden
+  if (document.querySelector("pre.mermaid")) import("../client/mermaid.ts");
+</script>

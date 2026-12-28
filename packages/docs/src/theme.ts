@@ -1,0 +1,93 @@
+/** Das gemeinsame Aussehen und der Kopf der Seiten als Starlight-Plugin. */
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import type { StarlightPlugin } from "@astrojs/starlight/types";
+import type { ThemeOptions } from "./options.ts";
+import { type RepoStats, repoStats } from "./repo-stats.ts";
+
+const file = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+// Nicht import.meta.resolve: Vite, das astro.config.ts lädt, kennt es nicht
+const installed = createRequire(import.meta.url).resolve;
+
+/** Gibt den Bausteinen (components/, route-data.ts) die Angaben des Projekts und seine Bilder. */
+const modules = (options: ThemeOptions, stats: RepoStats | undefined): Record<string, string> => {
+  const { site, version, footer, previewImage, structuredData, pictures = "screenshots/**/*.png" } = options;
+  const values = { site, languages: Object.keys(options.languages), version, footer, stats, previewImage, structuredData };
+  return {
+    "virtual:docs-theme": Object.entries(values)
+      .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
+      .join("\n"),
+    // Schlüssel wie /../docs/screenshots/mail.png; die Adresse auf der Website beginnt hinter docs
+    "virtual:docs-theme/pictures": `const files = import.meta.glob(${JSON.stringify(`/../docs/${pictures}`)}, { eager: true });
+export const pictures = new Map(Object.entries(files).map(([file, image]) => [file.slice(file.indexOf("/docs/") + 5), image.default]));`,
+  };
+};
+
+const optionsPlugin = (sources: Record<string, string>) => ({
+  name: "docs-theme-options",
+  resolveId: (id: string) => (id in sources ? `\0${id}` : undefined),
+  load: (id: string) => sources[id.replace(/^\0/, "")],
+});
+
+export const docsTheme = (options: ThemeOptions): StarlightPlugin => ({
+  name: "docs-theme",
+  hooks: {
+    "config:setup": async ({ config, updateConfig, addIntegration, addRouteMiddleware }) => {
+      const { accent } = options;
+      const stats = await repoStats(config.social?.find(({ icon }) => icon === "github")?.href);
+      addIntegration({
+        name: "docs-theme-options",
+        hooks: {
+          "astro:config:setup": ({ injectRoute, updateConfig: updateAstro }) => {
+            injectRoute({ pattern: "/sitemap.xml", entrypoint: file("./pages/sitemap.xml.ts") });
+            updateAstro({
+              vite: {
+                plugins: [optionsPlugin(modules(options, stats))],
+                ssr: { noExternal: ["@speicherstadt/docs"] },
+                // Nur für `astro dev`: Mermaid braucht Vites Umwandlung, die Bilder und das Logo liegen neben website/
+                optimizeDeps: { include: ["@speicherstadt/docs > mermaid"] },
+                server: { fs: { allow: [".", "../docs"] } },
+              },
+            });
+          },
+        },
+      });
+      // Steht an der Stelle von @astrojs/sitemap, das Starlight sonst selbst einbindet: Die Adresse ist /sitemap.xml
+      addIntegration({ name: "@astrojs/sitemap", hooks: {} });
+      addRouteMiddleware({ entrypoint: file("./route-data.ts") });
+      updateConfig({
+        customCss: [
+          installed("@fontsource-variable/geist/index.css"),
+          installed("@fontsource-variable/geist-mono/index.css"),
+          ...["tokens", "layout", "navigation", "menu", "content", "showcase", "footer", "gallery"].map((name) => file(`./styles/${name}.css`)),
+          ...(config.customCss ?? []),
+        ],
+        head: [
+          ...(config.head ?? []),
+          {
+            tag: "style",
+            content: `:root{--dt-accent:${accent.dark}}:root[data-theme="light"]{--dt-accent:${accent.light}}`,
+          },
+          // Hier statt in der CSS-Datei: Kommt die später an, bricht der Browser das Überblenden mit
+          // einem Fehler in der Konsole ab
+          {
+            tag: "style",
+            content: "@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}",
+          },
+        ],
+        components: {
+          SocialIcons: file("./components/RepoLink.astro"),
+          PageFrame: file("./components/PageFrame.astro"),
+          ThemeSelect: file("./components/ThemeSelect.astro"),
+          MobileMenuFooter: file("./components/MobileMenuFooter.astro"),
+          Footer: file("./components/Footer.astro"),
+          LanguageSelect: file("./components/LanguageSelect.astro"),
+          MarkdownContent: file("./components/MarkdownContent.astro"),
+          PageTitle: file("./components/PageTitle.astro"),
+          ...config.components,
+        },
+      });
+    },
+  },
+});
