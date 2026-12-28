@@ -2,6 +2,7 @@
 import { llms, previewImage, site, structuredData } from "virtual:docs-theme";
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { homeScript, languageKey } from "./home-language.ts";
+import { pageUrl } from "./markdown/links.ts";
 import { redirectPaths, routes, translations } from "./routes.ts";
 import { scriptJson, textIn } from "./text.ts";
 
@@ -62,7 +63,8 @@ export const onRequest = defineRouteMiddleware(async (context) => {
   const { page, lang } = splitRoute(route.id);
   const is404 = route.id === "404";
   const isHome = !is404 && page === "index" && !route.isFallback;
-  const { redirect } = data;
+  // Wie ein Link der Seite: seite.md → seite.html, und / beginnt unter dem Unterpfad
+  const redirect = data.redirect && pageUrl(data.redirect, { base, dir: "", index: false });
   const translated = is404 || redirect ? undefined : (await translations()).get(page);
   // Eine Ersatzseite ist die in der ersten Sprache noch einmal: canonical dorthin, nicht in die Suche
   const textLang = route.isFallback ? root : lang;
