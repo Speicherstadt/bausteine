@@ -10,6 +10,7 @@ declare module "virtual:docs-theme" {
   export const stats: import("./repo-stats.ts").RepoStats | undefined;
   export const previewImage: import("./text.ts").Text | undefined;
   export const structuredData: Readonly<Record<string, object>> | undefined;
+  export const docsPage: false | string | undefined;
 }
 
 declare module "virtual:docs-theme/pictures" {

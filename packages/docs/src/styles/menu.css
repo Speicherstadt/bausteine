@@ -167,6 +167,7 @@
     gap: 0;
   }
 
+  /* „Doku“ und das Seitenmenü: styles/docs-link.css */
   header .right-group .social-icons {
     display: none;
   }

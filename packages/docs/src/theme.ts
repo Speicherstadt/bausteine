@@ -16,9 +16,22 @@ const installed = createRequire(import.meta.url).resolve;
 
 /** Gibt den Bausteinen (components/, route-data.ts) die Angaben des Projekts und seine Bilder. */
 const modules = (options: DocsOptions, stats: RepoStats | undefined): Record<string, string> => {
-  const { site, title, description, nav, version, footer, previewImage, structuredData, pictures = "screenshots/**/*.png" } = options;
+  const { site, title, description, nav, version, footer, previewImage, structuredData, docsLink: docsPage, pictures = "screenshots/**/*.png" } = options;
   const llms = options.llms === true ? {} : options.llms || undefined;
-  const values = { site, title, description, nav, llms, languages: Object.keys(options.languages), version, footer, stats, previewImage, structuredData };
+  const values = {
+    site,
+    title,
+    description,
+    nav,
+    llms,
+    languages: Object.keys(options.languages),
+    version,
+    footer,
+    stats,
+    previewImage,
+    structuredData,
+    docsPage,
+  };
   const docsDir = docsDirOf(options.docsDir);
   const patterns = [pictures].flat();
   assertPatterns(patterns, "pictures");
@@ -73,7 +86,9 @@ export const docsTheme = (options: DocsOptions): StarlightPlugin => ({
         customCss: [
           installed("@fontsource-variable/geist/index.css"),
           installed("@fontsource-variable/geist-mono/index.css"),
-          ...["tokens", "layout", "navigation", "menu", "content", "tabs", "showcase", "footer", "gallery"].map((name) => file(`./styles/${name}.css`)),
+          ...["tokens", "layout", "navigation", "menu", "docs-link", "content", "tabs", "showcase", "footer", "gallery"].map((name) =>
+            file(`./styles/${name}.css`),
+          ),
           ...(config.customCss ?? []),
         ],
         head: [

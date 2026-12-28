@@ -1,6 +1,7 @@
 ---
 // Hell, dunkel oder wie das System; gemerkt unter Starlights Schlüssel, den ThemeProvider früh liest.
 import { Check, Monitor, Moon, Sun } from "lucide-static";
+import DocsLink from "./DocsLink.astro";
 import Menu from "./Menu.astro";
 
 const choices = [
@@ -9,6 +10,9 @@ const choices = [
   { value: "auto", icon: Monitor, label: Astro.locals.t("themeSelect.auto") },
 ];
 ---
+
+{/* Hier, weil Starlights Kopf keinen eigenen Platz hat und diese Gruppe auch am Handy zu sehen ist */}
+<DocsLink />
 
 <Menu label={Astro.locals.t("themeSelect.accessibleLabel")} class="dt-theme">
   <Fragment slot="value">

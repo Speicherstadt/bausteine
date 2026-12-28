@@ -6,7 +6,7 @@ Name, Farbe, Menü, Fußleiste und Texte.
 
 **Was drin ist**
 
-- **Aussehen:** Kopf mit Repository, Version, Sternen und Forks, Hell/Dunkel, Sprache, Suche, Fußleiste, breites Layout, Startseite in Bildern (`showcase-…`)
+- **Aussehen:** Kopf mit „Doku“, Repository, Version, Sternen und Forks, Hell/Dunkel, Sprache, Suche, Fußleiste, breites Layout, Startseite in Bildern (`showcase-…`)
 - **Markdown wie in MkDocs und auf GitHub:** die Quellen bleiben, wie sie sind ([Markdown](#markdown))
 - **Bilder:** PNG als WebP in passenden Breiten, ein Klick öffnet die Galerie der Seite
 - **Sprachen:** die erste ohne Präfix, jede weitere unter `/de/`; nicht übersetzte Seiten zeigen den Text der ersten Sprache. Wer die Startseite öffnet, landet in der Sprache des Browsers; eine Wahl im Sprachmenü geht immer vor
@@ -91,6 +91,7 @@ typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json`
 |---|---|
 | `accent.button` | `true`: der Hauptknopf (`.md-button--primary`) trägt die Akzentfarbe statt Schwarz oder Weiß; `light` und `dark` dann als `#rrggbb` |
 | `version` | steht im Kopf neben dem Repository |
+| `docsLink` | wohin „Doku“ (sonst „Docs“) im Kopf führt: Datei ohne `.md`; `false` ohne Link. Vorgabe: die erste Seite im Menü nach der Startseite. Passt er am Handy nicht neben den Namen, steht er oben im Menü |
 | `footer` | Satz unter dem Logo, Spalten mit Links, Rechtliches; jeder Text einmal oder je Sprache |
 | `icons` | Symbole der Karten: Seite → SVG, etwa aus `lucide-static` |
 | `files` | was aus `docs/` unter derselben Adresse ausgeliefert wird: `["*.png", "assets/**", "robots.txt"]`; versteckte Dateien nie, auch nicht über einen Verweis |

@@ -37,6 +37,8 @@ export type ThemeOptions = {
   llms?: boolean | { intro?: string };
   /** Vorschaubild geteilter Links, wo die Seite kein eigenes `image:` hat; Pfad ab der Startseite ohne / am Anfang */
   previewImage?: Text;
+  /** „Doku“ im Kopf: eine andere Seite als die erste im Menü nach der Startseite (Datei ohne .md), false ohne Link */
+  docsLink?: false | string;
   /** schema.org-Angaben der Startseite je Sprache; das Bild kommt dazu, außer neben @graph */
   structuredData?: Readonly<Record<string, object>>;
 };

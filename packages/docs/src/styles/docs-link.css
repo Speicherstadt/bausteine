@@ -1,0 +1,67 @@
+/* „Doku“ im Kopf (components/DocsLink.astro) */
+.dt-docs {
+  display: flex;
+  align-items: center;
+  height: 2.25rem;
+  padding: 0 0.625rem;
+  border-radius: 0.625rem;
+  color: var(--sl-color-gray-2);
+  font-size: var(--sl-text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.dt-docs:hover {
+  background: var(--dt-hover);
+  color: var(--sl-color-white);
+}
+
+.dt-docs[aria-current] {
+  background: var(--dt-tint);
+  color: var(--dt-accent);
+}
+
+.dt-docs:focus-visible {
+  outline: 2px solid var(--sl-color-white);
+  outline-offset: -2px;
+}
+
+/* Die Fassung im Menü ist nur fürs Handy */
+.dt-docs-menu {
+  display: none;
+}
+
+/* Am Handy steht der Link im Kopf, wenn client/docs-fit.ts dort Platz findet, sonst oben im Menü; ohne Menü (Vorlage
+   splash) immer im Kopf */
+@media (max-width: 49.99rem) {
+  header .dt-docs {
+    display: none;
+    height: 2.75rem;
+    padding: 0 0.5rem;
+  }
+
+  :root.dt-docs-fits header .dt-docs,
+  :root:not([data-has-sidebar]) header .dt-docs {
+    display: flex;
+  }
+
+  .sidebar-content .dt-docs-menu {
+    display: flex;
+    justify-content: center;
+    flex-shrink: 0;
+    height: 2.75rem;
+    border: 1px solid var(--dt-line);
+    font-size: var(--sl-text-base);
+  }
+
+  :root.dt-docs-fits .sidebar-content .dt-docs-menu {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dt-docs[aria-current] {
+    text-decoration: underline;
+  }
+}

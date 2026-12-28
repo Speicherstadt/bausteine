@@ -51,6 +51,14 @@ describe("example/, eine Sprache", () => {
     expect(page(example, "anleitung.html")).toContain('getElementById("starlight__sidebar")');
   });
 
+  test("„Doku“ steht im Kopf und im Menü und führt auf die erste Seite nach der Startseite", () => {
+    const links = (name: string) => page(example, name).match(/<a href="[^"]*" class="dt-docs[^>]*>/g) ?? [];
+    expect(links("index.html")).toHaveLength(2);
+    expect(links("index.html").join()).toContain('href="/anleitung.html"');
+    expect(links("index.html").join()).not.toContain("aria-current");
+    for (const link of links("anleitung.html")) expect(link).toContain('aria-current="page"');
+  });
+
   test("der Kopf verweist auf das Repository", () => {
     expect(page(example, "index.html")).toMatch(/<a[^>]*href="https:\/\/github\.com\/example\/beispiel"[^>]*class="dt-repo/);
   });
@@ -136,6 +144,11 @@ describe("test/subpath/, unter https://example.org/projekt/", () => {
 
   test("die Prüfung findet nichts", async () => {
     expect(await check(join(subpath, "dist"), rules)).toEqual([]);
+  });
+
+  test("„Doku“ bleibt in der Sprache und unter dem Unterpfad", () => {
+    expect(html("de/index.html")).toMatch(/<a href="\/projekt\/de\/guide\.html" class="dt-docs[^>]*>\s*Doku\s*<\/a>/);
+    expect(html("adr/decision.html")).toMatch(/<a href="\/projekt\/guide\.html" class="dt-docs[^>]*aria-current="true"/);
   });
 
   test("alle Adressen tragen den Unterpfad", () => {
