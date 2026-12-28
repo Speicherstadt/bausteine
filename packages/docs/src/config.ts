@@ -32,6 +32,7 @@ const locales = (languages: DocsOptions["languages"]) => {
 /** Die ganze Konfiguration einer Doku-Website: `export default defineConfig(docsConfig({ … }))` in astro.config.ts */
 export const docsConfig = (options: DocsOptions): AstroUserConfig => {
   const { site, title, description, languages, nav, icons, repo, starlight: more = {} } = options;
+  const { anchors, symbols, boxTitles } = options;
   const codes = Object.keys(languages);
   // Bricht früh ab, wenn Adresse oder Kürzel nicht gehen
   const { others } = createRoutes({ site, languages: codes });
@@ -43,8 +44,11 @@ export const docsConfig = (options: DocsOptions): AstroUserConfig => {
       // Python-Markdown setzt keine typografischen Zeichen, also auch hier keine
       processor: unified({
         smartypants: false,
-        remarkPlugins: [remarkPythonMarkdown],
-        rehypePlugins: [rehypeHeadingSlugs, [rehypeCards, icons]],
+        remarkPlugins: [[remarkPythonMarkdown, { languages: codes, symbols, boxTitles }]],
+        rehypePlugins: [
+          [rehypeHeadingSlugs, { anchors }],
+          [rehypeCards, icons],
+        ],
       }),
     },
     integrations: [

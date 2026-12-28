@@ -1,21 +1,16 @@
 /**
  * Schreibweisen von Python-Markdown, die CommonMark nicht kennt, werden vor dem Parsen übersetzt:
- * `!!! note "…"` in einen Hinweiskasten (`:::note[…]`), `??? question "…"` in `<details>`, und in
- * `<div markdown>` steht Markdown. Die Quellen bleiben, wie sie sind.
+ * `!!! note "…"`, `??? question "…"` und `=== "…"` samt ihrem eingerückten Inhalt in ein Zitat mit
+ * Marker (`> [!!note] …`), das boxes.ts wie die Hinweise von GitHub verarbeitet, und in
+ * `<div markdown>` steht Markdown (html.ts). Die Quellen bleiben, wie sie sind.
  */
+import { fenceAfter } from "./fence.ts";
+import { translateHtml } from "./html.ts";
 
-/** Typen von Python-Markdown → Starlight */
-const ASIDES: Record<string, string> = {
-  note: "note",
-  tip: "tip",
-  warning: "caution",
-  danger: "danger",
-};
-
-const BLOCK = /^( *)(!!!|\?\?\?\+?) +([a-z]+)(?: +"(.*)")? *$/;
-const FENCE = /^ *(`{3,}|~{3,})/;
-
-const escapeHtml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+/** Nach dem Typ dürfen Zusätze wie `inline end` stehen */
+const ADMONITION = /^( *)(!!!|\?\?\?\+?) +([\w-]+)((?: +[\w-]+)*)(?: +"(.*)")? *$/;
+/** `===!` beginnt eine neue Gruppe; die Vorauswahl `===+` gibt es nicht, der erste Tab ist offen */
+const TAB = /^( *)===(!\+|\+!|!|\+)? +"(.*)" *$/;
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
@@ -26,56 +21,52 @@ const bodyLength = (lines: string[], indent: number) => {
   return body.findLastIndex((line) => line.trim() !== "") + 1;
 };
 
-const wrap = (marker: string, type: string, title: string | undefined, body: string[]) => {
-  if (marker === "!!!") {
-    const aside = ASIDES[type];
-    if (!aside) throw new Error(`!!! ${type}: unbekannter Typ (${Object.keys(ASIDES).join(", ")})`);
-    return [`:::${aside}${title ? `[${title}]` : ""}`, ...body, ":::"];
+/** Im Titel gilt Markdown, HTML bleibt aber Text; in `Code` braucht es keinen Schutz */
+const escapeTitle = (title: string) =>
+  title
+    .split(/(`[^`]*`)/)
+    .map((part, at) => (at % 2 ? part : part.replaceAll("<", "\\<")))
+    .join("");
+
+type Block = { indent: string; marker: string; title: string };
+
+const blockOf = (line: string): Block | undefined => {
+  const [, indent = "", marker, type = "", , title] = line.match(ADMONITION) ?? [];
+  if (marker) {
+    const fold = marker === "!!!" ? "" : marker.endsWith("+") ? "+" : "-";
+    return { indent, marker: `[!!${type}]${fold}`, title: title ?? "" };
   }
-  const open = marker.endsWith("+") ? "<details open>" : "<details>";
-  return [open, `<summary>${escapeHtml(title ?? type)}</summary>`, "", ...body, "", "</details>"];
+  const tab = line.match(TAB);
+  if (!tab) return;
+  return { indent: tab[1] ?? "", marker: `[!!tab]${tab[2]?.includes("!") ? "!" : ""}`, title: tab[3] ?? "" };
 };
 
-/** Der offene Codeblock nach dieser Zeile, "" außerhalb; darin wird nichts übersetzt. */
-const fenceAfter = (line: string, fence: string) => {
-  const marker = line.match(FENCE)?.[1];
-  if (!marker) return fence;
-  if (!fence) return marker;
-  return marker.startsWith(fence) && line.trim() === marker ? "" : fence;
+/** Das Zitat steht für sich: Eine Zeile davor oder danach liefe sonst hinein */
+const quoted = ({ indent, marker, title }: Block, body: string[], before: string | undefined, after: string | undefined) => {
+  const lines = [`${marker} ${escapeTitle(title)}`.trimEnd(), ...(body.length ? ["", ...body] : [])];
+  return [...(before?.trimStart().startsWith(">") ? [""] : []), ...lines.map((text) => `${indent}> ${text}`.trimEnd()), ...(after?.trim() ? [""] : [])];
 };
 
-const admonitions = (lines: string[]): string[] =>
-  lines.reduce(
-    (done, line, at) => {
-      if (at < done.next) return done;
-      const fence = fenceAfter(line, done.fence);
-      const block = fence ? null : line.match(BLOCK);
-      if (!block) return { out: [...done.out, line], fence, next: at + 1 };
-      const [, indent = "", marker = "", type = "", title] = block;
-      const rest = lines.slice(at + 1);
-      const length = bodyLength(rest, indent.length + 4);
-      const body = admonitions(rest.slice(0, length).map((text) => text.slice(indent.length + 4)));
-      const wrapped = wrap(marker, type, title, body).map((text) => (text ? indent + text : ""));
-      return { out: [...done.out, ...wrapped], fence, next: at + 1 + length };
-    },
-    { out: [] as string[], fence: "", next: 0 },
-  ).out;
-
-const OPEN_MARKDOWN = /^( *<\w+\b[^>]*?) +markdown(?:="1")?(>) *$/;
-
-const htmlLine = (line: string) => {
-  if (OPEN_MARKDOWN.test(line)) return [line.replace(OPEN_MARKDOWN, "$1$2"), ""];
-  return /^ *<\/div> *$/.test(line) ? ["", line] : [line];
+const blocks = (lines: string[]): string[] => {
+  const out: string[] = [];
+  let fence = "";
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at] ?? "";
+    fence = fenceAfter(line, fence);
+    const block = fence ? undefined : blockOf(line);
+    if (!block) {
+      out.push(line);
+      continue;
+    }
+    const deeper = block.indent.length + 4;
+    const length = bodyLength(lines.slice(at + 1), deeper);
+    const body = translate(lines.slice(at + 1, at + 1 + length).map((text) => text.slice(deeper)));
+    out.push(...quoted(block, body, out.at(-1), lines[at + 1 + length]));
+    at += length;
+  }
+  return out;
 };
 
-/** `<div markdown>`: Leerzeilen um den Inhalt, damit CommonMark ihn als Markdown liest. */
-const markdownInHtml = (lines: string[]) =>
-  lines.reduce(
-    (done, line) => {
-      const fence = fenceAfter(line, done.fence);
-      return { out: [...done.out, ...(fence ? [line] : htmlLine(line))], fence };
-    },
-    { out: [] as string[], fence: "" },
-  ).out;
+const translate = (lines: string[]): string[] => translateHtml(blocks(lines));
 
-export const translateSource = (source: string) => markdownInHtml(admonitions(source.split("\n"))).join("\n");
+export const translateSource = (source: string) => translate(source.split("\n")).join("\n");
