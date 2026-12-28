@@ -14,7 +14,7 @@ export type Footer = {
 };
 
 export type ThemeOptions = {
-  /** https://…, ohne Schrägstrich am Ende */
+  /** https://example.org oder mit Unterpfad https://example.org/projekt */
   site: string;
   /** Kürzel → Name; die erste Sprache liegt ohne Präfix, die weiteren unter /<kürzel>/ und in docs/<kürzel>/ */
   languages: Readonly<Record<string, string>>;
@@ -24,7 +24,13 @@ export type ThemeOptions = {
   version?: string;
   footer?: Footer;
   /** Welche Bilder in docs/ als WebP in passenden Breiten kommen; sonst alle PNG in docs/screenshots/ */
-  pictures?: string;
+  pictures?: string | readonly string[];
+  /** Was aus docs/ unter derselben Adresse ausgeliefert wird, etwa ["*.png", "assets/**", "robots.txt"] */
+  files?: readonly string[];
+  /** /api/ führt auf api.html */
+  shortLinks?: boolean;
+  /** llms.txt und jede Seite auch als .md; `intro` steht in llms.txt unter der Zusammenfassung */
+  llms?: boolean | { intro?: string };
   /** Vorschaubild geteilter Links, wo die Seite kein eigenes `image:` hat; Pfad ab der Startseite ohne / am Anfang */
   previewImage?: Text;
   /** schema.org-Angaben der Startseite je Sprache; das Bild kommt dazu */

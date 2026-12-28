@@ -4,6 +4,7 @@
 import config from "virtual:starlight/user-config";
 import { languages } from "virtual:docs-theme";
 import { Check, Languages } from "lucide-static";
+import { languageKey } from "../home-language.ts";
 import { routes } from "../routes.ts";
 import Menu from "./Menu.astro";
 
@@ -15,7 +16,10 @@ const label = (lang: string) =>
 
 {
   config.isMultilingual && (
-    <Menu label={Astro.locals.t("languageSelect.accessibleLabel")} class="dt-language">
+    <Menu
+      label={Astro.locals.t("languageSelect.accessibleLabel")}
+      class="dt-language"
+    >
       <span slot="value" class="dt-menu-value">
         <Fragment set:html={Languages} />
         <span class="dt-long">{label(current)}</span>
@@ -27,6 +31,7 @@ const label = (lang: string) =>
         <a
           href={routes.pagePath(page, lang)}
           lang={lang}
+          data-key={languageKey(routes.base)}
           aria-current={lang === current ? "true" : undefined}
         >
           <span>{label(lang)}</span>
@@ -41,6 +46,12 @@ const label = (lang: string) =>
   for (const link of document.querySelectorAll<HTMLAnchorElement>(".dt-language a")) {
     link.addEventListener("click", () => {
       link.hash = location.hash;
+      // Die ausdrückliche Wahl gilt ab jetzt auch auf der Startseite (home-language.ts)
+      try {
+        localStorage.setItem(link.dataset.key ?? "", link.lang);
+      } catch {
+        // Gesperrter Speicher: Dann entscheidet weiter der Browser
+      }
     });
   }
 </script>

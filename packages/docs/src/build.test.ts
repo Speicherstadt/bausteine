@@ -100,6 +100,15 @@ describe("test/two-languages/, eine Seite nicht übersetzt", () => {
     ["fremde Schriften", "index.html", (html) => html.replace("</head>", "<style>@import 'https://fonts.googleapis.com/x'</style></head>"), "fremde Quelle"],
     ["eine Startseite ohne canonical", "de/index.html", (html) => html.replace(/<link rel="canonical"[^>]*>/, ""), "canonical"],
     ["robots.txt ohne Sitemap", "robots.txt", () => "", "robots.txt"],
+    ["eine fehlende Beschreibung", "index.html", (html) => html.replace(/<meta name="description"[^>]*>/, ""), "Beschreibung fehlt"],
+    ["ein Datum im Suchindex", "index.html", (html) => html.replace(" data-pagefind-ignore>", ">"), "Datum im Suchindex"],
+    ["Reste aus dem Markdown", "index.html", (html) => html.replace("</main>", "<p>[!NOTE]</p></main>"), "Markdown als Text"],
+    [
+      "index.html als Adresse der Startseite",
+      "index.html",
+      (html) => html.replace("</head>", '<meta content="https://example.org/index.html"></head>'),
+      "index.html",
+    ],
   ])("die Prüfung meldet %s", async (_, file, change, problem) => {
     expect((await checkWith(file, change)).join("\n")).toContain(problem);
   });

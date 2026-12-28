@@ -2,7 +2,7 @@ import { rename } from "node:fs/promises";
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import type { AstroIntegration, AstroUserConfig } from "astro";
-import { createRoutes } from "./languages.ts";
+import { createRoutes, siteOf } from "./languages.ts";
 import { rehypeCards } from "./markdown/cards.ts";
 import { rehypeHeadingSlugs } from "./markdown/rehype.ts";
 import { remarkPythonMarkdown } from "./markdown/remark.ts";
@@ -31,19 +31,23 @@ const locales = (languages: DocsOptions["languages"]) => {
 
 /** Die ganze Konfiguration einer Doku-Website: `export default defineConfig(docsConfig({ … }))` in astro.config.ts */
 export const docsConfig = (options: DocsOptions): AstroUserConfig => {
-  const { site, title, description, languages, nav, icons, repo, starlight: more = {} } = options;
+  const { title, description, languages, nav, icons, repo, starlight: more = {} } = options;
+  const { site, origin, base } = siteOf(options.site);
   const codes = Object.keys(languages);
   // Bricht früh ab, wenn Adresse oder Kürzel nicht gehen
   const { others } = createRoutes({ site, languages: codes });
   return {
-    site,
+    // Astro will Ursprung und Unterpfad getrennt
+    site: origin,
+    ...(base ? { base } : {}),
     // mail.html statt mail/: so stimmen die relativen Bildpfade auch auf GitHub
     build: { format: "file" },
     markdown: {
       // Python-Markdown setzt keine typografischen Zeichen, also auch hier keine
       processor: unified({
         smartypants: false,
-        remarkPlugins: [remarkPythonMarkdown],
+        // `base` gehört vor Bild-Adressen, die an der Wurzel beginnen
+        remarkPlugins: [[remarkPythonMarkdown, { base }]],
         rehypePlugins: [rehypeHeadingSlugs, [rehypeCards, icons]],
       }),
     },
@@ -61,7 +65,7 @@ export const docsConfig = (options: DocsOptions): AstroUserConfig => {
         locales: locales(languages),
         markdown: { processedDirs: ["../docs"] },
         sidebar: sidebar(nav, codes),
-        plugins: [docsTheme(options), ...(more.plugins ?? [])],
+        plugins: [docsTheme({ ...options, site }), ...(more.plugins ?? [])],
       }),
     ],
   };
