@@ -16,7 +16,7 @@ interface Gesehen {
   adresse: URL;
   kopf: Headers;
   /** Der Rumpf, wie er beim Senden war */
-  inhalt?: Uint8Array;
+  inhalt?: Uint8Array | undefined;
 }
 
 function dienst(antworten: (anfrage: Gesehen) => Response, verschluesselung?: ReturnType<typeof testVerschluesselung>) {

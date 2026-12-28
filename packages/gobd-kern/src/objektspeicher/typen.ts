@@ -8,7 +8,7 @@ export interface ObjektspeicherOptionen extends S3Ziel {
   /** Wort für eine Datei in Fehlermeldungen, etwa „Belegdatei“ */
   bezeichnung?: string;
   /** Ohne Angabe liegt jede Datei Byte für Byte im Bucket; mit ihr verschlüsselt unter enc/<id>/ab/…, wie im Dateisystem */
-  verschluesselung?: Verschluesselung;
+  verschluesselung?: Verschluesselung | undefined;
 }
 
 export interface Objekteintrag {

@@ -6,7 +6,7 @@ import type { Objekteintrag, ObjektspeicherOptionen } from "./typen.ts";
 export interface Kontext {
   ziel: S3Ziel;
   bezeichnung: string;
-  verschluesselung?: Verschluesselung;
+  verschluesselung?: Verschluesselung | undefined;
   aufruf(anfrage: S3Aufruf): Promise<Response>;
   /** Name eines Objekts zu einem Hash */
   name(sha256: string): string;
