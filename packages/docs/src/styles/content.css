@@ -89,14 +89,11 @@ pre.mermaid:not([data-processed]) {
   border-color: var(--dt-line);
 }
 
-/* Am Handy brechen lange Codewörter in Tabellen um, damit die Spalten daneben zu sehen sind */
+/* Am Handy brechen lange Codewörter in Tabellen um, damit die Spalten daneben zu sehen sind; welche lang sind, markiert
+   der Build (markdown/table-code.ts) */
 @media screen and (max-width: 47.99em) {
-  .sl-markdown-content :is(th, td) code {
+  .sl-markdown-content :is(th, td) .dt-wrap {
     overflow-wrap: anywhere;
-  }
-
-  .sl-markdown-content td:has(code) {
-    min-width: 6rem;
   }
 }
 

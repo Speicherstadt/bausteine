@@ -155,6 +155,9 @@ nach den Stilen des Pakets; wer eine Regel überschreibt, braucht mindestens der
 | ` ```mermaid ` | Diagramm |
 | ` ```caddy `, ` ```caddyfile ` | Farben wie nginx |
 
+In Tabellen dürfen am Handy nur Codewörter über 14 Zeichen umbrechen; was dann noch nicht passt, scrollt in der
+Tabelle.
+
 Außerdem wird eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, zu Karten.
 
 Links auf `seite.md` und relative Bilder gelten wie auf GitHub, auch aus Unterordnern und in rohem HTML. Bilder liegen
