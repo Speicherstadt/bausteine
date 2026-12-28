@@ -227,10 +227,44 @@
   }
 }
 
-/* Am Handy steht ein langer Name in zwei Zeilen, statt abgeschnitten zu werden (theme.ts) */
+/* Schmale Handys: Erst rücken Ränder und Knöpfe zusammen, dann werden Logo und Schrift etwas kleiner, damit der Name
+   ganz bleibt. Die Knöpfe bleiben über den 24 px aus WCAG 2.5.8. */
+@media (max-width: 25rem) {
+  :root {
+    --sl-nav-pad-x: min(0.75rem, 3.75vw);
+    --sl-nav-gap: min(0.5rem, 2.5vw);
+  }
+
+  header :is(button[data-open-modal], .dt-theme > summary) {
+    width: min(2rem, 10vw);
+  }
+
+  .dt-language > summary {
+    padding: 0 min(0.125rem, 0.625vw);
+  }
+
+  .dt-language .dt-short {
+    padding-inline: min(0.25rem, 1.25vw);
+  }
+
+  header .site-title {
+    gap: 0.375rem;
+    font-size: 0.9375rem;
+  }
+
+  header .site-title img {
+    height: 1.5rem;
+  }
+}
+
+/* Am Handy endet, was trotzdem nicht passt, mit „…“; ein langer Name steht in zwei Zeilen (theme.ts). Getrennt wird nur
+   zwischen Wörtern. */
 @media (max-width: 49.99rem) {
+  header .site-title span {
+    text-overflow: ellipsis;
+  }
+
   :root:has(meta[name="dt-long-title"]) header .site-title {
-    gap: 0.5rem;
     font-size: 0.875rem;
     line-height: 1.2;
     white-space: normal;
@@ -244,14 +278,12 @@
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    overflow-wrap: anywhere;
-    hyphens: auto;
   }
 }
 
-/* Mit Sprachmenü reicht es unter 376 px nur ohne das Logo */
-@media (max-width: 23.5rem) {
-  :root:has(meta[name="dt-long-title"]):has(.dt-language) header .site-title img {
-    display: none;
+/* Ein langes Wort wie „Warenwirtschaft“ passt neben die Knöpfe erst etwas kleiner */
+@media (max-width: 22.5rem) {
+  :root:has(meta[name="dt-long-title"]) header .site-title {
+    font-size: 0.8125rem;
   }
 }

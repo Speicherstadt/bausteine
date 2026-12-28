@@ -93,7 +93,8 @@ Ohne öffentliche Adresse steht statt `site: "https://…"` nur der Unterpfad, u
 
 Ohne `repo` gibt es keinen Link zu GitHub, keine Sterne, kein „Seite bearbeiten“ und beim Bauen keine Anfrage dorthin.
 
-Ein Name über 16 Zeichen steht am Handy in zwei Zeilen.
+Ein Name über 16 Zeichen steht am Handy in zwei Zeilen, getrennt nur zwischen Wörtern. Was auch so nicht passt, meist
+erst ab etwa 32 Zeichen, endet mit „…“.
 
 ## Weitere Angaben
 
