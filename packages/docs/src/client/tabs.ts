@@ -51,8 +51,17 @@ const setUp = (group: HTMLElement, number: number) => {
 
 const reveals = [...document.querySelectorAll<HTMLElement>(".dt-tabs")].map(setUp);
 
+/** Ein kaputter Anker wie #% trifft nichts und darf die übrigen Skripte der Seite nicht anhalten */
+const anchor = () => {
+  try {
+    return decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return "";
+  }
+};
+
 const showTarget = () => {
-  const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  const target = document.getElementById(anchor());
   if (target && reveals.filter((reveal) => reveal(target)).length) target.scrollIntoView();
 };
 
