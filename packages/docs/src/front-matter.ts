@@ -22,8 +22,10 @@ const plain = (heading: string) =>
     .replace(/&[a-z]+;/g, (entity) => ENTITIES[entity] ?? entity)
     .trim();
 
-/** Die erste `# Überschrift` außerhalb von Codeblöcken, ohne Auszeichnung */
-export const firstHeading = (body: string) => {
+/** Die erste `# Überschrift` der Datei außerhalb von Front Matter und Codeblöcken, ohne Auszeichnung */
+export const firstHeading = (source: string) => {
+  // Im Front Matter ist `#` ein Kommentar
+  const body = source.replace(/^---\r?\n[\s\S]*?\n---\r?\n/, "");
   const text = body.replace(/^ *(`{3,}|~{3,})[\s\S]*?^ *\1 *$/gm, "");
   const heading = /^# +(.+)$/m.exec(text)?.[1];
   return heading ? plain(heading) || undefined : undefined;
