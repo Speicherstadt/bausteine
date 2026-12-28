@@ -5,6 +5,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pageHints } from "./check-hints.ts";
 import { languageProblems, sitemapProblems } from "./check-languages.ts";
 import { brokenLinks, type LinkRules, type Page, parsePage } from "./check-page.ts";
 import { markdownRests } from "./check-text.ts";
@@ -97,9 +98,9 @@ const llmsProblems = (text: string, files: Set<string>, rules: Rules) => {
   return brokenLinks(new Map([["llms.txt", listed]]), files, rules);
 };
 
-/** Alle Probleme der gebauten Website, je eine Zeile */
-export const check = async (dist: string, rules: Rules) => {
-  const { later = [], required = [] } = rules;
+/** Die Dateien der gebauten Website und ihre Seiten */
+const readSite = async (dist: string, rules: Rules) => {
+  const { later = [] } = rules;
   // Aus DOKU_URL kommt die Adresse gern mit Schrägstrich
   const { site } = siteOf(rules.site);
   const exact = { ...rules, site };
@@ -107,6 +108,13 @@ export const check = async (dist: string, rules: Rules) => {
   const read = (path: string) => readFile(join(dist, path), "utf-8");
   const html = [...files].filter((path) => path.endsWith(".html") && !later.some((start) => `/${path}`.startsWith(start)));
   const pages = new Map(await Promise.all(html.map(async (path) => [path, parsePage(path, await read(path), site)] as const)));
+  return { site, exact, files, read, pages };
+};
+
+/** Alle Probleme der gebauten Website, je eine Zeile */
+export const check = async (dist: string, rules: Rules) => {
+  const { required = [] } = rules;
+  const { site, exact, files, read, pages } = await readSite(dist, rules);
   const styles = [...files].filter((path) => path.endsWith(".css"));
   const sources = [
     ...[...pages.values()].map((page) => [page.path, page.html] as const),
@@ -128,12 +136,21 @@ export const check = async (dist: string, rules: Rules) => {
   ];
 };
 
-/** Für ein Skript: schreibt die Probleme heraus und endet mit 1, wenn es welche gibt */
+/** Was besser sein könnte, etwa zu lange Titel, je eine Zeile; anders als `check` kein Grund, den Build abzubrechen */
+export const hints = async (dist: string, rules: Rules) => {
+  const { exact, pages } = await readSite(dist, rules);
+  return pageHints(pages, exact);
+};
+
+/** Für ein Skript: schreibt Hinweise und Probleme heraus und endet mit 1, wenn es Probleme gibt */
 export const runCheck = async (dist: string, rules: Rules) => {
-  const problems = await check(dist, rules);
+  const [problems, found] = await Promise.all([check(dist, rules), hints(dist, rules)]);
+  found.forEach((hint) => {
+    console.warn(`Hinweis: ${hint}`);
+  });
   problems.forEach((problem) => {
     console.error(problem);
   });
-  console.log(`${problems.length} Fehler in ${dist}`);
+  console.log(`${problems.length} Fehler, ${found.length} Hinweise in ${dist}`);
   process.exit(problems.length ? 1 : 0);
 };

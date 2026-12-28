@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { check, type Rules } from "./check.ts";
+import { check, hints, type Rules } from "./check.ts";
 
 const packageDir = join(import.meta.dirname, "..");
 const example = join(packageDir, "example/website");
@@ -26,6 +26,12 @@ describe("example/, eine Sprache", () => {
 
   test("die Prüfung findet nichts", async () => {
     expect(await check(join(example, "dist"), rules)).toEqual([]);
+  });
+
+  test("Hinweise gibt es zu den Längen, zur Startseite keinen", async () => {
+    const found = (await hints(join(example, "dist"), rules)).join("\n");
+    expect(found).toContain("Zeichen");
+    expect(found).not.toContain("kein Link in die Doku");
   });
 
   test("mit einer Sprache gibt es weder Auswahl noch hreflang", () => {

@@ -16,6 +16,10 @@ export type Page = {
   own: Set<string>;
   html: string;
   lang: string;
+  /** Inhalt von <title>, wie er in der Datei steht */
+  title: string;
+  /** Links im Hauptteil, ohne Kopf, Menü und Fußleiste */
+  mainLinks: string[];
   canonical: string;
   redirect: boolean;
   noindex: boolean;
@@ -44,6 +48,11 @@ const headReader = (rewriter: HTMLRewriter, page: Page, site: string) => {
   const absolute = (href: string | null) => new URL(href ?? "", `${site}/`);
   const own = (href: string | null) => page.own.add(href ?? "");
   rewriter
+    .on("head > title", {
+      text(chunk) {
+        page.title += chunk.text;
+      },
+    })
     .on("html", {
       element(element) {
         page.lang = element.getAttribute("lang") ?? "";
@@ -94,6 +103,8 @@ export const parsePage = (path: string, html: string, site: string): Page => {
     links: [],
     own: new Set(),
     lang: "",
+    title: "",
+    mainLinks: [],
     canonical: "",
     redirect: false,
     noindex: false,
@@ -105,6 +116,11 @@ export const parsePage = (path: string, html: string, site: string): Page => {
   const rewriter = new HTMLRewriter();
   headReader(rewriter, page, siteOf(site).site);
   rewriter
+    .on("main a[href]", {
+      element(element) {
+        page.mainLinks.push((element.getAttribute("href") ?? "").replaceAll("&amp;", "&"));
+      },
+    })
     .on(".sl-markdown-content [id]", {
       element(element) {
         page.anchors.add(element.getAttribute("id") ?? "");

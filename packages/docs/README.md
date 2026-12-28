@@ -11,7 +11,7 @@ Name, Farbe, Menü, Fußleiste und Texte.
 - **Bilder:** PNG als WebP in passenden Breiten, ein Klick öffnet die Galerie der Seite
 - **Sprachen:** die erste ohne Präfix, jede weitere unter `/de/`; nicht übersetzte Seiten zeigen den Text der ersten Sprache. Wer die Startseite öffnet, landet in der Sprache des Browsers; eine Wahl im Sprachmenü geht immer vor
 - **Suchmaschinen:** Titel, Vorschaubild (auch für X), `canonical`, `hreflang`, Sitemap mit Änderungsdatum, schema.org (`BreadcrumbList` auf Seiten in einer Gruppe des Menüs)
-- **Prüfung der gebauten Seiten:** kaputte Links und Anker, Übersetzungen mit anderen Ankern als das Original, fremde Schriften und CDNs
+- **Prüfung der gebauten Seiten:** kaputte Links und Anker, Übersetzungen mit anderen Ankern als das Original, fremde Schriften und CDNs; Hinweise für Suchmaschinen
 
 Schriften und Mermaid kommen aus npm und von der eigenen Adresse. Nach Sternen und Forks fragt nur der Build bei GitHub;
 ohne Antwort fehlen die Zahlen. `GITHUB_TOKEN` in der Umgebung hebt das Limit für Anfragen an.
@@ -177,6 +177,9 @@ await runCheck("dist", {
   required: [["index.html", "application/ld+json"]], // muss in dieser Datei stehen, hier aus `structuredData`
 });
 ```
+
+Hinweise machen den Build nicht rot: Titel über 60 Zeichen (mit Projektnamen), Beschreibung unter 70 oder über 160,
+doppelte Titel oder Beschreibungen in einer Sprache und eine Startseite, deren Text in keine andere Seite führt.
 
 Das Datum unter jeder Seite kommt aus dem letzten Commit ihrer Datei. Die CI braucht deshalb die ganze Historie
 (`fetch-depth: 0`). Ohne git oder außerhalb eines Repositorys (Container, eingehängter Worktree) baut die Website mit
