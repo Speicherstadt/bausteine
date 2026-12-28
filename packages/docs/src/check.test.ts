@@ -46,6 +46,17 @@ test("das Vorschaubild (og:image) muss als Datei vorhanden sein", () => {
   expect(brokenLinks(byPath(page), new Set(["de/a.html"]), RULES)).toEqual([`de/a.html: ${SITE}/screenshots/de/mail.png (Datei fehlt)`]);
 });
 
+test.each([
+  "<script src=https://unpkg.com/x.js></script>",
+  '<SCRIPT SRC="HTTPS://UNPKG.COM/x.js"></SCRIPT>',
+  '<script src = "https://cdn.jsdelivr.net/npm/x"></script>',
+  '<img srcset="a.png 1x, https://cdn.jsdelivr.net/b.png 2x">',
+  '<video poster="//unpkg.com/a.png">',
+  "a{background:URL( //fonts.gstatic.com/a.png )}",
+])("Angriff: %s bleibt nicht unbemerkt", (source) => {
+  expect(FOREIGN.test(source)).toBe(true);
+});
+
 test("erkennt fremde Schriften, auch als @import", () => {
   expect(FOREIGN.test('@import "https://fonts.googleapis.com/css2?family=Inter";')).toBe(true);
   expect(FOREIGN.test("src:url(https://fonts.gstatic.com/a.woff2)")).toBe(true);
