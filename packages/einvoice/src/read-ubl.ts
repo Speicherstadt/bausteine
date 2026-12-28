@@ -39,6 +39,7 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
   const payable = textAt(totals, "PayableAmount");
   const deliveryDate = isoDate(textAt(root, "Delivery", "ActualDeliveryDate"));
   const period = one(root, "InvoicePeriod");
+  const invoicedObject = ublAdditionalDocument(root, "130");
 
   return {
     syntax: "ubl",
@@ -54,6 +55,13 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
     buyerOrderReference: ublBuyerOrderReference(root),
     sellerOrderReference: textAt(root, "OrderReference", "SalesOrderID"),
     despatchAdviceReference: textAt(root, "DespatchDocumentReference", "ID"),
+    receivingAdviceReference: textAt(root, "ReceiptDocumentReference", "ID"),
+    projectReference: textAt(root, "ProjectReference", "ID") ?? (creditNote ? textAt(ublAdditionalDocument(root, "50"), "ID") : undefined),
+    contractReference: textAt(root, "ContractDocumentReference", "ID"),
+    tenderReference: textAt(root, "OriginatorDocumentReference", "ID"),
+    invoicedObjectIdentifier: textAt(invoicedObject, "ID"),
+    invoicedObjectScheme: attr(one(invoicedObject, "ID"), "schemeID"),
+    buyerAccountingReference: textAt(root, "AccountingCost"),
     serviceFrom: isoDate(textAt(period, "StartDate")) ?? deliveryDate,
     serviceTo: isoDate(textAt(period, "EndDate")) ?? deliveryDate,
     taxes,
@@ -73,6 +81,11 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
 function ublBuyerOrderReference(root: unknown): string | undefined {
   const id = textAt(root, "OrderReference", "ID");
   return id === "NA" ? undefined : id;
+}
+
+/** AdditionalDocumentReference by type: 130 invoiced object (BT-18), 50 project (BT-11) of a credit note; without a type it is BG-24 */
+function ublAdditionalDocument(root: unknown, typeCode: "50" | "130"): unknown {
+  return all(root, "AdditionalDocumentReference").find((document) => textAt(document, "DocumentTypeCode") === typeCode);
 }
 
 /** Seller (BG-4): VAT ID (BT-31) in PartyTaxScheme with TaxScheme VAT, tax number (BT-32) in the other */

@@ -119,6 +119,21 @@ export interface AdditionalDocumentReference {
   };
 }
 
+/**
+ * Invoiced object (BT-18), e.g. a meter number: type code 130, with the scheme (BT-18-1) as UNTDID 1153 code (BR-CL-07).
+ * Shares cac:AdditionalDocumentReference with BG-24 in UBL; at most one per invoice.
+ */
+export interface InvoicedObjectReference {
+  "cbc:ID": string;
+  "cbc:ID@schemeID"?: string;
+  "cbc:DocumentTypeCode": "130";
+}
+
+/** Reference to another document, by number only */
+export interface DocumentReference {
+  "cbc:ID": string;
+}
+
 export interface Invoice {
   "cbc:ID": string;
   "cbc:IssueDate": string;
@@ -128,12 +143,24 @@ export interface Invoice {
   "cbc:Note"?: string[];
   "cbc:DocumentCurrencyCode": string;
   "cbc:TaxCurrencyCode"?: string;
+  /** BT-19 buyer accounting reference, e.g. the buyer's cost centre */
+  "cbc:AccountingCost"?: string;
   "cbc:BuyerReference": string;
   "cac:InvoicePeriod"?: { "cbc:StartDate": string; "cbc:EndDate": string };
   "cac:OrderReference"?: { "cbc:ID": string; "cbc:SalesOrderID"?: string };
   "cac:BillingReference"?: { "cac:InvoiceDocumentReference": { "cbc:ID": string; "cbc:IssueDate": string } }[];
-  "cac:DespatchDocumentReference"?: { "cbc:ID": string };
-  "cac:AdditionalDocumentReference"?: AdditionalDocumentReference[];
+  /** BT-16 despatch advice */
+  "cac:DespatchDocumentReference"?: DocumentReference;
+  /** BT-15 receiving advice */
+  "cac:ReceiptDocumentReference"?: DocumentReference;
+  /** BT-17 tender or lot */
+  "cac:OriginatorDocumentReference"?: DocumentReference;
+  /** BT-12 contract */
+  "cac:ContractDocumentReference"?: DocumentReference;
+  /** BG-24 supporting documents and BT-18 invoiced object */
+  "cac:AdditionalDocumentReference"?: (AdditionalDocumentReference | InvoicedObjectReference)[];
+  /** BT-11 project; credit notes write it as cac:AdditionalDocumentReference (ubl.ts) */
+  "cac:ProjectReference"?: DocumentReference;
   "cac:AccountingSupplierParty": { "cac:Party": Party };
   "cac:AccountingCustomerParty": { "cac:Party": Party };
   /** BG-10, if the invoice is payable to a party other than the seller. */
