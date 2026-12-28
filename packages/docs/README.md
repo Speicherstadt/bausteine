@@ -197,4 +197,5 @@ doppelte Titel oder Beschreibungen in einer Sprache und eine Startseite, deren T
 
 Das Datum unter jeder Seite kommt aus dem letzten Commit ihrer Datei. Die CI braucht deshalb die ganze Historie
 (`fetch-depth: 0`). Ohne git oder außerhalb eines Repositorys (Container, eingehängter Worktree) baut die Website mit
-einem Hinweis im Log und ohne Datum; `check` meldet dann „Datum fehlt“, außer mit `dates: false`.
+einem Hinweis im Log und ohne Datum; `check` meldet dann „Datum fehlt“, außer mit `dates: false`. In einem flachen Klon
+steht kein `lastmod` in der Sitemap.

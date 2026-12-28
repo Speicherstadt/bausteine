@@ -111,8 +111,7 @@ describe("test/two-languages/, eine Seite nicht übersetzt", () => {
     expect(page(bilingual, "only-english.html")).not.toContain("hreflang=");
   });
 
-  test("Sitemap mit Datum, Vorschau für X, ohne eigene Angaben WebSite auf der Startseite", () => {
-    expect(page(bilingual, "sitemap.xml")).toMatch(/<loc>https:\/\/example\.org\/<\/loc><lastmod>\d{4}-\d\d-\d\dT[\d:.]+Z<\/lastmod>/);
+  test("Vorschau für X, ohne eigene Angaben WebSite auf der Startseite", () => {
     const home = page(bilingual, "de/index.html");
     expect(home).toContain('name="twitter:title" content="Startseite"');
     expect(home).toMatch(/name="twitter:description" content="[^"]+"/);
@@ -342,6 +341,41 @@ test("ohne Adresse und Repository: noindex, keine Sitemap, kein Verweis auf GitH
     }
     expect(page(website, "index.html")).toContain('href="/doku/only-english.html" class="dt-docs"');
   } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("lastmod aus dem letzten Commit der Datei, im flachen Klon keines: Jede Seite trüge das Datum des neuesten", async () => {
+  const source = mkdtempSync(join(tmpdir(), "docs-flach-"));
+  const copy = mkdtempSync(join(packageDir, "test/tmp-"));
+  try {
+    cpSync(join(packageDir, "example"), source, { recursive: true, filter: (path) => !/(node_modules|dist|\.astro)$/.test(path) });
+    const git = (cwd: string, date: string, ...args: string[]) =>
+      promisify(execFile)("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", ...args], {
+        cwd,
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+      });
+    await git(source, "2020-01-01T12:00:00Z", "init", "--quiet");
+    await git(source, "2020-01-01T12:00:00Z", "add", ".");
+    await git(source, "2020-01-01T12:00:00Z", "commit", "--quiet", "-m", "alt");
+    writeFileSync(join(source, "neu.txt"), "neu");
+    await git(source, "2024-01-01T12:00:00Z", "add", ".");
+    await git(source, "2024-01-01T12:00:00Z", "commit", "--quiet", "-m", "neu");
+    const website = join(copy, "website");
+    const clone = async (...depth: string[]) => {
+      rmSync(copy, { recursive: true, force: true });
+      await git(packageDir, "2024-01-01T12:00:00Z", "clone", "--quiet", ...depth, `file://${source}`, copy);
+      await build(website);
+    };
+    await clone();
+    expect(page(website, "sitemap.xml")).toContain("<loc>https://example.org/anleitung.html</loc><lastmod>2020-01-01T12:00:00.000Z</lastmod>");
+    await clone("--depth", "1");
+    expect(page(website, "sitemap.xml")).toContain("<loc>https://example.org/anleitung.html</loc>");
+    expect(page(website, "sitemap.xml")).not.toContain("<lastmod>");
+    // Das Datum unter der Seite bleibt, sonst meldete check „Datum fehlt“ in jeder CI ohne ganze Historie
+    expect(page(website, "anleitung.html")).toContain('<time datetime="2024-01-01');
+  } finally {
+    rmSync(source, { recursive: true, force: true });
     rmSync(copy, { recursive: true, force: true });
   }
 }, 60_000);

@@ -5,6 +5,7 @@ import type { StarlightPlugin } from "@astrojs/starlight/types";
 import { accentStyle } from "./accent.ts";
 import { docsDirOf } from "./docs-dir.ts";
 import { assertPatterns } from "./files.ts";
+import { isShallow } from "./git.ts";
 import { extraFiles } from "./integration.ts";
 import { isPublic } from "./languages.ts";
 import type { DocsOptions } from "./options.ts";
@@ -19,7 +20,7 @@ const file = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const installed = createRequire(import.meta.url).resolve;
 
 /** Gibt den Bausteinen (components/, route-data.ts) die Angaben des Projekts und seine Bilder. */
-const modules = (options: DocsOptions, stats: RepoStats | undefined): Record<string, string> => {
+const modules = (options: DocsOptions, stats: RepoStats | undefined, root: URL): Record<string, string> => {
   const {
     site,
     title,
@@ -50,10 +51,12 @@ const modules = (options: DocsOptions, stats: RepoStats | undefined): Record<str
     movedAnchors,
   };
   const docsDir = docsDirOf(options.docsDir);
+  // Falsche Daten sind für Suchmaschinen schlechter als keine; unter der Seite bleiben sie (check verlangt sie)
+  const lastmod = !isShallow(fileURLToPath(new URL(`../${docsDir}/`, root)));
   const patterns = [pictures].flat();
   assertPatterns(patterns, "pictures");
   return {
-    "virtual:docs-theme": Object.entries(values)
+    "virtual:docs-theme": Object.entries({ ...values, lastmod })
       .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
       .join("\n"),
     // Schlüssel wie /../docs/screenshots/mail.png; die Adresse auf der Website beginnt hinter docs
@@ -77,7 +80,7 @@ export const docsTheme = (options: DocsOptions & { site: string }): StarlightPlu
       addIntegration({
         name: "docs-theme-options",
         hooks: {
-          "astro:config:setup": ({ injectRoute, updateConfig: updateAstro }) => {
+          "astro:config:setup": ({ config: astro, injectRoute, updateConfig: updateAstro }) => {
             if (isPublic(options.site)) injectRoute({ pattern: "/sitemap.xml", entrypoint: file("./pages/sitemap.xml.ts") });
             if (options.llms) {
               injectRoute({ pattern: "/llms.txt", entrypoint: file("./pages/llms.txt.ts") });
@@ -85,7 +88,7 @@ export const docsTheme = (options: DocsOptions & { site: string }): StarlightPlu
             }
             updateAstro({
               vite: {
-                plugins: [optionsPlugin(modules(options, stats))],
+                plugins: [optionsPlugin(modules(options, stats, astro.root))],
                 ssr: { noExternal: ["@speicherstadt/docs"] },
                 // Nur für `astro dev`: Mermaid braucht Vites Umwandlung, die Bilder und das Logo liegen neben website/
                 optimizeDeps: { include: ["@speicherstadt/docs > mermaid"] },

@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { lastmod as dated } from "virtual:docs-theme";
 import { indexedPages, routes, translations } from "../routes.ts";
 
 const link = ([lang, href]: readonly [string, string]) => `<xhtml:link rel="alternate" hreflang="${lang}" href="${href}"/>`;
@@ -9,7 +10,7 @@ export const GET: APIRoute = async () => {
     .map(({ page, lang, updated }) => {
       const others = translated.get(page);
       const links = others ? routes.alternates(page, others).map(link).join("") : "";
-      const lastmod = updated ? `<lastmod>${updated.toISOString()}</lastmod>` : "";
+      const lastmod = dated && updated ? `<lastmod>${updated.toISOString()}</lastmod>` : "";
       return `  <url><loc>${routes.address(page, lang)}</loc>${lastmod}${links}</url>`;
     })
     .sort();
