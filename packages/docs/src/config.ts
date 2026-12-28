@@ -2,6 +2,7 @@ import { rename } from "node:fs/promises";
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import type { AstroIntegration, AstroUserConfig } from "astro";
+import { codeBlocks } from "./code-blocks.ts";
 import { docsDirOf } from "./docs-dir.ts";
 import { createRoutes, siteOf } from "./languages.ts";
 import { rehypeCards } from "./markdown/cards.ts";
@@ -64,6 +65,7 @@ export const docsConfig = (options: DocsOptions): AstroUserConfig => {
         lastUpdated: true,
         social: [{ icon: "github", label: "GitHub", href: repo }],
         ...more,
+        expressiveCode: codeBlocks(more.expressiveCode) ?? {},
         title,
         description,
         defaultLocale: "root",

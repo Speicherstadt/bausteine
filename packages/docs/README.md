@@ -77,8 +77,8 @@ export const collections = {
 ```
 
 Jede Seite braucht im Front Matter eine `description:`. Je weiterer Sprache gibt es mindestens eine übersetzte
-Startseite (`docs/de/index.md`). In `website/public/` gehören `favicon.svg` und `robots.txt` mit der Zeile
-`Sitemap: https://example.org/sitemap.xml`. Bilder und andere Dateien aus `docs/` nennt `files`; ein Verweis in
+Startseite (`docs/de/index.md`). In `website/public/` gehört `favicon.svg`; `robots.txt` mit der Adresse der Sitemap
+erzeugt das Paket, wenn keine eigene da ist. Bilder und andere Dateien aus `docs/` nennt `files`; ein Verweis in
 `website/public/` geht weiterhin.
 
 Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bun astro dev` die Vorschau. Wer `website/`
@@ -108,7 +108,8 @@ typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json`
 umgezogenen Seite.
 
 `site` darf einen Unterpfad haben (`https://example.org/projekt`); dann liegt alles darunter, auch Links, die in den
-Quellen mit `/` beginnen. Eine Datei in `website/public/` wie `robots.txt` nennt die Adresse mit Unterpfad.
+Quellen mit `/` beginnen. Eine eigene `robots.txt` nennt die Adresse mit Unterpfad; Suchmaschinen lesen sie allerdings nur an der Wurzel einer
+Domain.
 
 ## Front Matter
 
@@ -140,6 +141,7 @@ nach den Stilen des Pakets; wer eine Regel überschreibt, braucht mindestens der
 | `<div markdown>`, `<p markdown>` | Markdown im HTML; `<div class="grid cards" markdown>` um eine Liste gibt Karten |
 | `:material-…:`, `:octicons-…:`, `:fontawesome-…:`, `:simple-…:` | Symbol aus `symbols`; fehlt es, bricht der Build ab |
 | ` ```mermaid ` | Diagramm |
+| ` ```caddy `, ` ```caddyfile ` | Farben wie nginx |
 
 Außerdem wird eine Tabelle ohne Kopf, deren Zeilen mit einem Link beginnen, zu Karten.
 

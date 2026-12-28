@@ -290,9 +290,13 @@ test("ohne Repository baut die Website, und die Prüfung meldet die fehlenden Da
   try {
     cpSync(join(packageDir, "example"), copy, { recursive: true });
     const website = join(copy, "website");
+    rmSync(join(website, "public/robots.txt"));
+    writeFileSync(join(copy, "docs/anleitung.md"), `${readFileSync(join(copy, "docs/anleitung.md"), "utf-8")}\n\`\`\`caddy\nexample.org {\n}\n\`\`\`\n`);
     // Wie ein eingehängter Worktree, dessen Verzeichnis von git fehlt
     const { stdout, stderr } = await build(website, { GIT_DIR: join(copy, "fehlt") });
     expect(stdout + stderr).toContain("ohne Änderungsdatum");
+    expect(stdout + stderr).not.toContain("language could not be found");
+    expect(page(website, "robots.txt")).toContain("Sitemap: https://example.org/sitemap.xml");
     expect(await check(join(website, "dist"), { site: "https://example.org", languages: ["de"] })).toContain("anleitung.html: Datum fehlt");
   } finally {
     rmSync(copy, { recursive: true, force: true });
