@@ -2,6 +2,7 @@
 import { description, llms, previewImage, site, structuredData, title } from "virtual:docs-theme";
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { homeScript, languageKey } from "./home-language.ts";
+import { isPublic } from "./languages.ts";
 import { pageUrl } from "./markdown/links.ts";
 import { redirectPaths, routes, translations } from "./routes.ts";
 import { breadcrumbs, website } from "./seo.ts";
@@ -12,6 +13,9 @@ type Head = Route["head"];
 type Entry = Route["sidebar"][number];
 
 const { address, alternates, base, markdownAddress, others, pagePath, root, splitRoute } = routes;
+
+/** Ohne öffentliche Adresse: noindex statt canonical, og:url, hreflang, Sitemap, Vorschaubild und schema.org */
+const open = isPublic(site);
 
 const meta = (key: "name" | "property", name: string, content: string): Head[number] => ({ tag: "meta", attrs: { [key]: name, content }, content: "" });
 
@@ -38,7 +42,7 @@ const locale = (lang: string) => {
 /** Eine umgezogene Seite: sofort weiter. Ein Anker im alten Link ersetzt den im Ziel. */
 const redirectHead = (target: string, url: string): Head => [
   meta("name", "robots", "noindex"),
-  link({ rel: "canonical", href: new URL(target, url).href }),
+  ...(open ? [link({ rel: "canonical", href: new URL(target, url).href })] : []),
   { tag: "meta", attrs: { "http-equiv": "refresh", content: `0; url=${target}` }, content: "" },
   { tag: "script", attrs: {}, content: `const to=${scriptJson(target)};location.replace(location.hash?to.split("#")[0]+location.hash:to)` },
 ];
@@ -74,8 +78,8 @@ const homeData = (route: Route, lang: string, url: string, image: string | undef
   return structured(given ?? fallback, image);
 };
 
-const subpageData = (route: Route, lang: string, { indexed }: { indexed: boolean }) =>
-  indexed ? breadcrumbs({ sidebar: route.sidebar, origin: new URL(site).origin, home: { name: title, url: address("index", lang) } }) : undefined;
+const subpageData = (route: Route, lang: string) =>
+  breadcrumbs({ sidebar: route.sidebar, origin: new URL(site).origin, home: { name: title, url: address("index", lang) } });
 
 export const onRequest = defineRouteMiddleware(async (context) => {
   const route = context.locals.starlightRoute;
@@ -90,18 +94,20 @@ export const onRequest = defineRouteMiddleware(async (context) => {
   const textLang = route.isFallback ? root : lang;
   const url = address(page, textLang);
   const picture = data.image ?? (previewImage && textIn(textLang, previewImage));
-  const image = picture && `${site}/${picture}`;
-  const own: Head = [link({ rel: "canonical", href: url }), meta("property", "og:url", url)];
+  const image = open && picture ? `${site}/${picture}` : undefined;
+  const own: Head = open ? [link({ rel: "canonical", href: url }), meta("property", "og:url", url)] : [meta("name", "robots", "noindex")];
+  // Ohne canonical erkennt check:dist die Ersatzseite nur hieran
+  if (!open && route.isFallback) own.push(meta("name", "dt-fallback", "true"));
   if (llms && !route.isFallback) own.push(link({ rel: "alternate", type: "text/markdown", href: markdownAddress(page, lang) }));
   const added: Head = [
     meta("property", "og:type", isHome ? "website" : "article"),
     meta("property", "og:locale", locale(lang)),
     meta("property", "og:title", data.og_title ?? data.title),
     ...(image ? [meta("property", "og:image", image)] : []),
-    link({ rel: "sitemap", href: `${base}/sitemap.xml` }),
+    ...(open ? [link({ rel: "sitemap", href: `${base}/sitemap.xml` })] : []),
     ...(redirect ? redirectHead(redirect, address(page, lang)) : is404 ? [meta("name", "robots", "noindex")] : own),
     ...(data.hideNavigation ? [meta("name", "dt-hide-navigation", "true")] : []),
-    ...(translated && !route.isFallback ? alternates(page, translated).map(([hreflang, href]) => link({ rel: "alternate", hreflang, href })) : []),
+    ...(open && translated && !route.isFallback ? alternates(page, translated).map(([hreflang, href]) => link({ rel: "alternate", hreflang, href })) : []),
     ...twitter(route.head, { title: data.og_title ?? data.title, description: data.description ?? description, image }),
   ];
   if (route.isFallback) {
@@ -115,7 +121,8 @@ export const onRequest = defineRouteMiddleware(async (context) => {
   });
   const head = [...route.head.filter((entry) => !isReplaced(entry)), ...added];
   // Nach den Adressen oben: Das Menü nennt jetzt auch die Startseite „/“
-  const found = isHome ? homeData(route, lang, url, image) : subpageData(route, lang, { indexed: !(is404 || redirect || route.isFallback) });
+  const indexed = open && !(is404 || redirect || route.isFallback);
+  const found = indexed ? (isHome ? homeData(route, lang, url, image) : subpageData(route, lang)) : undefined;
   if (found) head.push(jsonLd(found));
   const asksLanguage = others.length > 0 && isHome && lang === root && !redirect;
   route.head = asksLanguage ? toOwnLanguage(head) : head;

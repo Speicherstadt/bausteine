@@ -9,7 +9,7 @@ import { pageHints } from "./check-hints.ts";
 import { languageProblems, sitemapProblems } from "./check-languages.ts";
 import { brokenLinks, type LinkRules, type Page, parsePage } from "./check-page.ts";
 import { markdownRests } from "./check-text.ts";
-import { createRoutes, siteOf } from "./languages.ts";
+import { createRoutes, isPublic, siteOf } from "./languages.ts";
 
 export { languageProblems, sitemapProblems } from "./check-languages.ts";
 export { brokenLinks, type Page, parsePage, target } from "./check-page.ts";
@@ -36,16 +36,18 @@ const count = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 
 type Problem = [ok: boolean, problem: string];
 
 /** Was für jede Seite gilt; Weiterleitungen haben nur Titel und noindex. */
-const pageProblems = (page: Page, { everywhere = [], llms }: Rules) => {
+const pageProblems = (page: Page, { site, everywhere = [], llms }: Rules) => {
   const { path, html, redirect } = page;
+  const open = isPublic(site);
   const hidden = redirect || path === "404.html";
-  const indexed = !redirect && !page.noindex && page.canonical === path;
+  // Ohne öffentliche Adresse steht überall noindex, und es gibt kein canonical
+  const indexed = !hidden && (open ? !page.noindex && page.canonical === path : !page.fallback);
   const rules: Problem[] = [
     // Ein <title> als Platzhalter im Text verschluckt den Rest der Seite: &lt;title> schreiben
     [count(html, /<title>/g) === 1, "nicht genau ein <title>"],
-    [hidden === page.noindex, "noindex falsch"],
+    [page.noindex === (hidden || !open), "noindex falsch"],
     [hidden || page.description !== "", "Beschreibung fehlt"],
-    [redirect || html.includes('property="og:image"'), "og:image fehlt"],
+    [!open || redirect || html.includes('property="og:image"'), "og:image fehlt"],
     ...everywhere.map((text): Problem => [redirect || html.includes(text), `„${text}“ fehlt`]),
     // Das Bild oben ist das Größte beim Öffnen; welche Fassung zu sehen ist, entscheidet erst CSS
     [!/<img(?=[^>]*showcase-cover)(?=[^>]*loading="lazy")/.test(html), "Bild oben lädt erst verzögert"],
@@ -63,20 +65,23 @@ const pageProblems = (page: Page, { everywhere = [], llms }: Rules) => {
 
 /** Startseiten unter „/“ und „/de/“, und robots.txt nennt die Sitemap */
 const homeRules = ({ site, languages, llms }: Rules): (readonly [string, string])[] => {
-  const { address, pagePath, base } = createRoutes({ site, languages });
+  const { address, pagePath, base, site: whole } = createRoutes({ site, languages });
+  const index = llms ? [["llms.txt", `](${whole}/index.md)`] as const] : [];
+  if (!isPublic(site)) return index;
   return [
     ...languages.map(
       (lang) => [`${pagePath("index", lang).slice(base.length + 1)}index.html`, `<link rel="canonical" href="${address("index", lang)}"`] as const,
     ),
     ["sitemap.xml", `<loc>${site}/</loc>`],
     ["robots.txt", `Sitemap: ${site}/sitemap.xml`],
-    ...(llms ? [["llms.txt", `](${site}/index.md)`] as const] : []),
+    ...index,
   ];
 };
 
 /** Die Startseite heißt überall „/“, nie „/index.html“ */
 const homeAddressProblems = async (files: Set<string>, read: (path: string) => Promise<string>, { site, languages }: Rules) => {
   const { pagePath, base } = createRoutes({ site, languages });
+  if (!isPublic(site)) return [];
   const checked = [...languages.map((lang) => `${pagePath("index", lang).slice(base.length + 1)}index.html`), "sitemap.xml"];
   const problems = await Promise.all(
     checked

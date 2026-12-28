@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 import { docsDirOf } from "./docs-dir.ts";
 import { assertPatterns, copyFiles, serveFiles } from "./files.ts";
+import { isPublic } from "./languages.ts";
 import { addRobots } from "./robots.ts";
 import { addShortLinks } from "./short-links.ts";
 
@@ -45,7 +46,7 @@ export const extraFiles = ({
         if (shortLinks) await addShortLinks(dist);
         await copyFiles(docs, dist, files);
         // Zuletzt, damit eine eigene aus public/, `files` oder src/pages/ bleibt
-        await addRobots(dist, site);
+        if (isPublic(site)) await addRobots(dist, site);
       },
     },
   };

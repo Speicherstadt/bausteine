@@ -85,6 +85,16 @@ Gebaut wird mit `bun --bun astro build --force`, zum Schreiben startet `bun --bu
 typprüft, braucht dazu `@types/bun` und `typescript` und in der `tsconfig.json` unter `compilerOptions` die Zeile
 `"types": ["bun"]`: Die Quellen des Pakets nutzen die Typen von Bun.
 
+## Internes Handbuch
+
+Ohne öffentliche Adresse steht statt `site: "https://…"` nur der Unterpfad, unter dem eine App die Seiten ausliefert
+(`site: "/doku"`), an der Wurzel nichts. Dann tragen alle Seiten `noindex`; `canonical`, `hreflang`, Sitemap,
+`robots.txt`, Vorschaubild und schema.org entfallen. `runCheck` bekommt dieselbe Angabe (`site: "/doku"`).
+
+Ohne `repo` gibt es keinen Link zu GitHub, keine Sterne, kein „Seite bearbeiten“ und beim Bauen keine Anfrage dorthin.
+
+Ein Name über 16 Zeichen steht am Handy in zwei Zeilen.
+
 ## Weitere Angaben
 
 | Angabe | Wofür |

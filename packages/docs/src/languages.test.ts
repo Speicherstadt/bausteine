@@ -45,7 +45,18 @@ test("zerlegt die Adresse in Ursprung und Unterpfad", () => {
   expect(siteOf("https://example.org/a/b/")).toEqual({ site: "https://example.org/a/b", origin: "https://example.org", base: "/a/b" });
 });
 
+test("ohne öffentliche Adresse nur der Unterpfad", () => {
+  expect(siteOf("/doku/")).toEqual({ site: "/doku", origin: "", base: "/doku" });
+  expect(siteOf("/")).toEqual({ site: "/", origin: "", base: "" });
+  const routes = createRoutes({ site: "/doku", languages: ["de"] });
+  expect([routes.address("a", "de"), routes.markdownAddress("a", "de")]).toEqual(["/doku/a.html", "/doku/a.md"]);
+});
+
 test.each([
+  "",
+  "//example.org",
+  "/a/..",
+  "/a b",
   "example.org",
   "ftp://example.org",
   "https://example.org/a?x=1",

@@ -35,14 +35,14 @@ const locales = (languages: DocsOptions["languages"]) => {
 export const docsConfig = (options: DocsOptions): AstroUserConfig => {
   const { title, description, languages, nav, icons, repo, starlight: more = {} } = options;
   const { anchors, symbols, boxTitles } = options;
-  const { site, origin, base } = siteOf(options.site);
+  const { site, origin, base } = siteOf(options.site ?? "/");
   const docsDir = docsDirOf(options.docsDir);
   const codes = Object.keys(languages);
   // Bricht früh ab, wenn Adresse oder Kürzel nicht gehen
   const { others } = createRoutes({ site, languages: codes });
   return {
     // Astro will Ursprung und Unterpfad getrennt
-    site: origin,
+    ...(origin ? { site: origin } : {}),
     ...(base ? { base } : {}),
     // mail.html statt mail/: so stimmen die relativen Bildpfade auch auf GitHub
     build: { format: "file" },
@@ -61,9 +61,8 @@ export const docsConfig = (options: DocsOptions): AstroUserConfig => {
       languageHomes(others),
       starlight({
         titleDelimiter: "-",
-        editLink: { baseUrl: `${repo}/edit/main/website/` },
         lastUpdated: true,
-        social: [{ icon: "github", label: "GitHub", href: repo }],
+        ...(repo ? { editLink: { baseUrl: `${repo}/edit/main/website/` }, social: [{ icon: "github" as const, label: "GitHub", href: repo }] } : {}),
         ...more,
         expressiveCode: codeBlocks(more.expressiveCode) ?? {},
         title,

@@ -1,6 +1,7 @@
 ---
 // Unten im Seitenmenü steht am Handy nur das Repository; Thema und Sprache sind im Kopf.
 import SocialIcons from "virtual:starlight/components/SocialIcons";
+import config from "virtual:starlight/user-config";
 ---
 
-<div class="dt-menu-footer"><SocialIcons /></div>
+{config.social?.length ? <div class="dt-menu-footer"><SocialIcons /></div> : null}

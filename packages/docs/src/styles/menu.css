@@ -226,3 +226,32 @@
     inset-inline-end: 0;
   }
 }
+
+/* Am Handy steht ein langer Name in zwei Zeilen, statt abgeschnitten zu werden (theme.ts) */
+@media (max-width: 49.99rem) {
+  :root:has(meta[name="dt-long-title"]) header .site-title {
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+
+  :root:has(meta[name="dt-long-title"]) header .site-title img {
+    flex-shrink: 0;
+  }
+
+  :root:has(meta[name="dt-long-title"]) header .site-title span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+}
+
+/* Mit Sprachmenü reicht es unter 376 px nur ohne das Logo */
+@media (max-width: 23.5rem) {
+  :root:has(meta[name="dt-long-title"]):has(.dt-language) header .site-title img {
+    display: none;
+  }
+}

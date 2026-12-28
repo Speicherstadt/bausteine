@@ -302,3 +302,34 @@ test("ohne Repository baut die Website, und die Prüfung meldet die fehlenden Da
     rmSync(copy, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("ohne Adresse und Repository: noindex, keine Sitemap, kein Verweis auf GitHub, und die Prüfung findet nichts", async () => {
+  const copy = mkdtempSync(join(packageDir, "test/tmp-"));
+  try {
+    cpSync(join(packageDir, "test/two-languages"), copy, { recursive: true });
+    const website = join(copy, "website");
+    rmSync(join(website, "public/robots.txt"));
+    rmSync(join(website, "dist"), { recursive: true, force: true });
+    const config = join(website, "astro.config.ts");
+    const changed = readFileSync(config, "utf-8")
+      .replace('site: "https://example.org"', 'site: "/doku/"')
+      .replace('title: "Example"', 'title: "Handbuch Warenwirtschaft"')
+      .replace(/ +repo: .*\n/, "    llms: true,\n");
+    writeFileSync(config, changed);
+    const { stdout, stderr } = await build(website);
+    expect(stdout + stderr).not.toContain("Sterne und Forks");
+    const rules = { site: "/doku", languages: ["en", "de"], llms: true };
+    // Die Kopie hat keine Commits
+    expect((await check(join(website, "dist"), rules)).filter((problem) => !problem.includes("Datum fehlt"))).toEqual([]);
+    for (const file of ["sitemap.xml", "robots.txt"]) expect(existsSync(join(website, "dist", file))).toBe(false);
+    for (const name of ["index.html", "de/only-english.html"]) {
+      const html = page(website, name);
+      expect(html).toContain('name="robots" content="noindex"');
+      expect(html).toContain('name="dt-long-title"');
+      expect(html).not.toMatch(/rel="canonical"|rel="sitemap"|og:url|og:image|hreflang="|application\/ld\+json|github\.com|class="dt-repo|dt-menu-footer"/);
+    }
+    expect(page(website, "index.html")).toContain('href="/doku/only-english.html" class="dt-docs"');
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}, 60_000);

@@ -16,8 +16,11 @@ export type Footer = {
 };
 
 export type ThemeOptions = {
-  /** https://example.org oder mit Unterpfad https://example.org/projekt */
-  site: string;
+  /**
+   * https://example.org oder mit Unterpfad https://example.org/projekt. Ohne öffentliche Adresse (internes Handbuch) nur
+   * der Unterpfad wie /doku, oder nichts an der Wurzel: dann noindex, ohne canonical, Sitemap und robots.txt
+   */
+  site?: string;
   /** Der Ordner der Quellen neben website/, Vorgabe docs; derselbe gehört an `docsLoader` */
   docsDir?: string;
   /** Kürzel → Name; die erste Sprache liegt ohne Präfix, die weiteren unter /<kürzel>/ und in docs/<kürzel>/ */
@@ -50,8 +53,11 @@ export type DocsOptions = ThemeOptions &
     nav: Nav;
     /** Symbole der Karten: Seite → SVG, etwa { mail: Mail } aus lucide-static */
     icons?: CardIcons;
-    /** Das Repository auf GitHub, für den Kopf und „Seite bearbeiten“; die Website liegt darin in website/ */
-    repo: string;
+    /**
+     * Das Repository auf GitHub, für den Kopf und „Seite bearbeiten“; die Website liegt darin in website/. Ohne: kein
+     * Link, keine Sterne und keine Anfrage an GitHub
+     */
+    repo?: string;
     /** Alles Weitere für Starlight, etwa logo, favicon und social (ersetzt den Link auf `repo`) */
     starlight?: Omit<StarlightUserConfig, "title" | "description" | "sidebar" | "locales" | "defaultLocale">;
   };
