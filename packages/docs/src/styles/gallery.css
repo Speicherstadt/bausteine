@@ -1,0 +1,210 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: die Regeln je Baustein bleiben beisammen; keine
+   überschreibt dasselbe Element einer anderen */
+.sl-markdown-content .dt-gallery-item {
+  cursor: zoom-in;
+}
+
+:root:has(> body > .dt-gallery[open]) {
+  overflow: hidden;
+  /* So dunkel wie die Galerie, für den freien Platz der Scrollbar */
+  background: color-mix(in srgb, #09090b 94%, var(--sl-color-bg));
+}
+
+:root > body:has(> .dt-gallery[open]) {
+  background: var(--sl-color-bg);
+}
+
+/* Immer dunkel, damit die Bilder wirken */
+.dt-gallery {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: rgb(9 9 11 / 94%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fafafa;
+}
+
+.dt-gallery::backdrop {
+  background: none;
+}
+
+.dt-gallery-track {
+  display: flex;
+  height: 100%;
+  overflow: auto hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.dt-gallery figure:focus-visible {
+  outline: 2px solid #fafafa;
+  outline-offset: -2px;
+}
+
+.dt-gallery figure {
+  display: flex;
+  flex: 0 0 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin: 0;
+  padding: 3.75rem 1rem 1.25rem;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.dt-gallery figure img {
+  min-height: 0;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  border-radius: 0.75rem;
+  object-fit: contain;
+}
+
+.dt-gallery figcaption {
+  display: grid;
+  flex-shrink: 0;
+  gap: 0.125rem;
+  max-width: 46rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: center;
+  color: #a1a1aa;
+}
+
+.dt-gallery figcaption strong {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fafafa;
+}
+
+.dt-gallery-bar {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem 0.5rem 1.25rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: #a1a1aa;
+}
+
+.dt-gallery button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: #fafafa;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+
+.dt-gallery button:hover {
+  background: rgb(255 255 255 / 12%);
+}
+
+.dt-gallery button:focus-visible {
+  outline: 2px solid #fafafa;
+  outline-offset: -2px;
+}
+
+.dt-gallery button svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  stroke-width: 1.5;
+}
+
+.dt-gallery [data-step] {
+  position: absolute;
+  inset-block-start: calc(50% - 1.375rem);
+  inset-inline-start: 0.75rem;
+}
+
+.dt-gallery [data-step="1"] {
+  inset-inline: auto 0.75rem;
+}
+
+.dt-gallery [data-step][aria-disabled="true"] {
+  visibility: hidden;
+}
+
+/* Am Handy wischt man, und das Bild nimmt die volle Breite; ein hohes rollt */
+@media (max-width: 49.99rem) {
+  .dt-gallery [data-step] {
+    display: none;
+  }
+
+  .dt-gallery figure {
+    justify-content: safe center;
+    padding: 3.75rem 0 1.5rem;
+    overflow-y: auto;
+  }
+
+  .dt-gallery figure img {
+    flex-shrink: 0;
+    border-radius: 0;
+  }
+
+  .dt-gallery figcaption {
+    padding-inline: 1rem;
+  }
+}
+
+/* Handy quer: Der Platz gehört dem Bild */
+@media (min-width: 50rem) and (max-height: 32rem) {
+  .dt-gallery figure {
+    padding-block: 0.5rem;
+  }
+
+  .dt-gallery figcaption {
+    display: none;
+  }
+}
+
+@media (min-width: 50rem) {
+  .dt-gallery figure {
+    padding-inline: 4.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dt-gallery-track {
+    scroll-behavior: auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dt-gallery[open] {
+    animation: dt-gallery-in 180ms ease-out;
+  }
+
+  .dt-gallery[open] figure img {
+    animation: dt-gallery-grow 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+@keyframes dt-gallery-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dt-gallery-grow {
+  from {
+    scale: 0.96;
+  }
+}

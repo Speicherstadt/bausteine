@@ -1,0 +1,52 @@
+{
+  "name": "@speicherstadt/docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Die Doku-Websites der Projekte auf Astro Starlight: gemeinsames Aussehen, Markdown aus docs/, Sprachen, Bilder, Suchmaschinen und die Prüfung der gebauten Seiten",
+  "keywords": [
+    "astro-integration",
+    "starlight-plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Speicherstadt/bausteine.git",
+    "directory": "packages/docs"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./check": "./src/check.ts",
+    "./content": "./src/content.ts",
+    "./redirect": "./src/redirect.ts"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "bun --bun tsc -p ."
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.4.0",
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "hast-util-from-html": "2.1.0",
+    "lucide-static": "1.96.0",
+    "mermaid": "12.4.1"
+  },
+  "peerDependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.3"
+  },
+  "devDependencies": {
+    "@astrojs/starlight": "0.43.4",
+    "@types/bun": "^1.4.0",
+    "@types/hast": "^3.0.4",
+    "@types/mdast": "^4.0.4",
+    "astro": "7.5.3",
+    "hast-util-to-html": "9.0.5"
+  }
+}

@@ -1,6 +1,6 @@
 # Hinweise für Coding-Agenten
 
-Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP, PDF-Vorschau, Verschlüsselung, Betrieb),
+Bausteine: gemeinsame TypeScript-Pakete der Apps der Speicherstadt (Anmeldung, Mail, E-Rechnung, GoBD-Archiv, MCP, PDF-Vorschau, Verschlüsselung, Doku-Website, Betrieb),
 je Paket ein Bun-Workspace unter `packages/`, veröffentlicht als Tarball am Release je Merge (`README.md`); dazu das
 Backup-Image unter `images/backup`, veröffentlicht in der GitHub Container Registry.
 
@@ -43,6 +43,7 @@ Aus diesem Projekt: `checks` (alle Prüfungen).
 - Eine App in ein Paket holen: keine Namen, Tabellen, Umgebungsvariablen oder Pfade einer App. Was je App anders ist,
   kommt als Parameter.
 - Ein Framework ins Paket holen: `Request`, `Headers` und Funktionen, kein Hono, TanStack oder Better Auth als Import.
+  Ausnahme: `docs` baut Astro-Websites und setzt auf Starlight.
 - Einen Schutz ohne Test mit dem Angriff, gegen den er schützt („Angriff: …“).
 - Ein Paket für Code, den nur eine App braucht; Werkzeuge wie Lint-Regeln und Skills gehören in die Werkbank.
 - Einen `file:`-Pfad auf ein Paket in einer App auf `main` bringen.

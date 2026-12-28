@@ -1,0 +1,20 @@
+import type { APIRoute } from "astro";
+import { allRoutes, routes, translations } from "../routes.ts";
+
+const link = ([lang, href]: readonly [string, string]) => `<xhtml:link rel="alternate" hreflang="${lang}" href="${href}"/>`;
+
+export const GET: APIRoute = async () => {
+  const translated = await translations();
+  const urls = (await allRoutes())
+    .map(({ page, lang }) => {
+      const others = translated.get(page);
+      const links = others ? routes.alternates(page, others).map(link).join("") : "";
+      return `  <url><loc>${routes.address(page, lang)}</loc>${links}</url>`;
+    })
+    .sort();
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${urls.join("\n")}
+</urlset>
+`);
+};

@@ -1,0 +1,49 @@
+/* Zinc und Geist wie die App (DESIGN.md), dazu eine Akzentfarbe je Projekt (--dt-accent, index.ts). */
+:root {
+  --sl-font: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --sl-color-white: #fafafa;
+  --sl-color-gray-1: #e4e4e7;
+  --sl-color-gray-2: #c4c4cc;
+  --sl-color-gray-3: #a1a1aa;
+  --sl-color-gray-4: #52525c;
+  --sl-color-gray-5: #2e2e33;
+  --sl-color-gray-6: #18181b;
+  --sl-color-black: #09090b;
+  /* Hinweise (note) in der Akzentfarbe */
+  --sl-color-blue-low: var(--dt-tint);
+  --sl-color-blue: var(--dt-accent);
+  --sl-color-blue-high: var(--dt-accent);
+
+  --dt-tint: color-mix(in oklab, var(--dt-accent) 14%, transparent);
+  --dt-line: color-mix(in oklab, var(--sl-color-white) 10%, transparent);
+  --dt-hover: color-mix(in oklab, var(--sl-color-white) 6%, transparent);
+  --dt-card: color-mix(in oklab, var(--sl-color-white) 3%, transparent);
+}
+
+:root[data-theme="light"] {
+  --sl-color-white: #09090b;
+  --sl-color-gray-1: #18181b;
+  --sl-color-gray-2: #3f3f46;
+  --sl-color-gray-3: #5f5f67;
+  --sl-color-gray-4: #9f9fa9;
+  --sl-color-gray-5: #e4e4e7;
+  --sl-color-gray-6: #f4f4f5;
+  --sl-color-gray-7: #fafafa;
+  --sl-color-black: #ffffff;
+
+  --dt-tint: color-mix(in oklab, var(--dt-accent) 9%, transparent);
+  --dt-card: #ffffff;
+}
+
+:root,
+:root[data-theme="light"] {
+  --sl-color-accent-low: var(--dt-tint);
+  --sl-color-accent: var(--dt-accent);
+  --sl-color-accent-high: var(--dt-accent);
+  --sl-color-text-accent: var(--dt-accent);
+  --sl-color-hairline: var(--dt-line);
+  --sl-color-hairline-light: var(--dt-line);
+  --sl-color-hairline-shade: var(--dt-line);
+  --sl-shadow-md: none;
+}

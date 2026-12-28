@@ -1,0 +1,44 @@
+import type { StarlightUserConfig } from "@astrojs/starlight/types";
+import type { CardIcons } from "./markdown/cards.ts";
+import type { Nav } from "./nav.ts";
+import type { Text } from "./text.ts";
+
+type Link = { label: Text; href: Text };
+
+export type Footer = {
+  /** Ein, zwei Sätze unter dem Logo */
+  claim: Text;
+  columns: { title: Text; links: Link[] }[];
+  /** Die letzte Zeile: Rechte, Impressum, Datenschutz und ein Hinweis, etwa zu Marken */
+  legal: { text: Text; links: Link[]; note?: Text };
+};
+
+export type ThemeOptions = {
+  /** https://…, ohne Schrägstrich am Ende */
+  site: string;
+  /** Kürzel → Name; die erste Sprache liegt ohne Präfix, die weiteren unter /<kürzel>/ und in docs/<kürzel>/ */
+  languages: Readonly<Record<string, string>>;
+  /** Farbe für Links, den aktiven Menüpunkt und Kanten; als Text auf Weiß und auf Schwarz lesbar (4,5:1) */
+  accent: { light: string; dark: string };
+  /** Steht im Kopf neben dem Repository */
+  version?: string;
+  footer?: Footer;
+  /** Welche Bilder in docs/ als WebP in passenden Breiten kommen; sonst alle PNG in docs/screenshots/ */
+  pictures?: string;
+  /** Vorschaubild geteilter Links, wo die Seite kein eigenes `image:` hat; Pfad ab der Startseite ohne / am Anfang */
+  previewImage?: Text;
+  /** schema.org-Angaben der Startseite je Sprache; das Bild kommt dazu */
+  structuredData?: Readonly<Record<string, object>>;
+};
+
+export type DocsOptions = ThemeOptions & {
+  title: string;
+  description: string;
+  nav: Nav;
+  /** Symbole der Karten: Seite → SVG, etwa { mail: Mail } aus lucide-static */
+  icons?: CardIcons;
+  /** Das Repository auf GitHub, für den Kopf und „Seite bearbeiten“; die Website liegt darin in website/ */
+  repo: string;
+  /** Alles Weitere für Starlight, etwa logo, favicon und social (ersetzt den Link auf `repo`) */
+  starlight?: Omit<StarlightUserConfig, "title" | "description" | "sidebar" | "locales" | "defaultLocale">;
+};

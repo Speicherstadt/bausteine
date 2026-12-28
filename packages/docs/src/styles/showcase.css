@@ -1,0 +1,319 @@
+/* The showcase page (index.md): big pictures, little text, one feature per row. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: die Regeln je Block bleiben beisammen; keine
+   überschreibt dasselbe Element einer anderen */
+
+.showcase-hero {
+  text-align: center;
+  margin: 2.5rem 0 3.5rem;
+}
+
+.showcase-hero h1 {
+  margin: 0 auto 1rem;
+  max-width: 22em;
+  font-size: 3.25rem;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--sl-color-white);
+}
+
+.showcase-hero .showcase-claim {
+  margin: 0 auto 1.75rem;
+  max-width: 36em;
+  font-size: 1.31rem;
+  color: var(--sl-color-gray-2);
+}
+
+.showcase-shot img {
+  display: block;
+  border: 1px solid var(--dt-line);
+  border-radius: 0.875rem;
+  box-shadow: 0 1.5rem 4rem -1rem rgb(0 0 0 / 22%);
+}
+
+/* The picture at the top: the desktop from md on, the phone's own screen below, never shrunk to
+   a quarter. */
+.showcase-cover {
+  position: relative;
+  margin: 0 auto 1.25rem;
+}
+
+/* Ein Lichtschein in der Akzentfarbe hinter dem Bild */
+.showcase-cover::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -9rem 0 40%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--dt-accent) 30%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+.showcase-cover .showcase-cover-phone {
+  display: none;
+  width: 100%;
+  max-width: 21.2rem;
+  margin: 0 auto;
+  border-radius: 1.75rem;
+}
+
+@media screen and (max-width: 47.99em) {
+  .showcase-cover .showcase-cover-wide {
+    display: none;
+  }
+
+  .showcase-cover .showcase-cover-phone {
+    display: block;
+  }
+}
+
+/* The picture of each feature the same way: the desktop's (.showcase-wide) from md on, below it the
+   phone's own screen (.showcase-narrow), since a desktop window shrunk to a phone's width can't be
+   read. Only hidden, never set to block, so the light/dark rule of #only-light/#only-dark still holds. */
+.showcase-shot img.showcase-narrow {
+  width: 100%;
+  max-width: 21.2rem;
+  margin: 0 auto;
+  border-radius: 1.75rem;
+}
+
+@media screen and (min-width: 48em) {
+  .showcase-shot img.showcase-narrow {
+    display: none;
+  }
+}
+
+@media screen and (max-width: 47.99em) {
+  .showcase-shot img.showcase-wide {
+    display: none;
+  }
+}
+
+.showcase-feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: 3.12rem;
+  align-items: center;
+  margin: 5.62rem 0;
+}
+
+.showcase-feature--flip {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+
+.showcase-feature--flip > :first-child {
+  order: 2;
+}
+
+.showcase-feature h2 {
+  margin: 0.25rem 0 0.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.sl-markdown-content .showcase-feature :is(.sl-heading-wrapper, h2) {
+  margin-top: 0.25rem;
+}
+
+.showcase-kicker {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--dt-accent);
+}
+
+/* Markdown puts the pictures in one paragraph; that paragraph is the grid. */
+.showcase-phones > p {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.5rem;
+  max-width: 57.5rem;
+  margin: 1.88rem auto 0;
+}
+
+.showcase-phones img {
+  border: 1px solid var(--dt-line);
+  border-radius: 1.75rem;
+}
+
+.showcase-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17.5rem, 1fr));
+  gap: 1.25rem;
+  margin: 1.88rem 0 3.75rem;
+}
+
+.showcase-cards > div {
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--dt-line);
+  border-radius: 0.875rem;
+  background: var(--dt-card);
+}
+
+.showcase-cards p {
+  margin: 0.375rem 0 0;
+}
+
+.showcase-center {
+  text-align: center;
+}
+
+/* Phones: one column, text above its picture. */
+@media screen and (max-width: 59.99em) {
+  .showcase-feature,
+  .showcase-feature--flip {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    margin: 3.75rem 0;
+  }
+
+  .showcase-feature--flip > :first-child {
+    order: 0;
+  }
+
+  .showcase-phones > p {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .showcase-hero h1 {
+    font-size: 2.12rem;
+  }
+}
+
+.showcase-center h2,
+.showcase-hero h2 {
+  margin: 2.5rem 0 1rem;
+}
+
+.sl-markdown-content .showcase-center p:has(> .showcase-kicker) + :is(h2, .sl-heading-wrapper) {
+  margin-top: 0.25rem;
+}
+
+.sl-markdown-content p:has(> .showcase-kicker) + .sl-heading-wrapper > h2 {
+  margin-top: 0;
+}
+
+/* The pictures carry their size, so the page doesn't move while they load. */
+.showcase-shot img,
+.showcase-phones img {
+  height: auto;
+}
+
+/* "Rundgang starten" lands with the whole first feature in view, below the header. */
+#rundgang {
+  scroll-margin-top: 5rem;
+}
+
+/* The buttons under a heading: side by side with room between, stacked and equally wide on phones. */
+.showcase-hero p:has(> .md-button) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.showcase-hero .md-button {
+  margin: 0;
+}
+
+@media screen and (max-width: 29.99em) {
+  .showcase-hero .md-button {
+    width: 100%;
+    max-width: 25rem;
+    text-align: center;
+  }
+}
+
+/* The start page has the sidebar only in the menu on phones, and uses the whole width. */
+:root:has(.showcase-hero) {
+  --sl-content-width: var(--dt-frame);
+}
+
+@media screen and (min-width: 50rem) {
+  :root:has(.showcase-hero) .sidebar {
+    display: none;
+  }
+
+  /* Bündig mit dem Kopf */
+  :root:has(.showcase-hero) {
+    --sl-content-pad-x: 0rem;
+  }
+
+  :root[data-has-sidebar]:has(.showcase-hero) {
+    --sl-content-inline-start: 0rem;
+  }
+}
+
+/* The grid and its pictures bring their own spacing, not the one of running text. */
+.sl-markdown-content .showcase-feature > * + *,
+.sl-markdown-content .showcase-phones > p > * + *,
+.sl-markdown-content .showcase-cards > * + *,
+.sl-markdown-content .showcase-hero .md-button {
+  margin-top: 0;
+}
+
+.showcase-hero h1 {
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* Starlight puts a heading inline next to its anchor link; here they are blocks of their own,
+   so their spacing holds, and without the link. */
+.sl-markdown-content
+  :is(.showcase-hero, .showcase-feature, .showcase-center)
+  .sl-heading-wrapper
+  > * {
+  display: block;
+  padding-inline-end: 0;
+}
+
+.sl-markdown-content :is(.showcase-hero, .showcase-feature, .showcase-center) .sl-anchor-link {
+  display: none;
+}
+
+.showcase-hero p,
+.showcase-feature p {
+  color: var(--sl-color-gray-2);
+}
+
+.showcase-shot img,
+.showcase-phones img {
+  max-width: 100%;
+}
+
+.showcase-shot a {
+  display: block;
+}
+
+.md-button {
+  display: inline-block;
+  padding: 0.625em 1.375em;
+  border: 1px solid var(--dt-line);
+  border-radius: 0.625rem;
+  background: var(--dt-card);
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color 120ms,
+    opacity 120ms;
+}
+
+.sl-markdown-content .md-button {
+  color: var(--sl-color-white);
+}
+
+.sl-markdown-content .md-button:hover {
+  background: var(--dt-hover);
+}
+
+.sl-markdown-content .md-button--primary,
+.sl-markdown-content .md-button--primary:hover {
+  border-color: transparent;
+  background: var(--sl-color-white);
+  color: var(--sl-color-black);
+}
+
+.sl-markdown-content .md-button--primary:hover {
+  opacity: 0.88;
+}

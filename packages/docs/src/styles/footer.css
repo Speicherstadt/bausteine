@@ -1,0 +1,181 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: die Regeln je Baustein bleiben beisammen; keine
+   überschreibt dasselbe Element einer anderen */
+.dt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem 3rem;
+  margin-top: 3.5rem;
+  font-size: 0.8125rem;
+  color: var(--sl-color-gray-3);
+}
+
+.dt-meta a {
+  text-decoration: none;
+}
+
+.dt-meta a:hover {
+  color: var(--sl-color-white);
+}
+
+.dt-footer {
+  position: relative;
+  overflow: clip;
+  margin-top: 2rem;
+  font-size: 0.8125rem;
+  color: var(--sl-color-gray-3);
+}
+
+.dt-footer > * {
+  padding-inline: var(--dt-gutter);
+}
+
+.dt-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.dt-footer a:hover {
+  color: var(--sl-color-white);
+}
+
+/* Zurück und weiter über die ganze Breite */
+.dt-footer-pages {
+  border-top: 1px solid var(--dt-line);
+}
+
+.dt-footer .pagination-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dt-footer .pagination-links a {
+  flex: 0 1 auto;
+  width: auto;
+  gap: 1.25rem;
+  padding: 1.75rem 0;
+  border: 0;
+  border-radius: 0.5rem;
+  box-shadow: none;
+  line-height: 1.5;
+}
+
+.dt-footer .pagination-links [rel="next"] {
+  margin-inline-start: auto;
+}
+
+.dt-footer .pagination-links .link-title {
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+
+.dt-footer .pagination-links svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  transition: translate 160ms;
+}
+
+.dt-footer .pagination-links a:hover svg {
+  color: var(--dt-accent);
+  translate: -0.25rem;
+}
+
+.dt-footer .pagination-links [rel="next"]:hover svg {
+  translate: 0.25rem;
+}
+
+/* Fläche mit einem Hauch der Akzentfarbe an der Oberkante */
+.dt-footer-main {
+  display: grid;
+  gap: 2.5rem 2rem;
+  padding-block: 3rem 2.5rem;
+  border-top: 1px solid var(--dt-line);
+  background:
+    radial-gradient(
+      40rem 10rem at 50% 0,
+      color-mix(in oklab, var(--dt-accent) 9%, transparent),
+      transparent
+    ),
+    var(--dt-card);
+}
+
+.dt-footer-brand {
+  max-width: 22rem;
+}
+
+.dt-footer-brand > p {
+  margin-block: 0.875rem 1.25rem;
+  line-height: 1.6;
+}
+
+.dt-footer .site-title {
+  color: var(--sl-color-white);
+}
+
+.dt-footer-social {
+  display: flex;
+  gap: 0.25rem;
+  margin-inline-start: -0.5rem;
+}
+
+.dt-footer-social a {
+  display: flex;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+}
+
+.dt-footer-social a:hover {
+  background: var(--dt-hover);
+}
+
+.dt-footer-column > p {
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+.dt-footer-column ul {
+  margin-top: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.dt-footer-column a {
+  display: inline-block;
+  padding-block: 0.3125rem;
+}
+
+.dt-footer-legal {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 1.25rem 2rem;
+  border-top: 1px solid var(--dt-line);
+  background: var(--dt-card);
+  font-size: 0.75rem;
+}
+
+.dt-footer-legal p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+
+@media (max-width: 49.99rem) {
+  .dt-footer > * {
+    padding-inline: 1rem;
+  }
+
+  .dt-footer-main {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dt-footer-brand {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 50rem) {
+  .dt-footer-main {
+    grid-template-columns: 2fr 1fr 1fr 1fr;
+  }
+}

@@ -1,0 +1,68 @@
+import { rename } from "node:fs/promises";
+import { unified } from "@astrojs/markdown-remark";
+import starlight from "@astrojs/starlight";
+import type { AstroIntegration, AstroUserConfig } from "astro";
+import { createRoutes } from "./languages.ts";
+import { rehypeCards } from "./markdown/cards.ts";
+import { rehypeHeadingSlugs } from "./markdown/rehype.ts";
+import { remarkPythonMarkdown } from "./markdown/remark.ts";
+import { sidebar } from "./nav.ts";
+import type { DocsOptions } from "./options.ts";
+import { docsTheme } from "./theme.ts";
+
+/**
+ * Die Startseite unter /de/ braucht eine index.html, „file“ schreibt de.html. Steht vor starlight(), damit dessen Suche
+ * die neue Adresse kennt.
+ */
+const languageHomes = (languages: string[]): AstroIntegration => ({
+  name: "docs-language-homes",
+  hooks: {
+    "astro:build:done": async ({ dir }) => {
+      await Promise.all(languages.map((lang) => rename(new URL(`${lang}.html`, dir), new URL(`${lang}/index.html`, dir))));
+    },
+  },
+});
+
+const locales = (languages: DocsOptions["languages"]) => {
+  const [root = "en", ...others] = Object.keys(languages);
+  const locale = (lang: string) => ({ label: languages[lang] ?? lang, lang });
+  return { root: locale(root), ...Object.fromEntries(others.map((lang) => [lang, locale(lang)])) };
+};
+
+/** Die ganze Konfiguration einer Doku-Website: `export default defineConfig(docsConfig({ … }))` in astro.config.ts */
+export const docsConfig = (options: DocsOptions): AstroUserConfig => {
+  const { site, title, description, languages, nav, icons, repo, starlight: more = {} } = options;
+  const codes = Object.keys(languages);
+  // Bricht früh ab, wenn Adresse oder Kürzel nicht gehen
+  const { others } = createRoutes({ site, languages: codes });
+  return {
+    site,
+    // mail.html statt mail/: so stimmen die relativen Bildpfade auch auf GitHub
+    build: { format: "file" },
+    markdown: {
+      // Python-Markdown setzt keine typografischen Zeichen, also auch hier keine
+      processor: unified({
+        smartypants: false,
+        remarkPlugins: [remarkPythonMarkdown],
+        rehypePlugins: [rehypeHeadingSlugs, [rehypeCards, icons]],
+      }),
+    },
+    integrations: [
+      languageHomes(others),
+      starlight({
+        titleDelimiter: "-",
+        editLink: { baseUrl: `${repo}/edit/main/website/` },
+        lastUpdated: true,
+        social: [{ icon: "github", label: "GitHub", href: repo }],
+        ...more,
+        title,
+        description,
+        defaultLocale: "root",
+        locales: locales(languages),
+        markdown: { processedDirs: ["../docs"] },
+        sidebar: sidebar(nav, codes),
+        plugins: [docsTheme(options), ...(more.plugins ?? [])],
+      }),
+    ],
+  };
+};

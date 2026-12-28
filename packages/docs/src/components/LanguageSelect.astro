@@ -1,0 +1,46 @@
+---
+// Starlights Auswahl rechnet mit /de.html und schickt die 404-Seite zu /de/404.html; hier stehen
+// die Adressen aus languages.ts, und der Anker bleibt (er heißt in allen Sprachen gleich).
+import config from "virtual:starlight/user-config";
+import { languages } from "virtual:docs-theme";
+import { Check, Languages } from "lucide-static";
+import { routes } from "../routes.ts";
+import Menu from "./Menu.astro";
+
+const { id } = Astro.locals.starlightRoute;
+const { page, lang: current } = routes.splitRoute(id === "404" ? "" : id);
+const label = (lang: string) =>
+  Object.values(config.locales ?? {}).find((locale) => locale?.lang === lang)?.label ?? lang;
+---
+
+{
+  config.isMultilingual && (
+    <Menu label={Astro.locals.t("languageSelect.accessibleLabel")} class="dt-language">
+      <span slot="value" class="dt-menu-value">
+        <Fragment set:html={Languages} />
+        <span class="dt-long">{label(current)}</span>
+        <span class="dt-short" aria-hidden="true">
+          {current.toUpperCase()}
+        </span>
+      </span>
+      {languages.map((lang) => (
+        <a
+          href={routes.pagePath(page, lang)}
+          lang={lang}
+          aria-current={lang === current ? "true" : undefined}
+        >
+          <span>{label(lang)}</span>
+          <Fragment set:html={Check} />
+        </a>
+      ))}
+    </Menu>
+  )
+}
+
+<script>
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".dt-language a")) {
+    link.addEventListener("click", () => {
+      link.hash = location.hash;
+    });
+  }
+</script>

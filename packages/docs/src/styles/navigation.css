@@ -1,0 +1,344 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: die Regeln je Baustein bleiben beisammen; keine
+   überschreibt dasselbe Element einer anderen */
+/* Kopf */
+.site-title {
+  gap: 0.625rem;
+  font-size: 1.0625rem;
+  color: var(--sl-color-white);
+}
+
+.site-title img {
+  height: 1.75rem;
+  width: auto;
+}
+
+.dt-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--sl-color-gray-2);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.dt-repo:hover {
+  color: var(--sl-color-white);
+}
+
+.dt-repo-text,
+.dt-repo-facts,
+.dt-repo-facts > span {
+  display: flex;
+}
+
+.dt-repo-text {
+  flex-direction: column;
+}
+
+.dt-repo-facts {
+  gap: 0.625rem;
+  font-size: 0.75rem;
+  color: var(--sl-color-gray-3);
+}
+
+.dt-repo-facts > span {
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.dt-repo-facts svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  stroke-width: 1.5;
+}
+
+/* Der Stern füllt sich beim Darüberfahren */
+.dt-repo-facts .lucide-star {
+  transition:
+    color 160ms,
+    fill 160ms;
+}
+
+.dt-repo:is(:hover, :focus-visible) .lucide-star {
+  color: #eab308;
+  fill: #eab308;
+}
+
+/* Schmale Fenster: vom Repository nur das Symbol, der Text bleibt für Vorleser */
+@media (min-width: 50rem) and (max-width: 63.99rem) {
+  .dt-repo-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.social-icons::after {
+  display: none;
+}
+
+@media (min-width: 50rem) {
+  button[data-open-modal] {
+    height: 2.25rem;
+    max-width: 20rem;
+    border-color: transparent;
+    border-radius: 0.625rem;
+    background: var(--dt-hover);
+    color: var(--sl-color-gray-3);
+  }
+
+  button[data-open-modal]:hover {
+    border-color: var(--dt-line);
+  }
+
+  button[data-open-modal] > kbd {
+    background: none;
+  }
+}
+
+/* Menü */
+.sidebar-content {
+  --dt-item-y: 0.375rem;
+}
+
+.sidebar-content :is(a, summary) {
+  padding: var(--dt-item-y) 0.75rem;
+  border-radius: 0.5rem;
+  transition:
+    background-color 120ms,
+    color 120ms;
+}
+
+.sidebar-content ul ul li {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sidebar-content .large {
+  font-size: var(--sl-text-sm);
+  font-weight: inherit;
+  color: inherit;
+}
+
+.sidebar-content a,
+.sidebar-content ul ul summary {
+  color: var(--sl-color-gray-3);
+}
+
+.sidebar-content :is(a, summary):hover {
+  color: var(--sl-color-white);
+  background: var(--dt-hover);
+}
+
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:is(:hover, :focus) {
+  color: var(--dt-accent);
+  background: var(--dt-tint);
+  font-weight: 500;
+}
+
+.sidebar-content li + li {
+  margin-top: 1px;
+}
+
+/* Menü und Inhaltsverzeichnis schneiden am Rand ab: der Fokusrahmen liegt innen */
+.sidebar-content :is(a, summary):focus-visible,
+.right-sidebar-panel nav a:focus-visible {
+  outline: 2px solid var(--sl-color-white);
+  outline-offset: -2px;
+}
+
+/* Gruppen der ersten Ebene: ruhige Titel */
+.sidebar-content .top-level > li:has(> details) {
+  margin-top: 1.5rem;
+}
+
+.sidebar-content .top-level > li > details > summary {
+  color: var(--sl-color-white);
+  font-weight: 600;
+}
+
+.sidebar-content .top-level > li > details > summary .caret {
+  opacity: 0;
+}
+
+.sidebar-content .top-level > li > details > summary:is(:hover, :focus-visible) .caret,
+.sidebar-content .top-level > li > details:not([open]) > summary .caret {
+  opacity: 1;
+}
+
+.sidebar-content .caret {
+  font-size: 1rem;
+  color: var(--sl-color-gray-3);
+}
+
+/* Untergruppen: eingerückt an einer feinen Linie */
+.sidebar-content ul ul details > ul {
+  margin: 0.125rem 0 0.25rem 0.875rem;
+  padding-inline-start: 0.5rem;
+  border-inline-start: 1px solid var(--dt-line);
+}
+
+@media (max-width: 49.99rem) {
+  .sidebar-content {
+    --dt-item-y: 0.625rem;
+  }
+
+  .sidebar-content .large,
+  .sidebar-content a {
+    font-size: var(--sl-text-base);
+  }
+}
+
+/* Handy: Menüknopf und „Auf dieser Seite“ so ruhig wie der Kopf */
+:root[data-theme] .sidebar > button {
+  background: none;
+  color: var(--sl-color-white);
+  box-shadow: none;
+}
+
+mobile-starlight-toc nav {
+  border-top: 0;
+  background: color-mix(in oklab, var(--sl-color-black) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+mobile-starlight-toc .toggle {
+  border: 0;
+  background: var(--dt-hover);
+}
+
+/* Suche: Die Seite dahinter steht still; der freie Platz der Scrollbar wird so abgedunkelt wie sie */
+:root:has(> body[data-search-modal-open]) {
+  background: color-mix(
+    in srgb,
+    var(--sl-color-bg) 34%,
+    rgb(from var(--sl-color-backdrop-overlay) r g b)
+  );
+}
+
+body[data-search-modal-open] {
+  background: var(--sl-color-bg);
+}
+
+site-search dialog {
+  border-color: var(--dt-line);
+  background: var(--sl-color-black);
+}
+
+@media (min-width: 50rem) {
+  site-search dialog {
+    border-radius: 1rem;
+  }
+}
+
+#starlight__search {
+  --pagefind-ui-border: var(--sl-color-gray-5);
+  --pagefind-ui-border-radius: 0.625rem;
+}
+
+/* Ein langes Suchwort bricht um */
+.pagefind-ui__message {
+  overflow-wrap: anywhere;
+}
+
+/* Am Handy steht „Abbrechen“ neben dem Suchfeld, und das Feld nimmt den Platz, den das Wort lässt.
+   Dafür liegen Feld, Lupe und Löschen in Spalte 1 desselben Rasters wie der Knopf. */
+@media (max-width: 49.99rem) {
+  site-search .dialog-frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+    gap: 0 0.75rem;
+  }
+
+  site-search :is(.search-container, #starlight__search, .pagefind-ui, .pagefind-ui__form) {
+    display: contents;
+  }
+
+  site-search .pagefind-ui__form::before,
+  #starlight__search :is(.pagefind-ui__search-input, .pagefind-ui__search-clear) {
+    grid-area: 1 / 1 / 2 / 2;
+  }
+
+  #starlight__search .pagefind-ui__search-input {
+    width: 100%;
+  }
+
+  #starlight__search .pagefind-ui__search-clear {
+    inset-inline-end: 0;
+  }
+
+  site-search button[data-close-modal] {
+    position: static;
+    grid-area: 1 / 2;
+    align-self: center;
+    font-size: var(--sl-text-base);
+  }
+
+  site-search .pagefind-ui__drawer {
+    grid-column: 1 / -1;
+  }
+  site-search dialog {
+    container-type: inline-size;
+  }
+}
+
+/* Große Schrift: Neben dem Wort bliebe vom Feld nichts, „Abbrechen“ rückt darunter. em wächst mit der Schrift. */
+@container (max-width: 16em) {
+  site-search button[data-close-modal] {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: end;
+  }
+
+  site-search .pagefind-ui__form::before,
+  #starlight__search :is(.pagefind-ui__search-input, .pagefind-ui__search-clear) {
+    grid-column-end: -1;
+  }
+}
+
+/* Inhaltsverzeichnis: eine Linie, die Stelle im Text in der Akzentfarbe */
+.right-sidebar-panel h2 {
+  margin-bottom: 0.75rem;
+  font-size: var(--sl-text-sm);
+}
+
+.right-sidebar-panel nav > ul {
+  border-inline-start: 1px solid var(--dt-line);
+}
+
+.right-sidebar-panel nav a {
+  margin-inline-start: -1px;
+  padding-block: 0.3rem;
+  padding-inline-start: calc(0.875rem * var(--depth) + 0.875rem);
+  border-inline-start: 2px solid transparent;
+  border-radius: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  transition:
+    border-color 160ms,
+    color 160ms;
+}
+
+.right-sidebar-panel nav a[aria-current="true"] {
+  border-color: var(--dt-accent);
+  color: var(--dt-accent);
+}
+
+/* Erzwungene Farben: Ein durchsichtiger Rand würde sichtbar, und die Fläche fiele weg */
+@media (forced-colors: active) {
+  .right-sidebar-panel nav a:not([aria-current="true"]) {
+    border-color: Canvas;
+  }
+
+  .sidebar-content a[aria-current="page"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

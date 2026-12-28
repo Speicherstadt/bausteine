@@ -1,0 +1,149 @@
+/* Menü, Text und Inhaltsverzeichnis stehen zusammen in der Mitte, auf einem Hintergrund. */
+:root {
+  --dt-frame: 90rem;
+  --dt-toc-width: 15rem;
+  /* % der Breite, in der es benutzt wird: Kopf, Menü und Seite sind alle so breit wie das Fenster */
+  --dt-gutter: max(1.5rem, (100% - var(--dt-frame)) / 2);
+  --sl-content-width: 50rem;
+  /* Der Platz für die Scrollbar bleibt immer frei: Sonst rutscht alles zur Seite, wenn eine Seite kurz
+     ist oder die Suche aufgeht */
+  scrollbar-gutter: stable;
+}
+
+@media (min-width: 50rem) {
+  :root {
+    --sl-sidebar-width: 16.5rem;
+  }
+}
+
+/* Auf großen Bildschirmen wächst alles mit: mehr Breite, ohne dass die Zeilen mehr Zeichen fassen */
+@media (min-width: 110rem) {
+  :root {
+    font-size: 106.25%;
+  }
+}
+
+@media (min-width: 125rem) {
+  :root {
+    font-size: 112.5%;
+  }
+}
+
+/* Kopf: durchsichtig, die Linie erst beim Scrollen */
+header.header {
+  background: color-mix(in oklab, var(--sl-color-black) 78%, transparent);
+  border-bottom-color: var(--dt-line);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
+}
+
+@supports (animation-timeline: scroll()) {
+  header.header {
+    /* Einzeln: Der Minifier zöge die Zeitachse in die Kurzform, und die kennt kein Browser */
+    animation-name: dt-line-in;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(root);
+    animation-range: 0 3rem;
+  }
+}
+
+@keyframes dt-line-in {
+  from {
+    border-bottom-color: transparent;
+  }
+}
+
+@media (min-width: 50rem) {
+  :root header.header {
+    padding-inline: var(--dt-gutter);
+  }
+
+  header.header > .header {
+    grid-template-columns: var(--sl-sidebar-width) minmax(0, 1fr) auto;
+    gap: 1rem;
+  }
+
+  /* Das Menü bleibt beim Scrollen stehen und macht am Ende der Seite der Fußleiste Platz */
+  .page {
+    position: relative;
+  }
+
+  .page > .sidebar {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: var(--dt-gutter);
+    padding-top: var(--sl-nav-height);
+  }
+
+  :root .sidebar-pane {
+    position: sticky;
+    top: var(--sl-nav-height);
+    height: calc(100vh - var(--sl-nav-height));
+    background: none;
+    border: 0;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+    overscroll-behavior: contain;
+    mask-image: linear-gradient(transparent, #000 1.5rem, #000 calc(100% - 3rem), transparent);
+    /* Was den Fokus bekommt, rollt aus dem Verlauf heraus */
+    scroll-padding-block: 1.5rem 3rem;
+  }
+
+  .sidebar-pane:is(:hover, :focus-within) {
+    scrollbar-color: var(--sl-color-gray-5) transparent;
+  }
+
+  .sidebar-content {
+    padding: 1.75rem 1rem 3rem 0;
+  }
+
+  .main-frame {
+    padding-inline: calc(var(--dt-gutter) + var(--sl-content-inline-start, 0rem)) var(--dt-gutter);
+  }
+}
+
+@media (min-width: 72rem) {
+  .right-sidebar-container {
+    flex: none;
+    width: var(--dt-toc-width);
+  }
+
+  .right-sidebar {
+    position: sticky;
+    top: var(--sl-nav-height);
+    height: calc(100vh - var(--sl-nav-height));
+    padding-top: 0;
+    border: 0;
+  }
+
+  .right-sidebar-panel {
+    padding: 1.75rem 0 2rem;
+  }
+
+  .right-sidebar-panel .sl-container {
+    width: auto;
+    max-width: none;
+  }
+
+  :root[data-has-sidebar][data-has-toc] .main-pane {
+    --sl-content-margin-inline: auto;
+    width: calc(100% - var(--dt-toc-width));
+  }
+}
+
+.content-panel {
+  border-top: 0;
+}
+
+/* Von Seite zu Seite ein kurzes Überblenden, eingeschaltet in theme/index.ts; Kopf und Menü bleiben
+   stehen */
+@media (prefers-reduced-motion: no-preference) {
+  header.header {
+    view-transition-name: dt-header;
+  }
+
+  ::view-transition-group(*) {
+    animation-duration: 160ms;
+  }
+}

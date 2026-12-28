@@ -1,0 +1,63 @@
+---
+import { footer } from "virtual:docs-theme";
+import Pagination from "virtual:starlight/components/Pagination";
+import SiteTitle from "virtual:starlight/components/SiteTitle";
+import config from "virtual:starlight/user-config";
+import { Icon } from "@astrojs/starlight/components";
+import { type Text, textIn } from "../text.ts";
+
+const { lang, pagination } = Astro.locals.starlightRoute;
+const inLanguage = (text: Text) => textIn(lang, text);
+---
+
+<footer class="dt-footer print:hidden">
+  {
+    (pagination.prev || pagination.next) && (
+      <div class="dt-footer-pages">
+        <Pagination />
+      </div>
+    )
+  }
+  <div class="dt-footer-main">
+    <div class="dt-footer-brand">
+      <SiteTitle />
+      {footer && <p>{inLanguage(footer.claim)}</p>}
+      <div class="dt-footer-social">
+        {
+          config.social?.map(({ icon, label, href }) => (
+            <a href={href} title={label} aria-label={label}>
+              <Icon name={icon} size="1.25rem" />
+            </a>
+          ))
+        }
+      </div>
+    </div>
+    {
+      footer?.columns.map(({ title, links }) => (
+        <div class="dt-footer-column">
+          <p>{inLanguage(title)}</p>
+          <ul>
+            {links.map(({ label, href }) => (
+              <li>
+                <a href={inLanguage(href)}>{inLanguage(label)}</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+  {
+    footer && (
+      <div class="dt-footer-legal">
+        <p>
+          <span>{inLanguage(footer.legal.text)}</span>
+          {footer.legal.links.map(({ label, href }) => (
+            <a href={inLanguage(href)}>{inLanguage(label)}</a>
+          ))}
+        </p>
+        {footer.legal.note && <p>{inLanguage(footer.legal.note)}</p>}
+      </div>
+    )
+  }
+</footer>
