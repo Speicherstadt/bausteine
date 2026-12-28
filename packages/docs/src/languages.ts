@@ -6,7 +6,7 @@
 export type Route = { page: string; lang: string };
 
 /**
- * `site` in Ursprung und Unterpfad („/stellwerk“, ohne Unterpfad ""). Ein Schrägstrich am Ende ist egal. Der Unterpfad
+ * `site` in Ursprung und Unterpfad („/projekt“, ohne Unterpfad ""). Ein Schrägstrich am Ende ist egal. Der Unterpfad
  * landet in Seiten und Dateinamen, deshalb nur schlichte Zeichen, und so geschrieben, wie der Browser ihn liest.
  */
 export const siteOf = (input: string) => {

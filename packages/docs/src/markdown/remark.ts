@@ -10,7 +10,7 @@ import { replaceSymbols, type Symbols } from "./symbols.ts";
 import { escapeHtml } from "../text.ts";
 
 export type RemarkOptions = {
-  /** Unterpfad der Website, etwa "/stellwerk"; kommt vor Links und Bilder an der Wurzel */
+  /** Unterpfad der Website, etwa "/projekt"; kommt vor Links und Bilder an der Wurzel */
   base?: string | undefined;
   /** Der Ordner der Quellen neben website/, Vorgabe docs */
   docsDir?: string | undefined;

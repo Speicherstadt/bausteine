@@ -8,7 +8,7 @@ export type Page = {
   dir: string;
   /** adr/index.md wird als adr.html ausgeliefert, ihre relativen Links brauchen den Ordner davor */
   index: boolean;
-  /** Unterpfad der Website, etwa "/stellwerk"; kommt vor Bilder an der Wurzel */
+  /** Unterpfad der Website, etwa "/projekt"; kommt vor Bilder an der Wurzel */
   base: string;
 };
 

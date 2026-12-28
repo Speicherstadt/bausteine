@@ -14,9 +14,9 @@ describe("Seiten in Unterordnern", () => {
   });
 
   test("base kommt vor alle an der Wurzel beginnenden Bilder, nicht vor fremde", () => {
-    expect(imageUrl("a.png", at("", { base: "/stellwerk" }))).toBe("/stellwerk/a.png");
-    expect(imageUrl("/a.png", at("adr", { base: "/stellwerk" }))).toBe("/stellwerk/a.png");
-    expect(imageUrl("//example.org/a.png", at("", { base: "/stellwerk" }))).toBe("//example.org/a.png");
+    expect(imageUrl("a.png", at("", { base: "/projekt" }))).toBe("/projekt/a.png");
+    expect(imageUrl("/a.png", at("adr", { base: "/projekt" }))).toBe("/projekt/a.png");
+    expect(imageUrl("//example.org/a.png", at("", { base: "/projekt" }))).toBe("//example.org/a.png");
   });
 
   test("Links bleiben relativ, aus adr/index.md (ausgeliefert als adr.html) mit dem Ordner davor", () => {
@@ -28,17 +28,17 @@ describe("Seiten in Unterordnern", () => {
   });
 });
 
-const html = await renderer({ base: "/stellwerk", languages: ["en", "de"] });
+const html = await renderer({ base: "/projekt", languages: ["en", "de"] });
 
 describe("beim Rendern", () => {
   test("Ordner und Sprache aus dem Pfad der Datei", async () => {
-    expect(await html("![x](bild.png)", "/x/docs/adr/0001.md")).toContain('src="/stellwerk/adr/bild.png"');
-    expect(await html("![x](screenshots/a.png)", "/x/docs/de/index.md")).toContain('src="/stellwerk/screenshots/a.png"');
-    expect(await html("![x](../screenshots/a.png)", "/x/docs/de/index.md")).toContain('src="/stellwerk/screenshots/a.png"');
+    expect(await html("![x](bild.png)", "/x/docs/adr/0001.md")).toContain('src="/projekt/adr/bild.png"');
+    expect(await html("![x](screenshots/a.png)", "/x/docs/de/index.md")).toContain('src="/projekt/screenshots/a.png"');
+    expect(await html("![x](../screenshots/a.png)", "/x/docs/de/index.md")).toContain('src="/projekt/screenshots/a.png"');
   });
 
   test("auch Bilder über Verweise", async () => {
-    expect(await html("![x][b]\n\n[b]: ../b.png", "/x/docs/adr/0001.md")).toContain('src="/stellwerk/b.png"');
+    expect(await html("![x][b]\n\n[b]: ../b.png", "/x/docs/adr/0001.md")).toContain('src="/projekt/b.png"');
   });
 
   test("rohes HTML wie Markdown", async () => {
@@ -46,9 +46,9 @@ describe("beim Rendern", () => {
       '<img src="a.png" srcset="a.png 1x, b.png 2x">\n\n<video src=\'v.mp4\' poster=p.png controls></video>\n\n' +
       '<picture><source srcset="../d.png"><img src="https://example.org/x.png"></picture>\n\nText <a href="seite.md#x">s</a>';
     const out = await html(source, "/x/docs/adr/0001.md");
-    expect(out).toContain('src="/stellwerk/adr/a.png" srcset="/stellwerk/adr/a.png 1x, /stellwerk/adr/b.png 2x"');
-    expect(out).toContain('src="/stellwerk/adr/v.mp4" poster="/stellwerk/adr/p.png"');
-    expect(out).toContain('srcset="/stellwerk/d.png"');
+    expect(out).toContain('src="/projekt/adr/a.png" srcset="/projekt/adr/a.png 1x, /projekt/adr/b.png 2x"');
+    expect(out).toContain('src="/projekt/adr/v.mp4" poster="/projekt/adr/p.png"');
+    expect(out).toContain('srcset="/projekt/d.png"');
     expect(out).toContain('src="https://example.org/x.png"');
     expect(out).toContain('<a href="seite.html#x">');
   });
@@ -105,11 +105,11 @@ describe("Attribute und HTML mit Markdown", () => {
 
 describe("Links an der Wurzel meinen die Wurzel der Website", () => {
   test("base kommt davor, in Markdown und in rohem HTML, nicht vor fremde Adressen", async () => {
-    expect(pageUrl("/demo/", at("", { base: "/stellwerk" }))).toBe("/stellwerk/demo/");
-    expect(pageUrl("//example.org/x", at("", { base: "/stellwerk" }))).toBe("//example.org/x");
+    expect(pageUrl("/demo/", at("", { base: "/projekt" }))).toBe("/projekt/demo/");
+    expect(pageUrl("//example.org/x", at("", { base: "/projekt" }))).toBe("//example.org/x");
     const out = await html('[a](/demo/) <a href="/demo/#x">b</a>', "/x/docs/seite.md");
-    expect(out).toContain('<a href="/stellwerk/demo/">a</a>');
-    expect(out).toContain('<a href="/stellwerk/demo/#x">b</a>');
+    expect(out).toContain('<a href="/projekt/demo/">a</a>');
+    expect(out).toContain('<a href="/projekt/demo/#x">b</a>');
   });
 });
 

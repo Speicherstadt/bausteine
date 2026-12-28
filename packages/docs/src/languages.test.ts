@@ -33,11 +33,11 @@ test("mit einer Sprache gibt es keine Präfixe", () => {
 });
 
 test("unter einem Unterpfad tragen alle Adressen ihn, ein Schrägstrich am Ende ist egal", () => {
-  const routes = createRoutes({ site: "https://speicherstadt.org/stellwerk/", languages: ["en", "de"] });
-  expect(routes.pagePath("index", "en")).toBe("/stellwerk/");
-  expect(routes.pagePath("mail", "de")).toBe("/stellwerk/de/mail.html");
-  expect(routes.address("index", "de")).toBe("https://speicherstadt.org/stellwerk/de/");
-  expect(routes.inEveryLanguage("mail")).toEqual({ en: "/stellwerk/mail.html", de: "/stellwerk/de/mail.html" });
+  const routes = createRoutes({ site: "https://speicherstadt.org/projekt/", languages: ["en", "de"] });
+  expect(routes.pagePath("index", "en")).toBe("/projekt/");
+  expect(routes.pagePath("mail", "de")).toBe("/projekt/de/mail.html");
+  expect(routes.address("index", "de")).toBe("https://speicherstadt.org/projekt/de/");
+  expect(routes.inEveryLanguage("mail")).toEqual({ en: "/projekt/mail.html", de: "/projekt/de/mail.html" });
 });
 
 test("zerlegt die Adresse in Ursprung und Unterpfad", () => {
