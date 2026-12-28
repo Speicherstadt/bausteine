@@ -185,6 +185,7 @@ await runCheck("dist", {
   // Nach Bedarf:
   llms: true, // mit der Option `llms`: llms.txt, und jede Seite nennt ihre Markdown-Fassung
   picturesPerLanguage: true, // übersetzte Seiten zeigen nur Bilder aus docs/screenshots/de/
+  dates: false, // ohne git gebaut: fehlende Änderungsdaten nicht melden
   everywhere: ["/impressum/"], // muss auf jeder Seite stehen, etwa aus `footer`
   later: ["/demo/"], // kommt erst nach dem Build dazu
   required: [["index.html", "application/ld+json"]], // muss in dieser Datei stehen, hier aus `structuredData`
@@ -196,4 +197,4 @@ doppelte Titel oder Beschreibungen in einer Sprache und eine Startseite, deren T
 
 Das Datum unter jeder Seite kommt aus dem letzten Commit ihrer Datei. Die CI braucht deshalb die ganze Historie
 (`fetch-depth: 0`). Ohne git oder außerhalb eines Repositorys (Container, eingehängter Worktree) baut die Website mit
-einem Hinweis im Log und ohne Datum; `check` meldet dann „Datum fehlt“.
+einem Hinweis im Log und ohne Datum; `check` meldet dann „Datum fehlt“, außer mit `dates: false`.

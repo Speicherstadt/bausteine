@@ -26,6 +26,8 @@ export type Rules = LinkRules & {
   required?: readonly (readonly [file: string, text: string])[];
   /** Mit der Option `llms`: llms.txt, und jede Seite nennt ihre Markdown-Fassung */
   llms?: boolean;
+  /** false, wo ohne git gebaut wird (Container): Dann fehlt das Datum unter den Seiten mit Absicht */
+  dates?: boolean;
 };
 
 // HTML erlaubt Großbuchstaben, Leerraum ums „=“ und Werte ohne Anführungszeichen; in srcset steht die Adresse auch weiter hinten
@@ -37,7 +39,7 @@ const count = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 
 type Problem = [ok: boolean, problem: string];
 
 /** Was für jede Seite gilt; Weiterleitungen haben nur Titel und noindex. */
-const pageProblems = (page: Page, { site, everywhere = [], llms }: Rules) => {
+const pageProblems = (page: Page, { site, everywhere = [], llms, dates = true }: Rules) => {
   const { path, html, redirect } = page;
   const open = isPublic(site);
   const hidden = redirect || path === "404.html";
@@ -53,7 +55,7 @@ const pageProblems = (page: Page, { site, everywhere = [], llms }: Rules) => {
     // Das Bild oben ist das Größte beim Öffnen; welche Fassung zu sehen ist, entscheidet erst CSS
     [!/<img(?=[^>]*showcase-cover)(?=[^>]*loading="lazy")/.test(html), "Bild oben lädt erst verzögert"],
     // Ohne Git-Historie fehlte das Datum, ohne dass der Build scheitert
-    [hidden || /class="dt-meta"[^>]*>.*?<time datetime=/s.test(html), "Datum fehlt"],
+    [!dates || hidden || /class="dt-meta"[^>]*>.*?<time datetime=/s.test(html), "Datum fehlt"],
     // Sonst fände die Suche nach „Update“ jede Seite
     [!/class="dt-meta"(?![^>]*data-pagefind-ignore)/.test(html), "Datum im Suchindex"],
     [!llms || !indexed || page.markdown !== "", "Markdown-Fassung fehlt"],

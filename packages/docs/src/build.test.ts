@@ -149,6 +149,12 @@ describe("test/two-languages/, eine Seite nicht übersetzt", () => {
     expect((await checkWith(file, change)).join("\n")).toContain(problem);
   });
 
+  test("mit dates: false fehlt das Datum ohne Meldung, etwa ohne git im Container", async () => {
+    const undated = (html: string) => html.replaceAll("<time datetime=", "<time ");
+    expect(await checkWith("index.html", undated)).toContain("index.html: Datum fehlt");
+    expect(await checkWith("index.html", undated, { dates: false })).toEqual([]);
+  });
+
   test("die Prüfung meldet, was das Projekt verlangt und fehlt", async () => {
     const same = (html: string) => html;
     const problems = await checkWith("index.html", same, { everywhere: ["Impressum"], required: [["index.html", "Preis"]] });
