@@ -16,3 +16,10 @@ test("der Name im Kopf wird nie mitten im Wort getrennt, was nicht passt, endet 
   expect(title).toContain("text-overflow: ellipsis");
   expect(title).not.toMatch(/overflow-wrap|word-break|hyphens/);
 });
+
+test("Überschriften am Handy: kleinere Schrift, getrennt nur sehr lange Wörter und dann mit Trennstrich", () => {
+  const content = readFileSync(join(import.meta.dirname, "styles/content.css"), "utf-8");
+  const phone = content.slice(content.indexOf("/* Überschriften am Handy"));
+  for (const level of ["h1", "h2"]) expect(phone).toContain(`.sl-markdown-content :is(${level}, .sl-heading-wrapper.level-${level}) {\n    font-size: clamp(`);
+  expect(phone).toMatch(/\.dt-word \{[^}]*display: inline-block;[^}]*hyphens: auto;/);
+});
