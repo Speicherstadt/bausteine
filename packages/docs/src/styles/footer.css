@@ -59,6 +59,22 @@
   border-radius: 0.5rem;
   box-shadow: none;
   line-height: 1.5;
+  /* Nicht mitten im Wort trennen */
+  overflow-wrap: break-word;
+}
+
+@media (width < 30rem) {
+  /* Passen beide Titel nicht nebeneinander, stehen sie untereinander */
+  .dt-footer .pagination-links {
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    padding-block: 0.875rem;
+  }
+
+  .dt-footer .pagination-links a {
+    gap: 0.625rem;
+    padding-block: 0.875rem;
+  }
 }
 
 .dt-footer .pagination-links [rel="next"] {

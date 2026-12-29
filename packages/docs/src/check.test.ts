@@ -134,6 +134,8 @@ test("eine deutsche Seite zeigt keine englischen Bilder", () => {
     ),
   ).toEqual([]);
   expect(shows('<img data-original="/screenshots/mail.png">')).toEqual(["de/a.html: Bild nicht auf de: /screenshots/mail.png"]);
+  expect(shows('<img src="/assets/screenshots/de/mail.png">')).toEqual([]);
+  expect(shows('<img src="/assets/screenshots/mail.png">')).toEqual(["de/a.html: Bild nicht auf de: /assets/screenshots/mail.png"]);
   expect(shows(`<meta property="og:image" content="${SITE}/screenshots/mail.png">`)).toEqual(["de/a.html: Bild nicht auf de: /screenshots/mail.png"]);
 });
 

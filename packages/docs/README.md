@@ -188,7 +188,7 @@ await runCheck("dist", {
   languages: ["en", "de"],
   // Nach Bedarf:
   llms: true, // mit der Option `llms`: llms.txt, und jede Seite nennt ihre Markdown-Fassung
-  picturesPerLanguage: true, // übersetzte Seiten zeigen nur Bilder aus docs/screenshots/de/
+  picturesPerLanguage: true, // übersetzte Seiten zeigen nur Bilder aus docs/screenshots/de/ (oder assets/screenshots/de/)
   dates: false, // ohne git gebaut: fehlende Änderungsdaten nicht melden
   everywhere: ["/impressum/"], // muss auf jeder Seite stehen, etwa aus `footer`
   later: ["/demo/"], // kommt erst nach dem Build dazu

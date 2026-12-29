@@ -34,13 +34,13 @@ const alternateProblems = (page: Page, pages: Map<string, Page>, languages: read
   });
 };
 
-/** Bilder aus /screenshots/, die nicht aus dem Ordner dieser Sprache (/screenshots/de/) kommen */
+/** Bilder aus screenshots/ (auch /assets/screenshots/), die nicht aus dem Ordner dieser Sprache (screenshots/de/) kommen */
 const foreignPictures = ({ path, html }: Page, lang: string, site: string) => {
   const { origin, base } = siteOf(site);
   const urls = [...html.matchAll(/["']([^"'#\s]*\/screenshots\/[^"'#]+)/g)].map(([, url = ""]) =>
     url.replace(origin, "").replace(new RegExp(`^${base}(?=/)`), ""),
   );
-  const foreign = urls.filter((url) => url.startsWith("/screenshots/") && !url.startsWith(`/screenshots/${lang}/`));
+  const foreign = urls.filter((url) => url.startsWith("/") && !url.includes(`/screenshots/${lang}/`));
   return [...new Set(foreign)].map((url) => `${path}: Bild nicht auf ${lang}: ${url}`);
 };
 
