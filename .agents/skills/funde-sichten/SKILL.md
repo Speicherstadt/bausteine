@@ -7,7 +7,7 @@ description: "Funde, die beim Bauen oder Prüfen in einem Projekt der Speicherst
 
 Wer baut oder prüft, findet nebenbei fast immer etwas: einen wackeligen Test, eine veraltete Doku-Stelle, einen Randfall. Wird aus jedem Fund ein eigenes Issue, landet beim Maintainer ein Berg, von dem vieles nicht stimmt, schon bekannt ist oder niemanden stört. Dieser Skill entscheidet, *ob* aus einem Fund etwas wird; *wie* ein Issue aussieht, sagt `issue-schreiben`. Liegt `projekt.md` daneben, zusätzlich lesen.
 
-Sicherheitsfunde gehören nicht hierher: Sie laufen privat nach `sicherheit-pruefen`, nie in ein öffentliches Issue.
+Sicherheitsfunde gehören nicht hierher: Sie laufen nach `sicherheit-pruefen`, Schritt 5 (schwere privat, andere als Pull Request mit Fix), nie in ein öffentliches Issue.
 
 ## Die Fragen
 

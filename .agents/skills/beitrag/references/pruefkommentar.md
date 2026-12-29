@@ -25,4 +25,4 @@ Teil von Skill `beitrag`. Alle Prüfungen eines Pull Requests stehen in **einem*
 - **Schreiben** soll ihn, wer die Prüfungen startet; parallele Prüfer geben ihren Abschnitt zurück und posten nicht selbst.
 - **Fremder Pull Request:** Den Kommentar des Autors nicht ändern, sondern einen eigenen nach derselben Vorlage schreiben.
 - Lange Abschnitte in `<details>` einklappen, die Tabelle bleibt offen.
-- Lücken, die schon auf `main` liegen, nie hier beschreiben (`sicherheit-pruefen`, Schritt 5).
+- Schwere Lücken, die schon auf `main` liegen, nie hier beschreiben; bei anderen, die schon dort liegen, den Angriffsweg weglassen (`sicherheit-pruefen`, Schritt 5).

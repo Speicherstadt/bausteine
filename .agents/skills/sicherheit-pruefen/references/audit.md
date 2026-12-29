@@ -36,8 +36,8 @@ Einmal für das ganze Ziel, bevor gesucht wird, kurz als Liste:
 - Gleiche Muster aus mehreren Teilen zu einem Befund mit allen Stellen zusammenfassen.
 - Jeder Befund behält seinen roten Angriffstest oder ist als **ohne Test belegt** gekennzeichnet; Verdachte ohne
   Beleg kommen nur unter „Nicht belegt“.
-- Die Angriffstests bleiben auf einem lokalen Branch und werden nicht gepusht, solange die Lücken offen sind
-  (SKILL.md, Schritt 5).
+- Die Angriffstests bleiben auf einem lokalen Branch; welche Lücke danach öffentlich und welche privat behoben wird,
+  steht in SKILL.md, Schritt 5.
 
 ## 5. Bericht
 
@@ -48,7 +48,7 @@ An die Person, nicht öffentlich, solange Lücken offen sind:
 3. Befunde nach Schwere (kritisch, hoch, mittel): Titel, Stellen, Angriffsweg in zwei Sätzen, Testname, Vorschlag
    für den Fix an der Ursache.
 4. Nicht belegt: je ein Satz.
-5. Vorschlag, wie die Behebung geschnitten wird (ein Pull Request je Ursache, bei öffentlichem Repo über ein
-   Security Advisory), und konkrete Fragen an die Person.
+5. Vorschlag, wie die Behebung geschnitten wird (ein Pull Request je Ursache, schwere Lücken in einem
+   öffentlichen Repo über ein Security Advisory), und konkrete Fragen an die Person.
 
 Issues, Advisories und Pull Requests erst nach ihrer Freigabe.
