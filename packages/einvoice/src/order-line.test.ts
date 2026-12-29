@@ -69,6 +69,8 @@ describe("purchase order line BT-132", () => {
 
   // An empty element breaks PEPPOL-EN16931-R008
   it.each(WRITERS)("%s: a missing or blank order line leaves the XML unchanged", (_name, write) => {
-    for (const id of [undefined, "", " \t "]) expect(write(withLines(id))).toBe(write({ ...invoice, "cac:InvoiceLine": [{ ...line, "cbc:ID": "1" }] }));
+    const without = write({ ...invoice, "cac:InvoiceLine": [{ ...line, "cbc:ID": "1" }] });
+    expect(without).not.toMatch(/OrderLineReference|BuyerOrderReferencedDocument/);
+    for (const id of [undefined, "", " \t "]) expect(write(withLines(id))).toBe(without);
   });
 });
