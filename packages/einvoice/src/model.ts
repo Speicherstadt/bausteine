@@ -64,6 +64,8 @@ export interface InvoiceLine {
   "cbc:InvoicedQuantity@unitCode": string;
   "cbc:LineExtensionAmount": string;
   "cbc:LineExtensionAmount@currencyID": string;
+  /** BT-132 line of the purchase order (BT-13) that this line invoices */
+  "cac:OrderLineReference"?: { "cbc:LineID": string };
   "cac:AllowanceCharge"?: Allowance[];
   "cac:Item": {
     "cbc:Description"?: string;
@@ -195,4 +197,9 @@ export function assertPayeeHasName(invoice: Invoice): void {
   if (typeof name !== "string" || !name.trim()) throw new TypeError("A separate payee requires a name (BT-59).");
   const seller = invoice["cac:AccountingSupplierParty"]["cac:Party"]["cac:PartyLegalEntity"]["cbc:RegistrationName"];
   if (name.trim() === seller.trim()) throw new TypeError("A separate payee must differ from the seller (BR-17).");
+}
+
+/** Purchase order line (BT-132) without surrounding white space; undefined if blank, as empty elements break PEPPOL-EN16931-R008. */
+export function orderLineId(line: InvoiceLine): string | undefined {
+  return line["cac:OrderLineReference"]?.["cbc:LineID"].trim() || undefined;
 }
