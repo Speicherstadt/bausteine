@@ -59,6 +59,18 @@
   border-radius: 0.5rem;
   box-shadow: none;
   line-height: 1.5;
+  /* Nicht mitten im Wort trennen: „Dokumentation“ behält am Handy seine Breite, der andere Titel bricht um */
+  overflow-wrap: break-word;
+}
+
+@media (width < 30rem) {
+  .dt-footer .pagination-links {
+    gap: 0.75rem;
+  }
+
+  .dt-footer .pagination-links a {
+    gap: 0.625rem;
+  }
 }
 
 .dt-footer .pagination-links [rel="next"] {
