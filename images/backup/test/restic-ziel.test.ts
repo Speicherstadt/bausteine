@@ -9,6 +9,16 @@ import { afterAll, describe, expect, it } from "vitest";
 // mit der App; dazu die Fälle, die erst mit echtem rclone auffielen.
 const DIR = fileURLToPath(new URL("../bin/", import.meta.url));
 
+/** Das eingestellte Ziel durch target_without_credentials, wie Log und Statusdatei es nennen */
+function targetWithoutCredentials(repository: string) {
+  const r = spawnSync("bash", ["-c", `source "${join(DIR, "restic-ziel.sh")}" && target_without_credentials`], {
+    encoding: "utf8",
+    env: { ...process.env, RESTIC_REPOSITORY: repository },
+  });
+  expect(r.stderr).toBe("");
+  return r.stdout.replace(/\n$/, "");
+}
+
 /** Eine Zeile durch message_without_credentials aus restic-ziel.sh, wie status.sh und die Läufe sie aufrufen */
 function messageWithoutCredentials(text: string, repository = "") {
   const r = spawnSync("bash", ["-c", `source "${join(DIR, "restic-ziel.sh")}" && message_without_credentials`], {
@@ -77,6 +87,15 @@ const MELDUNGEN: [string, string][] = [
     "Fatal: unable to open config file: EOF\\nsftp:nutzer@backup.example:/srv/restic",
     "Fatal: unable to open config file: EOF\\nsftp:backup.example:/srv/restic",
   ],
+  // Die übrigen Fälle aus dem Test von Haben
+  ["rest:https://nutzer:ab/cd@ef@backup.example:8000/haben", "rest:https://backup.example:8000/haben"],
+  ["rest:https://nutzer:ab%2Fcd@backup.example/haben", "rest:https://backup.example/haben"],
+  ["rest:https://nutzer:a'b/cd@backup.example/haben", "rest:https://backup.example/haben"],
+  ["s3:https://SCHLUESSEL:ab/cd@s3.example.com/haben-backup", "s3:https://s3.example.com/haben-backup"],
+  ["s3:https://SCHLUESSEL:GE@HEIM@s3.example.com/haben-backup", "s3:https://s3.example.com/haben-backup"],
+  ['Fatal: parse "https://nutzer:ab/cd@ef@backup.example/haben": invalid port ":ab" after host', 'Fatal: parse "https://": invalid port after host'],
+  ["rest:https://nutzer:geheim@backup.example:8OOO/haben", "rest:https://backup.example:8OOO/haben"],
+  ["rest:https://h:8000/a@b", "rest:https://b"],
   // Ohne Zugangsdaten bleibt alles stehen, auch ein @ im Pfad
   ...[
     "rest:https://h/app@2026",
@@ -86,11 +105,65 @@ const MELDUNGEN: [string, string][] = [
     "https://h/x,mail:a@b.de",
     "(https://h/x)(https://g/y@z)",
     "s3:s3.example.com/app-backup",
+    "rest:https://h/haben?x@y",
+    "rclone:fern:haben",
+    "/repo",
     "b2:bucket:pfad",
     "Kette und Siegel geprüft, Mail an max@example.com",
     'pg_dump: error: connection to server at "db" (10.0.0.2), port 5432 failed',
   ].map((text): [string, string] => [text, text]),
 ];
+
+/**
+ * Verbindungszeichenketten von rclone mit Anführungszeichen (rclone-Doku „Connection strings“). Die Fälle stammen aus
+ * Speicherstadt/haben, apps/web/src/server/modules/betrieb/restic-ziel.test.ts: Dort gilt dieselbe Regel.
+ */
+const RCLONE_ZIELE: [string, string][] = [
+  ["rclone::sftp,host=backup.example,user=nutzer,pass=GEHEIM:haben", "rclone::sftp:haben"],
+  ["rclone:fern,pass='a:GEHEIM':haben", "rclone:fern:haben"],
+  // Namen dürfen bei rclone auch Leerzeichen, +, @ und Umlaute haben
+  ...["mein speicher", "büro", "a+b", "max@fern"].map((name): [string, string] => [`rclone:${name},pass=GEHEIM:haben`, `rclone:${name}:haben`]),
+  ["rclone:fern,pass=GE HEIM:haben", "rclone:fern:haben"],
+  // Ein Anführungszeichen mitten im Wert beginnt keinen neuen, ein verdoppeltes beendet ihn nicht
+  ["rclone:fern,user=O'Brien,pass='a:GEHEIM':haben", "rclone:fern:haben"],
+  ['rclone:fern,user=5",pass="a:GEHEIM":haben', "rclone:fern:haben"],
+  ["rclone:fern,pass='a'':GEHEIM':haben", "rclone:fern:haben"],
+  ['rclone:fern,pass="a"":GEHEIM",key_pem:haben', "rclone:fern:haben"],
+  // Kommas und Doppelpunkte in einem Wert in Anführungszeichen gehören zum Wert
+  ['rclone:fern,pass="a,b:GEHEIM":haben', "rclone:fern:haben"],
+  ["rclone:fern,pass='a,GEHEIM':haben", "rclone:fern:haben"],
+  ["rclone::webdav,url='https://dav.example',user=max@firma.example,pass='a:GEHEIM':haben", "rclone::webdav:haben"],
+  ["rclone::webdav,url='https://nutzer:ab/cd@dav.example/haben':pfad", "rclone::webdav:pfad"],
+  ['rclone::webdav,url="https://nutzer:ab/cd@dav.example/haben",pass="a b:GEHEIM":pfad', "rclone::webdav:pfad"],
+  // Ohne schließendes Anführungszeichen ist nicht zu sehen, wo das Passwort endet
+  ["rclone:fern,pass='a:GEHEIM:haben", "rclone:fern"],
+  ['rclone:fern,pass="a,GEHEIM:haben', "rclone:fern"],
+  // Anführungszeichen an der falschen Stelle: um den ganzen Parameter oder nach einem Leerzeichen
+  ...[`"pass=a:GEHEIM"`, `'pass=a:GEHEIM'`, `pass = "a:GEHEIM"`, `pass= "a:GEHEIM"`].map((falsch): [string, string] => [
+    `rclone:fern,${falsch}:haben`,
+    "rclone:fern:haben",
+  ]),
+];
+
+describe("rclone-Werte in Anführungszeichen", () => {
+  it.each(RCLONE_ZIELE)("Angriff: das Ziel %s", (ziel, erwartet) => {
+    expect(targetWithoutCredentials(ziel)).toBe(erwartet);
+  });
+
+  it.each(RCLONE_ZIELE)("Angriff: eine Meldung mit %s", (ziel, erwartet) => {
+    expect(messageWithoutCredentials(`Fatal: ${ziel}`)).toBe(`Fatal: ${erwartet}`);
+  });
+
+  // restic --json schreibt " in der Meldung als \"
+  it.each(RCLONE_ZIELE)("Angriff: eine JSON-Meldung mit %s", (ziel, erwartet) => {
+    expect(messageWithoutCredentials(JSON.stringify({ message: ziel }))).toContain(`{"message":"${erwartet}`);
+    expect(messageWithoutCredentials(JSON.stringify({ message: ziel }))).not.toContain("GEHEIM");
+  });
+
+  it("Angriff: ein Wert in Anführungszeichen über mehrere Zeilen des Ziels", () => {
+    expect(targetWithoutCredentials('rclone:fern,pass="a\nGEHEIM":haben')).toBe("rclone:fern:haben");
+  });
+});
 
 describe("Meldungen ohne Zugangsdaten (restic-ziel.sh)", () => {
   it.each(MELDUNGEN)("%s", (text, erwartet) => {

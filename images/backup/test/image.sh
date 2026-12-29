@@ -131,7 +131,9 @@ echo "# Angriff: Zugangsdaten im Ziel"
 # Form (":sftp,…,pass=…:app"). Ein erreichbarer Port fehlt mit Absicht: restic versuchte es sonst minutenlang.
 for ziel in "rest:https://nutzer:ab/GEHEIM-1234@127.0.0.1:9/app" "s3:https://SCHLUESSEL:GEHEIM-1234@127.0.0.1:9/bucket" \
   'rclone::sftp,host=127.0.0.1,port=9,user=nutzer,pass="GEHEIM-1234":app' \
-  "rclone::sftp,host=127.0.0.1,port=9,user=nutzer,pass=GEHEIM-1234:app"; do
+  "rclone::sftp,host=127.0.0.1,port=9,user=nutzer,pass=GEHEIM-1234:app" \
+  "rclone::sftp,host=127.0.0.1,port=9,user=O'Brien,pass='a:b,GEHEIM-1234':app" \
+  'rclone::sftp,host=127.0.0.1,port=9,user=nutzer,pass="a"":GEHEIM-1234":app'; do
   for befehl in backup.sh restore-check.sh; do
     out="$(sq -e RESTIC_REPOSITORY="$ziel" "$tag-sqlite" "$befehl" 2>&1)" && nicht "$befehl gelingt mit unerreichbarem Ziel"
     datei="$(sq "$tag-sqlite" cat /var/lib/backup/status.json)"
