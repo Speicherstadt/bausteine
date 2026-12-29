@@ -160,6 +160,12 @@ describe("rclone-Werte in Anführungszeichen", () => {
     expect(messageWithoutCredentials(JSON.stringify({ message: ziel }))).not.toContain("GEHEIM");
   });
 
+  // Solche Namen lehnt rclone ab; das Ziel steht trotzdem im Log, also fallen die Parameter auch hier weg
+  it.each(["fern!", "fern(alt)", "a&b", "nas#2"])("Angriff: Parameter hinter dem Namen %s", (name) => {
+    expect(targetWithoutCredentials(`rclone:${name},pass=GEHEIM:haben`)).toBe(`rclone:${name}:haben`);
+    expect(messageWithoutCredentials(`Fatal: rclone:${name},pass=GEHEIM:haben`)).toBe(`Fatal: rclone:${name}:haben`);
+  });
+
   it("Angriff: ein Wert in Anführungszeichen über mehrere Zeilen des Ziels", () => {
     expect(targetWithoutCredentials('rclone:fern,pass="a\nGEHEIM":haben')).toBe("rclone:fern:haben");
   });

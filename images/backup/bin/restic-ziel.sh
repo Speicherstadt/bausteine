@@ -27,21 +27,19 @@ rclone_ziel_abschnitt() {
 }
 
 # Text auf stdin ohne die Parameter einer rclone-Verbindungszeichenkette (rclone::sftp,pass=…:pfad; Herkunft der Regel im
-# README). Der Name davor darf wie bei rclone Leerzeichen, + und @ und Buchstaben außerhalb von ASCII haben (rclone-Doku
-# „Valid remote names“). Ein Anführungszeichen
-# zählt nur am Anfang eines Parameters oder seines Werts, auch nach Leerraum; ein verdoppeltes gehört zum Text (in JSON
-# steht \" statt "). Fehlt das schließende, fällt alles danach weg. Ohne Anführungszeichen am Anfang reicht ein Wert bis
-# zum nächsten Komma oder Doppelpunkt, auch über ein ' mittendrin (O'Brien). Optionen gehen an sed: -z nimmt den ganzen
-# Text als ein Stück, damit ein Wert in Anführungszeichen über Zeilenenden reicht.
+# README). $1 ist der Ausdruck für den Abschnittsnamen davor; er nimmt mehr, als rclone erlaubt (rclone-Doku „Valid remote
+# names“: auch Leerzeichen, + und @ und Buchstaben außerhalb von ASCII), damit auch hinter einem falschen Namen nichts
+# stehen bleibt. Ein Anführungszeichen zählt nur am Anfang eines Parameters oder seines Werts, auch nach Leerraum; ein
+# verdoppeltes gehört zum Text (in JSON steht \" statt "). Fehlt das schließende, fällt alles danach weg. Ohne
+# Anführungszeichen am Anfang reicht ein Wert bis zum nächsten Komma oder Doppelpunkt, auch über ein ' mittendrin
+# (O'Brien). Weitere Argumente gehen an sed: -z nimmt den ganzen Text als ein Stück, damit ein Wert in Anführungszeichen
+# über Zeilenenden reicht.
 rclone_without_parameters() {
-  local zitat name d=$'\001'
+  local zitat name="$1" d=$'\001'
   read -r zitat <<'EOF'
 ([[:blank:]]*(\\"([^"\\]|\\[^"]|\\"\\")*(\\"|$)|"([^"]|"")*("|$)|'([^']|'')*('|$)))?
 EOF
-  # Alles außer Steuerzeichen und den ASCII-Satzzeichen, die ein Name nicht hat; so zählen Umlaute auch ohne UTF-8-Locale
-  read -r name <<'EOF'
-[^][:cntrl:][!"#$%&'()*,/:;<=>?\\^`{|}~]+
-EOF
+  shift
   sed -E "$@" "s$d(^|[^[:alnum:]_]|\\\\[nrt])(rclone::?$name)(,$zitat[^=,:\\n]*(=$zitat[^,:\\n]*)?)+$d\\1\\2${d}gI"
 }
 
@@ -50,7 +48,7 @@ EOF
 # und " die Zugangsdaten einer Adresse hier nicht, sie gehören zum Passwort. rclone zuerst: Eine Adresse mit @ in den
 # Parametern risse sonst deren Anführungszeichen auseinander.
 target_without_credentials() {
-  printf '%s\n' "${RESTIC_REPOSITORY:-}" | rclone_without_parameters -z | credentials_from_address | sed -E \
+  printf '%s\n' "${RESTIC_REPOSITORY:-}" | rclone_without_parameters '[^,:]+' -z | credentials_from_address | sed -E \
     -e 's#^sftp:([^/][^/@]*)@#sftp:#'
 }
 
@@ -61,7 +59,12 @@ target_without_credentials() {
 # Daraus fallen Adresse und diese Teile ganz weg: parse "https://": net/url: invalid userinfo. sftp: und rclone: zählen
 # auch direkt hinter \n, wie in der JSON-Meldung von restic --json („unable to open config file: …\nrclone::sftp,…“).
 message_without_credentials() {
-  geheime_teile_entfernen | rclone_without_parameters | credentials_from_address meldung | sed -E \
+  # In einer Meldung endet ein Name auch an Anführungszeichen, \, [ ] und Steuerzeichen
+  local name
+  read -r name <<'EOF'
+[^][:cntrl:][,:"'\\]+
+EOF
+  geheime_teile_entfernen | rclone_without_parameters "$name" | credentials_from_address meldung | sed -E \
     -e 's#(^|[^[:alnum:]_]|\\[nrt])sftp:[^/[:space:]@]+@#\1sftp:#g' \
     -e 's%((^|[^[:alnum:]_])parse \\?"[A-Za-z][A-Za-z0-9+.-]*://)([^"\\]|\\.)*(\\?": )%\1\4%g' \
     -e 's%(invalid (port|URL escape|character)) \\?"([^"\\]|\\.)*\\?"%\1%g'
