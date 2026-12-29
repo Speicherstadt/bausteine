@@ -8,7 +8,8 @@ Aufbewahrung, Statusdatei und regelmäßiger Test-Restore. Was je App anders ist
 Abgeleitet aus `haben-backup` ([Speicherstadt/haben](https://github.com/Speicherstadt/haben), `deploy/backup`, Stand
 `6778bfa`): Ziel- und Meldungsfilter (`restic-ziel.sh`, `rclone-ziel.sh`) samt Tests, Sperre, Zeitplan und Ablauf des
 Test-Restores. Die Aufbewahrung je Frist und den Gedanken einer Statusdatei für andere Programme hat es von Kontexts
-`deploy/backup.sh` und `backup-control.sh`.
+`deploy/backup.sh` und `backup-control.sh`. Die Regel für rclone-Werte in Anführungszeichen ist dieselbe wie in Haben
+(`apps/web/src/server/modules/betrieb/restic-ziel.ts`).
 
 ## Ein- und ausschalten
 
@@ -127,9 +128,9 @@ hat dazu Dauer und Snapshot.
 ## Sicherheit
 
 - Zugangsdaten im Ziel (Nutzer und Passwort einer Adresse, Parameter einer rclone-Verbindungszeichenkette) erscheinen
-  in keiner Ausgabe, keiner Fehlerdatei und keinem Status: Die Ausgaben von Backup, Test-Restore und Zeitplan, die
-  Fehlerausgabe von `restore.sh` und alles, was restic dort ausgibt, laufen Zeile für Zeile durch denselben Filter. Er
-  erkennt auch die Form, in der rclone selbst das Ziel nennt.
+  in keiner Ausgabe, keiner Fehlerdatei und keinem Status, auch Werte in Anführungszeichen: Die Ausgaben von Backup,
+  Test-Restore und Zeitplan, die Fehlerausgabe von `restore.sh` und alles, was restic dort ausgibt, laufen Zeile für
+  Zeile durch denselben Filter. Er erkennt auch die Form, in der rclone selbst das Ziel nennt.
 - Skripte der App, Snapshot-IDs und Pfade gehen nur als Argumente weiter, nie durch eine Shell; eine Snapshot-ID von
   Hand muss `latest` oder hexadezimal sein.
 
