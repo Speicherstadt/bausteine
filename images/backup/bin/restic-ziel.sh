@@ -26,27 +26,43 @@ rclone_ziel_abschnitt() {
   esac
 }
 
-# RESTIC_REPOSITORY ohne Zugangsdaten: Nutzer und Passwort einer Adresse (credentials_from_address), den Nutzer von
-# sftp:nutzer@host und die Parameter einer rclone-Verbindungszeichenkette (rclone::sftp,pass=…:pfad). Anders als in
-# einer Meldung beenden Leerraum und " die Zugangsdaten hier nicht, sie gehören zum Passwort. Der Name des Abschnitts
-# reicht bis zum ersten , oder :, denn rclone erlaubt darin auch Leerzeichen, + und @ und Buchstaben außerhalb von
-# ASCII (rclone-Doku „Valid remote names“, Angriffstest in test/ablauf.test.ts).
-target_without_credentials() {
-  printf '%s\n' "${RESTIC_REPOSITORY:-}" | credentials_from_address | sed -E \
-    -e 's#^sftp:([^/][^/@]*)@#sftp:#' \
-    -e "s#^(rclone::?[^,:]+),(\"[^\"]*\"|'[^']*'|[^:\"'])*#\\1#"
+# Text auf stdin ohne die Parameter einer rclone-Verbindungszeichenkette (rclone::sftp,pass=…:pfad; Herkunft der Regel im
+# README). Der Name davor darf wie bei rclone Leerzeichen, + und @ und Buchstaben außerhalb von ASCII haben (rclone-Doku
+# „Valid remote names“). Ein Anführungszeichen
+# zählt nur am Anfang eines Parameters oder seines Werts, auch nach Leerraum; ein verdoppeltes gehört zum Text (in JSON
+# steht \" statt "). Fehlt das schließende, fällt alles danach weg. Ohne Anführungszeichen am Anfang reicht ein Wert bis
+# zum nächsten Komma oder Doppelpunkt, auch über ein ' mittendrin (O'Brien). Optionen gehen an sed: -z nimmt den ganzen
+# Text als ein Stück, damit ein Wert in Anführungszeichen über Zeilenenden reicht.
+rclone_without_parameters() {
+  local zitat name d=$'\001'
+  read -r zitat <<'EOF'
+([[:blank:]]*(\\"([^"\\]|\\[^"]|\\"\\")*(\\"|$)|"([^"]|"")*("|$)|'([^']|'')*('|$)))?
+EOF
+  # Alles außer Steuerzeichen und den ASCII-Satzzeichen, die ein Name nicht hat; so zählen Umlaute auch ohne UTF-8-Locale
+  read -r name <<'EOF'
+[^][:cntrl:][!"#$%&'()*,/:;<=>?\\^`{|}~]+
+EOF
+  sed -E "$@" "s$d(^|[^[:alnum:]_]|\\\\[nrt])(rclone::?$name)(,$zitat[^=,:\\n]*(=$zitat[^,:\\n]*)?)+$d\\1\\2${d}gI"
 }
 
-# Text auf stdin ohne Zugangsdaten, etwa eine Fehlermeldung von restic: dieselben Regeln für jede Adresse bis zum
+# RESTIC_REPOSITORY ohne Zugangsdaten: die Parameter einer rclone-Verbindungszeichenkette, Nutzer und Passwort einer
+# Adresse (credentials_from_address) und den Nutzer von sftp:nutzer@host. Anders als in einer Meldung beenden Leerraum
+# und " die Zugangsdaten einer Adresse hier nicht, sie gehören zum Passwort. rclone zuerst: Eine Adresse mit @ in den
+# Parametern risse sonst deren Anführungszeichen auseinander.
+target_without_credentials() {
+  printf '%s\n' "${RESTIC_REPOSITORY:-}" | rclone_without_parameters -z | credentials_from_address | sed -E \
+    -e 's#^sftp:([^/][^/@]*)@#sftp:#'
+}
+
+# Text auf stdin ohne Zugangsdaten, etwa eine Fehlermeldung von restic: dieselben Regeln, eine Adresse reicht hier bis zum
 # nächsten Leerraum oder ". Kann Go (net/url, von restic genutzt) die Adresse nicht lesen, etwa bei / ? # Leerraum " oder
 # Umlauten im Passwort, nennt seine Meldung sie in Go-Schreibweise samt Passwort, dazu Teile davon als Port oder Escape:
 # parse "https://nutzer:ab cd@host/": net/url: invalid userinfo, parse "https://nutzer:ab": invalid port ":ab" after host.
 # Daraus fallen Adresse und diese Teile ganz weg: parse "https://": net/url: invalid userinfo. sftp: und rclone: zählen
 # auch direkt hinter \n, wie in der JSON-Meldung von restic --json („unable to open config file: …\nrclone::sftp,…“).
 message_without_credentials() {
-  geheime_teile_entfernen | credentials_from_address meldung | sed -E \
+  geheime_teile_entfernen | rclone_without_parameters | credentials_from_address meldung | sed -E \
     -e 's#(^|[^[:alnum:]_]|\\[nrt])sftp:[^/[:space:]@]+@#\1sftp:#g' \
-    -e "s#(^|[^[:alnum:]_]|\\\\[nrt])(rclone::?[^][:space:],:\"'\\\\]+),(\"[^\"]*\"|'[^']*'|[^[:space:]:\"'])*#\\1\\2#g" \
     -e 's%((^|[^[:alnum:]_])parse \\?"[A-Za-z][A-Za-z0-9+.-]*://)([^"\\]|\\.)*(\\?": )%\1\4%g' \
     -e 's%(invalid (port|URL escape|character)) \\?"([^"\\]|\\.)*\\?"%\1%g'
 }
