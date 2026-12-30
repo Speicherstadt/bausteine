@@ -80,7 +80,11 @@ const xrechnungUbl = ublXml(invoice);
 const zugferd = await embedFacturX(pdfA3, ciiXml(invoice, "factur-x"), invoice["cbc:IssueDate"]);
 ```
 
-Totals, taxes, and rounding are computed by the app; this package serializes what the model holds and checks UBL element ordering (a key without a schema slot throws an error) and requires a separate payee to have a name other than the seller's. The model covers the fields Haben populates, not every EN 16931 field. Additional supporting documents (BG-24) are passed as `cac:AdditionalDocumentReference` with Base64 content; in CII they are written as `ram:AdditionalReferencedDocument` with TypeCode 916. XML size and unique filenames (XRechnung BR-DE-22) are not checked here. Schema and business-rule compliance is verified by the [KoSIT validator](https://github.com/itplr-kosit/validator) for XRechnung and [Mustang](https://www.mustangproject.org/) for ZUGFeRD; Haben runs both on its sample invoices in CI.
+Totals, taxes, and rounding are computed by the app; this package serializes what the model holds and checks UBL element ordering (a key without a schema slot throws an error) and requires a separate payee to have a name other than the seller's. The model covers the fields Haben populates, not every EN 16931 field.
+
+**Preceding invoices (BG-3).** UBL writes every `cac:BillingReference`. CII D16B allows only one `ram:InvoiceReferencedDocument`, so both CII profiles write the first reference. Put the invoice being corrected first. For a final invoice, identify all deducted advances in the line descriptions as well.
+
+Additional supporting documents (BG-24) are passed as `cac:AdditionalDocumentReference` with Base64 content; in CII they are written as `ram:AdditionalReferencedDocument` with TypeCode 916. XML size and unique filenames (XRechnung BR-DE-22) are not checked here. Schema and business-rule compliance is verified by the [KoSIT validator](https://github.com/itplr-kosit/validator) for XRechnung and [Mustang](https://www.mustangproject.org/) for ZUGFeRD; Haben runs both on its sample invoices in CI.
 
 Model keys of the references BT-11 to BT-19 and BT-132:
 
