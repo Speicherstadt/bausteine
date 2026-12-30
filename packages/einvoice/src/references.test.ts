@@ -31,6 +31,14 @@ const withReferences: Invoice = {
   "cac:ProjectReference": { "cbc:ID": "Projekt <Alpha>" },
 };
 
+const multipleReferences: Invoice = {
+  ...withReferences,
+  "cac:BillingReference": [
+    { "cac:InvoiceDocumentReference": { "cbc:ID": "RE-1", "cbc:IssueDate": "2026-10-01" } },
+    { "cac:InvoiceDocumentReference": { "cbc:ID": "RE-2", "cbc:IssueDate": "2026-09-10" } },
+  ],
+};
+
 const read: Partial<IncomingInvoice> = {
   projectReference: "Projekt <Alpha>",
   contractReference: "RV-2026-17",
@@ -77,14 +85,19 @@ describe("references BT-11 to BT-19", () => {
     );
   });
 
-  it("CII: buyer accounting reference (BT-19) after the preceding invoice", () => {
-    const xml = flat(
-      ciiXml(
-        { ...withReferences, "cac:BillingReference": [{ "cac:InvoiceDocumentReference": { "cbc:ID": "RE-1", "cbc:IssueDate": "2026-10-01" } }] },
-        "xrechnung",
-      ),
-    );
-    expect(xml).toContain("</ram:InvoiceReferencedDocument><ram:ReceivableSpecifiedTradeAccountingAccount>");
+  it.each(["xrechnung", "factur-x"] as const)("CII %s: only the first preceding invoice, before BT-19 (D16B)", (profile) => {
+    const xml = ciiXml(multipleReferences, profile);
+    expect(xml.match(/<ram:InvoiceReferencedDocument>/g)).toHaveLength(1);
+    expect(parseEInvoiceXml(xml).precedingInvoices).toEqual([{ number: "RE-1", issueDate: "2026-10-01" }]);
+    expect(flat(xml)).toContain("</ram:InvoiceReferencedDocument><ram:ReceivableSpecifiedTradeAccountingAccount>");
+  });
+
+  it("UBL retains every preceding invoice, even after writing CII", () => {
+    ciiXml(multipleReferences, "xrechnung");
+    expect(parseEInvoiceXml(ublXml(multipleReferences)).precedingInvoices).toEqual([
+      { number: "RE-1", issueDate: "2026-10-01" },
+      { number: "RE-2", issueDate: "2026-09-10" },
+    ]);
   });
 
   it("UBL invoice: order of UBL-Invoice-2.1.xsd", () => {

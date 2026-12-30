@@ -22,8 +22,6 @@ import { el, elIf, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
  * EN 16931-3-3 (CII) and EN 16931-3-2 (UBL).
  */
 
-type Ubl = Invoice;
-
 /** Profile identifier in BT-24 */
 export type CiiProfile = "xrechnung" | "factur-x";
 
@@ -139,7 +137,7 @@ function tradeParty(name: string, party: Party) {
   ]);
 }
 
-function agreement(invoice: Ubl) {
+function agreement(invoice: Invoice) {
   const order = invoice["cac:OrderReference"];
   const buyerOrder = order?.["cbc:ID"] !== "NA" ? order?.["cbc:ID"] : undefined;
   return el("ram:ApplicableHeaderTradeAgreement", [
@@ -194,7 +192,7 @@ function additionalDocument(ref: AdditionalDocumentReference | InvoicedObjectRef
 }
 
 /** Delivery (BG-13): deliver-to party (BT-70) and address, delivery date (BT-72), despatch (BT-16) and receiving advice (BT-15); element is required even when empty */
-function delivery(invoice: Ubl) {
+function delivery(invoice: Invoice) {
   const delivered = invoice["cac:Delivery"];
   const location = list(delivered)[0]?.["cac:DeliveryLocation"]?.["cac:Address"];
   const name = list(delivered)[0]?.["cac:DeliveryParty"]?.["cac:PartyName"]["cbc:Name"];
@@ -233,11 +231,13 @@ function headerTax(subtotal: TaxSubtotal) {
   ]);
 }
 
-function settlement(invoice: Ubl) {
+function settlement(invoice: Invoice) {
   const means = list(invoice["cac:PaymentMeans"]);
   const creditor = list(invoice["cac:AccountingSupplierParty"]["cac:Party"]["cac:PartyIdentification"]).find((id) => "cbc:ID@schemeID" in id);
   const period = invoice["cac:InvoicePeriod"];
   const totals = invoice["cac:LegalMonetaryTotal"];
+  // BG-3: D16B HeaderTradeSettlementType allows at most one InvoiceReferencedDocument.
+  const preceding = invoice["cac:BillingReference"]?.[0]?.["cac:InvoiceDocumentReference"];
   const mandate = means.find((m) => m["cac:PaymentMandate"])?.["cac:PaymentMandate"];
   return el("ram:ApplicableHeaderTradeSettlement", [
     txt("ram:CreditorReferenceID", creditor?.["cbc:ID"]),
@@ -267,12 +267,11 @@ function settlement(invoice: Ubl) {
       txt("ram:TotalPrepaidAmount", totals["cbc:PrepaidAmount"]),
       txt("ram:DuePayableAmount", totals["cbc:PayableAmount"]),
     ]),
-    ...list(invoice["cac:BillingReference"]).map((ref) =>
+    preceding &&
       el("ram:InvoiceReferencedDocument", [
-        txt("ram:IssuerAssignedID", ref["cac:InvoiceDocumentReference"]["cbc:ID"]),
-        date("ram:FormattedIssueDateTime", ref["cac:InvoiceDocumentReference"]["cbc:IssueDate"], "qdt"),
+        txt("ram:IssuerAssignedID", preceding["cbc:ID"]),
+        date("ram:FormattedIssueDateTime", preceding["cbc:IssueDate"], "qdt"),
       ]),
-    ),
     // BT-19
     elIf("ram:ReceivableSpecifiedTradeAccountingAccount", [txt("ram:ID", invoice["cbc:AccountingCost"])]),
   ]);
