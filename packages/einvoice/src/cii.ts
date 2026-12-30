@@ -12,7 +12,7 @@ import type {
   TaxCategory,
   TaxSubtotal,
 } from "./model.ts";
-import { assertPayeeHasName } from "./model.ts";
+import { assertPayeeHasName, orderLineId } from "./model.ts";
 import { el, elIf, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
 
 /*
@@ -83,7 +83,10 @@ function lineItem(line: Line) {
       txt("ram:Name", item["cbc:Name"]),
       txt("ram:Description", item["cbc:Description"]),
     ]),
-    el("ram:SpecifiedLineTradeAgreement", [el("ram:NetPriceProductTradePrice", [txt("ram:ChargeAmount", line["cac:Price"]["cbc:PriceAmount"])])]),
+    el("ram:SpecifiedLineTradeAgreement", [
+      elIf("ram:BuyerOrderReferencedDocument", [txt("ram:LineID", orderLineId(line))]),
+      el("ram:NetPriceProductTradePrice", [txt("ram:ChargeAmount", line["cac:Price"]["cbc:PriceAmount"])]),
+    ]),
     el("ram:SpecifiedLineTradeDelivery", [txt("ram:BilledQuantity", line["cbc:InvoicedQuantity"], { unitCode: line["cbc:InvoicedQuantity@unitCode"] })]),
     el("ram:SpecifiedLineTradeSettlement", [
       tradeTax("ram:ApplicableTradeTax", item["cac:ClassifiedTaxCategory"]),

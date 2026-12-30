@@ -1,4 +1,4 @@
-import { assertPayeeHasName, type DocumentReference, type Invoice } from "./model.ts";
+import { assertPayeeHasName, type DocumentReference, type Invoice, type InvoiceLine, orderLineId } from "./model.ts";
 import { el, txt, type XmlElement, xmlDocument } from "./xml-tree.ts";
 
 /*
@@ -107,7 +107,8 @@ const ORDER: Record<string, string[]> = {
     "cbc:PrepaidAmount",
     "cbc:PayableAmount",
   ],
-  "cac:InvoiceLine": ["cbc:ID", "cbc:InvoicedQuantity", "cbc:LineExtensionAmount", "cac:AllowanceCharge", "cac:Item", "cac:Price"],
+  "cac:InvoiceLine": ["cbc:ID", "cbc:InvoicedQuantity", "cbc:LineExtensionAmount", "cac:OrderLineReference", "cac:AllowanceCharge", "cac:Item", "cac:Price"],
+  "cac:OrderLineReference": ["cbc:LineID"],
   "cac:Item": ["cbc:Description", "cbc:Name", "cac:SellersItemIdentification", "cac:ClassifiedTaxCategory"],
   "cac:SellersItemIdentification": ["cbc:ID"],
   "cac:Price": ["cbc:PriceAmount"],
@@ -160,10 +161,17 @@ function creditNoteProject(invoice: { [key: string]: Value }) {
   invoice["cac:AdditionalDocumentReference"] = [{ ...project, "cbc:DocumentTypeCode": "50" }, ...others];
 }
 
+/** Line with a trimmed purchase order line (BT-132), without the reference if it is blank */
+function withOrderLine(line: InvoiceLine): InvoiceLine {
+  const id = orderLineId(line);
+  return { ...line, "cac:OrderLineReference": id ? { "cbc:LineID": id } : undefined };
+}
+
 /** Serializes an invoice or credit note as UBL 2.1 XML */
 export function ublXml(data: Invoice): string {
   assertPayeeHasName(data);
-  const invoice = { "cbc:CustomizationID": CUSTOMIZATION_ID, "cbc:ProfileID": PROFILE_ID, ...data } as unknown as {
+  const lines = data["cac:InvoiceLine"].map(withOrderLine);
+  const invoice = { "cbc:CustomizationID": CUSTOMIZATION_ID, "cbc:ProfileID": PROFILE_ID, ...data, "cac:InvoiceLine": lines } as unknown as {
     [key: string]: Value;
   };
   const credit = invoice["cbc:InvoiceTypeCode"] === "381";
