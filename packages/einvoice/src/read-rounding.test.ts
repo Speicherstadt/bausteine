@@ -36,4 +36,11 @@ describe("parseEInvoiceXml: rounding amount (BT-114)", () => {
   ])("keeps the amount due including rounding (BR-CO-16): %s", (_name, xml) => {
     expect(parseEInvoiceXml(xml)).toMatchObject({ gross: 4377, rounding: 1, duePayable: 4378 });
   });
+
+  it.each([
+    ["CII", cii("380", "0.005")],
+    ["UBL", ubl("Invoice", "0.005")],
+  ])("rejects a rounding amount with more than two decimals (BR-DEC-17): %s", (_name, xml) => {
+    expect(() => parseEInvoiceXml(xml)).toThrow('Amount "0.005" has more than 2 decimal places');
+  });
 });
