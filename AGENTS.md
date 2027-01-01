@@ -65,8 +65,9 @@ Aus diesem Projekt: `checks` (alle Prüfungen).
 ## Arbeitsweise
 
 - Deutsch für Commits, Pull Requests und die Doku des Repos. Pakete sind englisch (Name, Exporte, Kommentare,
-  README), weil auch englische Projekte sie einbinden. Noch deutsch sind `gobd-kern`, das README von `docs` und das
-  Backup-Image (etwa `BACKUP_ABLEGEN`); dort nichts nebenbei umbenennen, das bricht die Apps.
+  README), weil auch englische Projekte sie einbinden. Noch deutsch sind `gobd-kern`, das Backup-Image (etwa
+  `BACKUP_ABLEGEN`) und in `docs` README, Kommentare und Meldungen. In `gobd-kern` und im Backup-Image nichts
+  nebenbei umbenennen, das bricht die Apps.
 - Funktional, keine Klassen; eine Datei über ~400 Zeilen und eine Funktion über ~80 werden geteilt.
 - Fremde, nicht committete Änderungen gehören jemand anderem (oft einem anderen Agenten): beim eigenen Umfang bleiben.
 - Quellen nennen, wo sie ein Detail entscheiden (Norm, RFC, Referenzimplementierung); GitHub-Quellen flach in ein
