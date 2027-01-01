@@ -55,6 +55,8 @@ export interface IncomingInvoice {
   tax: Cents;
   /** Gross total (BT-112) */
   gross: Cents;
+  /** Rounding amount (BT-114), part of BT-115 but not of BT-112; 0 if absent */
+  rounding: Cents;
   /** Amount due for payment (BT-115), after prepayments and rounding */
   duePayable: Cents;
   lines: IncomingLine[];

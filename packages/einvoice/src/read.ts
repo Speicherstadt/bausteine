@@ -59,6 +59,7 @@ function finish(invoice: IncomingInvoice): IncomingInvoice {
     net: neg(invoice.net),
     tax: neg(invoice.tax),
     gross: neg(invoice.gross),
+    rounding: neg(invoice.rounding),
     duePayable: neg(invoice.duePayable),
     lines: invoice.lines.map((line) => ({ ...line, net: neg(line.net) })),
   };
