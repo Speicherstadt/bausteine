@@ -3,6 +3,7 @@ import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { invoice } from "../test-fixtures/invoice.ts";
 import { COUNTRY_CODES, ciiXml, embedFacturX, extractFacturXXml, type Invoice, OBJECT_SCHEME_CODES, parseEInvoiceXml, readEInvoice, ublXml } from "./index.ts";
+import { MAX_EMBEDDED_BYTES } from "./pdf-attachment.ts";
 
 const withPayee = { ...invoice, "cac:PayeeParty": { "cac:PartyName": { "cbc:Name": "Factor & Partner" } } };
 
@@ -249,6 +250,50 @@ describe("Factur-X in PDF", () => {
     expect(text.indexOf("/image#2Fpng")).toBeGreaterThan(0);
     expect(text.indexOf("/image#2Fpng")).toBeLessThan(text.indexOf("/text#2Fxml"));
     expect(extractFacturXXml(pdf)).toBe(xml);
+  });
+
+  it("extracts its own XML when a ZUGFeRD PDF is attached uncompressed before it", async () => {
+    const date = invoice["cbc:IssueDate"];
+    const other = await embedFacturX(await pdfWithXmp(), "<other/>", date);
+    const visual = await PDFDocument.load(await pdfWithXmp(), { updateMetadata: false });
+    // Uncompressed and only with /Length, as pdfattach (poppler) writes it
+    visual.context.register(visual.context.stream(other));
+    const xml = ciiXml(invoice, "factur-x");
+    expect(extractFacturXXml(await embedFacturX(await visual.save(), xml, date))).toBe(xml);
+  });
+
+  it("extracts the XML behind another attachment with a wrong length", () => {
+    const xml = ciiXml(invoice, "factur-x");
+    const pdf = pdfWithIndirectLength(12, new TextEncoder().encode(xml), "").toString("latin1");
+    const before = "4 0 obj\n<< /Type /EmbeddedFile /Length 99999 >>\nstream\nphoto\nendstream\nendobj\n5 0 obj";
+    expect(extractFacturXXml(Buffer.from(pdf.replace("5 0 obj", before), "latin1"))).toBe(xml);
+  });
+
+  // No space between names, CRLF after "stream", no end-of-line marker before endstream: ISO 32000-1, 7.2.2 and 7.3.8.1
+  it.each(["", "/Filter/FlateDecode"])("reads the direct length and the compact form of other PDF writers (%s)", (filter) => {
+    const xml = `${ciiXml(invoice, "factur-x")}\n`;
+    const body = filter ? deflateSync(xml) : Buffer.from(xml);
+    const head = `%PDF-1.7\r\n5 0 obj\r\n<</Type/EmbeddedFile/Subtype/text#2Fxml${filter}/Length ${body.length}>>stream\r\n`;
+    expect(extractFacturXXml(Buffer.concat([Buffer.from(head), body, Buffer.from("endstream\r\nendobj\r\n")]))).toBe(xml);
+  });
+
+  it("takes the first of two text/xml attachments", () => {
+    const first = pdfWithIndirectLength(12, new TextEncoder().encode("<first/>"), "");
+    const second = pdfWithIndirectLength(13, new TextEncoder().encode("<second/>"), "");
+    expect(extractFacturXXml(Buffer.concat([first, second]))).toBe("<first/>");
+  });
+
+  it("Angriff: inflates the attachment only up to the size limit", () => {
+    const bomb = deflateSync(`<a>${" ".repeat(MAX_EMBEDDED_BYTES)}</a>`);
+    expect(extractFacturXXml(pdfWithIndirectLength(12, bomb, " /Filter /FlateDecode"))).toBeNull();
+  });
+
+  // pdfattach (poppler) starts its update right behind %%EOF, without an end-of-line marker
+  it("finds the attachment when its object starts right behind %%EOF", () => {
+    const xml = ciiXml(invoice, "factur-x");
+    const pdf = pdfWithIndirectLength(12, new TextEncoder().encode(xml), "").toString("latin1");
+    const before = "4 0 obj\n<< /Length 5 >>\nendobj\n%%EOF5 0 obj";
+    expect(extractFacturXXml(Buffer.from(pdf.replace("5 0 obj", before), "latin1"))).toBe(xml);
   });
 
   it("reads only the attachment's own dictionary, not that of an object before it", () => {

@@ -60,6 +60,7 @@ describe("Angriff: run time of reading an e-invoice from outside", () => {
   it.each([
     ["dictionary starts without a stream", "/Type/EmbeddedFile/Subtype/text#2Fxml "],
     ["other attachments without endstream", "1 0 obj<</Type/EmbeddedFile>>stream\n"],
+    ["long numbers", `${"1".repeat(99_000)} stream\n`],
   ])(
     "extractFacturXXml finds nothing in a PDF of 400 KB %s in under a second",
     async (_what, pattern) => {

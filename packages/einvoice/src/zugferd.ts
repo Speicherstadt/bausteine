@@ -74,6 +74,9 @@ export async function embedFacturX(visual: Uint8Array, xml: string, date: string
   return pdf.save({ useObjectStreams: false, updateFieldAppearances: false });
 }
 
+/** "12 0 obj". (?<!\d) instead of \b: pdfattach (poppler) writes "%%EOF5 0 obj"; without either, long digit runs take quadratic time */
+const OBJECT_START = /(?<!\d)\d+\s+\d+\s+obj\b/;
+
 /**
  * Extracts the embedded XML file (factur-x.xml) from a ZUGFeRD PDF.
  * Intentionally minimal: reads plaintext objects as written by embedFacturX and takes the first text/xml attachment.
@@ -84,15 +87,26 @@ export function extractFacturXXml(pdf: Uint8Array): string | null {
   // One pass over the "stream" keywords (\b: not "endstream"), so the time stays linear in the size of the PDF
   let from = 0;
   for (const keyword of text.matchAll(/\bstream\r?\n/g)) {
+    // Inside the data of the stream before, such as an attached PDF
+    if (keyword.index < from) continue;
     // Only this object's dictionary: what stands behind the last "12 0 obj"
-    const objects = text.slice(from, keyword.index).split(/\b\d+\s+\d+\s+obj\b/);
-    const dict = objects.at(-1) ?? "";
-    from = keyword.index + keyword[0].length;
-    if (!/\/Type\s*\/EmbeddedFile\b/.test(dict) || !/\/Subtype\s*\/text#2Fxml/.test(dict)) continue;
-    const end = streamEnd(text, dict, from);
-    return end === undefined ? null : decodeAttachment(pdf.subarray(from, end), dict);
+    const dict = text.slice(from, keyword.index).split(OBJECT_START).at(-1) ?? "";
+    const start = keyword.index + keyword[0].length;
+    if (/\/Type\s*\/EmbeddedFile\b/.test(dict) && /\/Subtype\s*\/text#2Fxml/.test(dict)) {
+      const end = streamEnd(text, dict, start);
+      return end === undefined ? null : decodeAttachment(pdf.subarray(start, end), dict);
+    }
+    // Skip the data of any other stream, but only if its direct length is right: "endstream" follows
+    const end = start + (directLength(dict) ?? 0);
+    from = /^(?:\r\n|\r|\n)?endstream/.test(text.slice(end, end + 11)) ? end : start;
   }
   return null;
+}
+
+function directLength(dict: string): number | undefined {
+  // (?!\d) keeps the regex from backtracking to a shorter number in "/Length 12 0 R"
+  const length = /\/Length\s+(\d+)(?!\d|\s+\d+\s+R)/.exec(dict);
+  return length ? Number(length[1]) : undefined;
 }
 
 function decodeAttachment(body: Uint8Array, dict: string): string | null {
@@ -108,12 +122,12 @@ function decodeAttachment(body: Uint8Array, dict: string): string | null {
  * which is not part of the data (ISO 32000-1, 7.3.8.1); undefined if the object ends without "endstream"
  */
 function streamEnd(text: string, dict: string, start: number): number | undefined {
-  // (?!\d) keeps the regex from backtracking to a shorter number in "/Length 12 0 R"
-  const length = /\/Length\s+(\d+)(?!\d|\s+\d+\s+R)/.exec(dict);
-  if (length) return start + Number(length[1]);
-  // "endstream", unless the next object starts first
+  const length = directLength(dict);
+  if (length !== undefined) return start + length;
   const rest = text.slice(start);
-  const stop = /endstream|\b\d+\s+\d+\s+obj\b/.exec(rest);
-  if (stop?.[0] !== "endstream") return undefined;
-  return start + rest.slice(0, stop.index).replace(/(?:\r\n|\r|\n)$/, "").length;
+  const stop = rest.indexOf("endstream");
+  const data = rest.slice(0, stop);
+  // If another object starts first, this "endstream" belongs to that one
+  if (stop < 0 || OBJECT_START.test(data)) return undefined;
+  return start + data.replace(/(?:\r\n|\r|\n)$/, "").length;
 }
