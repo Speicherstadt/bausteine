@@ -113,7 +113,7 @@ function streamEnd(text: string, dict: string, start: number): number | undefine
   if (length) return start + Number(length[1]);
   // "endstream", unless the next object starts first
   const rest = text.slice(start);
-  const stop = /endstream|endobj\s+\d+\s+\d+\s+obj\b/.exec(rest);
+  const stop = /endstream|\b\d+\s+\d+\s+obj\b/.exec(rest);
   if (stop?.[0] !== "endstream") return undefined;
   return start + rest.slice(0, stop.index).replace(/(?:\r\n|\r|\n)$/, "").length;
 }

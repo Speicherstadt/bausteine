@@ -228,10 +228,16 @@ describe("Factur-X in PDF", () => {
     expect(extractFacturXXml(pdf.subarray(0, pdf.indexOf("endstream")))).toBeNull();
   });
 
-  it("returns null when endstream is missing, even if a later object has one", () => {
-    const pdf = pdfWithIndirectLength(12, new TextEncoder().encode(ciiXml(invoice, "factur-x")), "").toString("latin1");
+  it.each([
+    ["the next object", "endobj\n"],
+    ["a cross-reference table and an incremental update", "endobj\nxref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 14 >>\nstartxref\n9\n%%EOF\n"],
+    ["a comment", "endobj\n% comment\n"],
+    ["no endobj either", ""],
+  ])("returns null when endstream is missing and %s follows, even if a later object has one", (_what, between) => {
+    const length = "12 0 obj\n9999\nendobj\n";
+    const head = `%PDF-1.7\n${length}5 0 obj\n<< /Type /EmbeddedFile /Subtype /text#2Fxml /Length 12 0 R >>\nstream\n`;
     const later = "13 0 obj\n<< /Length 5 >>\nstream\nlater\nendstream\nendobj\n";
-    expect(extractFacturXXml(Buffer.from(pdf.replace("endstream\n", "") + later, "latin1"))).toBeNull();
+    expect(extractFacturXXml(Buffer.from(`${head}${ciiXml(invoice, "factur-x")}\n${between}${later}`))).toBeNull();
   });
 
   it("extracts the XML behind another attachment", async () => {
