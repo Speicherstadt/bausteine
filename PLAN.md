@@ -62,7 +62,7 @@ Offen für das Backup-Image:
 | Paket | Offene Frage | Vorlage | Für |
 |---|---|---|---|
 | `money` | Erst, wenn eine zweite App es braucht; bis dahin kopiert entech-erp den Helfer (Speicherstadt/entech-erp#4) | haben (`packages/core/src/money.ts`) | entech-erp, dann wer Beträge hat (prüfen) |
-| `oidc-kontext` | Erst wenn SSO über Kontext kommt ([früherer Plan der Steuerzentrale](https://github.com/Speicherstadt/steuerzentrale/blob/6c310d5e0a89eea561c5e6230135a2c312cead37/docs/plan.md?plain=1#L228)) | – | alle Apps |
+| `oidc-client` (im Plan zuerst `oidc-kontext`) | Erst wenn SSO über Kontext kommt ([früherer Plan der Steuerzentrale](https://github.com/Speicherstadt/steuerzentrale/blob/6c310d5e0a89eea561c5e6230135a2c312cead37/docs/plan.md?plain=1#L228)) | – | alle Apps |
 | `solid-ui` | Zwei APIs zusammenführen; Solid 2 ist noch RC | kennwort | steuerzentrale, soll, abgeholt |
 | `pq-crypto` (im Plan zuerst `pq-schutz`, Speicherstadt/bausteine#5) | Erst, wenn eine zweite App Ende-zu-Ende oder mit öffentlichem Schlüssel verschlüsselt; die übrigen verschlüsseln symmetrisch (AES-256), das ist schon quantensicher (Einordnung im Issue). Offen dafür: TLS mit `X25519MLKEM768` je App (`operations`), erneuerbare Zeitstempel in `gobd-kern` | kennwort (`packages/crypto`, Stand `e6e0af06`: X-Wing = X25519 + ML-KEM-768); Labels `kennwort/…` als Parameter herauslösen, Format beibehalten | – (kennwort hat es schon) |
 | `der` | Eigenes Mini-Paket für X.690-DER-Codierung/-Decodierung oder Teil von `gobd-kern`, sobald RFC 3161 dort einzieht? | belegt (`zeitstempel/der.ts`), kontext (`smime/der.ts`), steuerzentrale (`agent/beitritt/der.ts`) | belegt, kontext, steuerzentrale |
