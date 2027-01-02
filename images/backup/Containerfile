@@ -3,7 +3,7 @@
 # „Stand prüfen“ samt der Programme dafür (pg_dump, sqlite3 …), in einem eigenen Image FROM diesem (README).
 # Gebaut wird aus images/backup:  docker build -t speicherstadt-backup -f Containerfile images/backup
 FROM ghcr.io/restic/restic:0.20.0 AS restic
-FROM docker.io/rclone/rclone:1.76.0 AS rclone
+FROM docker.io/rclone/rclone:1.76.1 AS rclone
 
 # Ubuntu LTS: fünf Jahre Sicherheitsupdates, und die Apps leiten mit ihren Programmen (pg_dump aus apt.postgresql.org,
 # sqlite3) davon ab
