@@ -68,6 +68,7 @@ export function parseUbl(root: unknown, creditNote: boolean): IncomingInvoice {
     net: cents(required(textAt(totals, "TaxExclusiveAmount"), "net total")),
     tax: taxText !== undefined ? cents(taxText) : taxes.reduce((sum, t) => sum + t.tax, 0),
     gross,
+    rounding: cents(textAt(totals, "PayableRoundingAmount") ?? "0"),
     duePayable: payable !== undefined ? cents(payable) : gross,
     lines,
     paymentReference: paymentMeans.map((m) => textAt(m, "PaymentID")).find(Boolean),

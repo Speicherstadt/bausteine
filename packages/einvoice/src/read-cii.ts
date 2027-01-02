@@ -79,6 +79,7 @@ export function parseCii(root: unknown): IncomingInvoice {
     net,
     tax: taxText !== undefined ? cents(taxText) : taxes.reduce((sum, t) => sum + t.tax, 0),
     gross,
+    rounding: cents(textAt(sums, "RoundingAmount") ?? "0"),
     duePayable: dueText !== undefined ? cents(dueText) : gross,
     lines,
     paymentReference: textAt(settlement, "PaymentReference"),

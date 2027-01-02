@@ -81,6 +81,7 @@ describe("parseEInvoiceXml with external invoices", () => {
       net: 18422,
       tax: 3141,
       gross: 21563,
+      rounding: 0,
       duePayable: 20000,
       lines: [
         { description: "Webhosting & Domain „Business“", quantity: 12500, unitCode: "MON", net: 15432, taxRate: 1900 },
