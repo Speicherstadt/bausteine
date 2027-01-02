@@ -262,6 +262,16 @@ describe("Factur-X in PDF", () => {
     expect(extractFacturXXml(await embedFacturX(await visual.save(), xml, date))).toBe(xml);
   });
 
+  // pdfattach (poppler) writes CRLF before endstream; an end-of-line marker is not required (ISO 32000-1, 7.3.8.1)
+  it.each(["\n", "\r\n", "\r", ""])("skips the data of another attachment whatever end-of-line marker stands before endstream (%j)", (eol) => {
+    const xml = ciiXml(invoice, "factur-x");
+    const attachment = (object: number, body: string) =>
+      `${object} 0 obj\n<< /Type /EmbeddedFile /Subtype /text#2Fxml /Length ${Buffer.byteLength(body)} >>\nstream\n${body}\nendstream\nendobj\n`;
+    const other = attachment(5, "<other/>");
+    const before = `4 0 obj\n<< /Length ${other.length} >>\nstream\n${other}${eol}endstream\nendobj\n`;
+    expect(extractFacturXXml(Buffer.from(`%PDF-1.7\n${before}${attachment(6, xml)}`))).toBe(xml);
+  });
+
   it("extracts the XML behind another attachment with a wrong length", () => {
     const xml = ciiXml(invoice, "factur-x");
     const pdf = pdfWithIndirectLength(12, new TextEncoder().encode(xml), "").toString("latin1");
