@@ -57,11 +57,18 @@ describe("Angriff: run time of reading an e-invoice from outside", () => {
     expect(ms).toBeLessThan(1000);
   }, 300_000);
 
-  it("extractFacturXXml finds nothing in a PDF of 40 KB dictionary starts without a stream in under a second", async () => {
-    const pattern = "/Type/EmbeddedFile/Subtype/text#2Fxml ";
-    const pdf = new TextEncoder().encode(`%PDF-1.7\n${pattern.repeat(40_000 / pattern.length)}`);
-    const { ended, ms } = await timed(async () => extractFacturXXml(pdf));
-    expect(ended).toBe("null");
-    expect(ms).toBeLessThan(1000);
-  }, 300_000);
+  it.each([
+    ["dictionary starts without a stream", "/Type/EmbeddedFile/Subtype/text#2Fxml "],
+    ["other attachments without endstream", "1 0 obj<</Type/EmbeddedFile>>stream\n"],
+    ["long numbers", `${"1".repeat(99_000)} stream\n`],
+  ])(
+    "extractFacturXXml finds nothing in a PDF of 400 KB %s in under a second",
+    async (_what, pattern) => {
+      const pdf = new TextEncoder().encode(`%PDF-1.7\n${pattern.repeat(400_000 / pattern.length)}`);
+      const { ended, ms } = await timed(async () => extractFacturXXml(pdf));
+      expect(ended).toBe("null");
+      expect(ms).toBeLessThan(1000);
+    },
+    300_000,
+  );
 });
