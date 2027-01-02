@@ -228,6 +228,39 @@ describe("Factur-X in PDF", () => {
     expect(extractFacturXXml(pdf.subarray(0, pdf.indexOf("endstream")))).toBeNull();
   });
 
+  it("returns null when endstream is missing, even if a later object has one", () => {
+    const pdf = pdfWithIndirectLength(12, new TextEncoder().encode(ciiXml(invoice, "factur-x")), "").toString("latin1");
+    const later = "13 0 obj\n<< /Length 5 >>\nstream\nlater\nendstream\nendobj\n";
+    expect(extractFacturXXml(Buffer.from(pdf.replace("endstream\n", "") + later, "latin1"))).toBeNull();
+  });
+
+  it("extracts the XML behind another attachment", async () => {
+    const visual = await PDFDocument.load(await pdfWithXmp(), { updateMetadata: false });
+    await visual.attach(new TextEncoder().encode("any other file"), "photo.png", { mimeType: "image/png" });
+    const xml = ciiXml(invoice, "factur-x");
+    const pdf = await embedFacturX(await visual.save({ useObjectStreams: false }), xml, invoice["cbc:IssueDate"]);
+    const text = Buffer.from(pdf).toString("latin1");
+    expect(text.indexOf("/image#2Fpng")).toBeGreaterThan(0);
+    expect(text.indexOf("/image#2Fpng")).toBeLessThan(text.indexOf("/text#2Fxml"));
+    expect(extractFacturXXml(pdf)).toBe(xml);
+  });
+
+  it("reads only the attachment's own dictionary, not that of an object before it", () => {
+    const xml = ciiXml(invoice, "factur-x");
+    const pdf = pdfWithIndirectLength(12, new TextEncoder().encode(xml), "").toString("latin1");
+    const before = "4 0 obj\n<< /Type /EmbeddedFile /Length 5 >>\nendobj\n5 0 obj";
+    expect(extractFacturXXml(Buffer.from(pdf.replace("5 0 obj", before), "latin1"))).toBe(xml);
+  });
+
+  // The entries of a dictionary have no order (ISO 32000-1, 7.3.7)
+  it("extracts the XML whatever the order of the stream dictionary", () => {
+    const xml = ciiXml(invoice, "factur-x");
+    const pdf = pdfWithIndirectLength(12, deflateSync(xml), "").toString("latin1");
+    const reordered = pdf.replace("/Type /EmbeddedFile /Subtype /text#2Fxml", "/Filter /FlateDecode /Subtype /text#2Fxml /Type /EmbeddedFile");
+    expect(reordered).not.toBe(pdf);
+    expect(extractFacturXXml(Buffer.from(reordered, "latin1"))).toBe(xml);
+  });
+
   it("rejects a PDF without XMP; returns null without attachment", async () => {
     const plain = await (await PDFDocument.create()).save();
     await expect(embedFacturX(plain, "<x/>", "2026-11-30")).rejects.toThrow("Invoice PDF has no XMP metadata");
