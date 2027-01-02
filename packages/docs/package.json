@@ -32,8 +32,8 @@
   },
   "dependencies": {
     "@astrojs/markdown-remark": "7.4.0",
-    "@fontsource-variable/geist": "5.3.0",
-    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
     "hast-util-from-html": "2.1.0",
     "lucide-static": "1.96.0",
     "mermaid": "12.4.1"
@@ -47,7 +47,7 @@
     "@types/bun": "^1.4.0",
     "@types/hast": "^3.0.4",
     "@types/mdast": "^4.0.4",
-    "astro": "7.5.3",
-    "hast-util-to-html": "9.0.5"
+    "astro": "7.5.5",
+    "hast-util-to-html": "9.0.7"
   }
 }
